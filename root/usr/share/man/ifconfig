@@ -1,0 +1,2 @@
+ifconfig [-l | ether0 [address mask | dns server]]
+List interfaces, show link and lease state, or set static IPv4 configuration.

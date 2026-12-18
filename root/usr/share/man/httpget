@@ -1,0 +1,10 @@
+httpget [-i] [-o file] URL
+Download an HTTP or HTTPS response body. -i includes response headers for
+plain HTTP. Redirects are followed at most five times; relative and absolute
+locations are resolved. HTTP-to-HTTPS redirects are allowed. httpsget verifies
+TLS certificates and rejects HTTPS-to-HTTP redirects. Chunked bodies and
+Content-Length are checked. Incomplete or unsuccessful responses fail.
+
+When -o is used, the client writes a temporary file beside the destination
+and renames it only after a complete response. An existing destination is
+preserved if transfer fails.

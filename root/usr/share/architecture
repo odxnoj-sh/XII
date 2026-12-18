@@ -1,0 +1,25 @@
+MINIXEL 0.4 / ABI 84
+
+BIOS CD or MBR disk boot loads the i686 protected-mode kernel. E820
+physical memory discovery, 4 KiB pages, supervisor-only kernel mappings
+and private ring-3 address spaces isolate native ELF32 processes.
+The scheduler is preemptive, with bounded priorities and CPU accounting.
+FPU state follows each process; fork, exec, wait, signals, sessions and
+process groups operate through the native syscall ABI.
+
+The RAM root is embedded with the boot image. A marked MINIX V3 primary
+IDE root can replace it with persistent storage; unmarked MINIX disks
+mount read-only at /minixel. Legacy dual-bank /home snapshots remain
+available. /dev, /kern and /proc expose synthetic device and inspection
+interfaces. The VFS includes hard links, symlinks, FIFO, PTY, credentials,
+timestamps, pathname confinement and descriptor-based operations.
+
+RTL8139 Ethernet and lwIP 2.2.1 supply IPv4, ARP, ICMP, UDP, TCP, DHCP
+and DNS. Native sockets also support loopback. The HTTPS client uses
+BearSSL TLS 1.2 with an explicit trust anchor, UTC and RDRAND entropy.
+MCC provides a C compiler, preprocessor, linker and archive writer.
+Its MXO3 objects and MXL1 archives are custom formats.
+
+The system is single CPU, BIOS-based and uses fixed resource limits.
+See /kern/limits, /kern/memory, /kern/syscalls and /usr/share/abi for
+runtime details. See man net, man httpsget, man trace and man wm.

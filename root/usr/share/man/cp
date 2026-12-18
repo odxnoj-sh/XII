@@ -1,0 +1,4 @@
+cp source destination
+Copy one regular file through a temporary sibling, then replace the destination.
+A failed copy leaves the previous destination intact. Existing hard links to the
+old destination remain attached to the old inode. No recursive copying or options.

@@ -1,0 +1,2 @@
+route [-n | gateway]
+Show the current gateway, print the IPv4 routing table, or set the default gateway.

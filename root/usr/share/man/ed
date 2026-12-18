@@ -1,0 +1,18 @@
+ed [file]
+A small line editor. 128 lines, at most 255 bytes per stored line
+(including any newline). Embedded NULs and longer lines are rejected.
+Addresses: a line number, . (current), $ (last), or first,last.
+, alone selects the whole buffer. 0 is valid before the first line.
+a append after address; i insert before; c replace addressed range.
+Input mode ends with a line containing only a dot.
+p print; n print with line numbers; d delete; = print line number.
+An address with no command prints that line. w [file] saves all lines.
+q quits only if clean; Q quits without saving. ? indicates an error.
+Save creates an exclusive temporary sibling, writes and closes it,
+then renames it over the target. An existing target is kept on error.
+Replacement does not preserve hardlink identity. Use sync to commit
+/home to the optional disk. No undo or full-screen terminal mode yet.
+
+Interactive input is echoed; h shows commands. To create a file, enter a,
+type lines, enter . alone, then w and q. Failed c/a/i input leaves the
+original buffer unchanged. Ctrl-C terminates the foreground editor.

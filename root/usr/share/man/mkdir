@@ -1,0 +1,3 @@
+mkdir directory ...
+Create each named directory. Parent directories must already exist.
+No option processing; returns 1 if an operand is missing or fails.

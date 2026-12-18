@@ -1,0 +1,73 @@
+MINIXEL sbase port
+==================
+
+This directory vendors the non-network sbase sources used by the MINIXEL
+base image.  The upstream revision is pinned in `UPSTREAM.json`:
+
+  https://git.suckless.org/sbase/
+  git://git.suckless.org/sbase
+  commit c546c3a5724c81cee9a11d816a38ccdf17472129
+
+The command, libutf, libutil and make sources are verbatim copies.  The
+MIT license is in `LICENSE`; `UPSTREAM.json` records the SHA-256 and git
+blob of every vendored file so a later upstream refresh can be audited.
+
+Protocol for MINIXEL changes
+----------------------------
+Keep upstream files pristine.  Build-time or platform compatibility work
+belongs under `glue/` and must state the upstream file and commit it was
+derived from.  Do not edit a copied upstream `.c` file to hide a compiler,
+libc or kernel defect; fix the owning layer instead, or record an honest
+build exclusion.
+
+Current glue
+------------
+* `glue/reallocarray.c` is a derived copy of `libutil/reallocarray.c`.
+  MINIXEL libc supplies POSIX `reallocarray`, while the static MXO3 link
+  model also needs sbase's `ereallocarray`/`enreallocarray` helpers.  The
+  BSD helper is therefore built with its public `reallocarray` spelling
+  renamed to `mx_sbase_reallocarray`; the checked logic is unchanged.
+* `glue/uniq.c` is a derived copy of `uniq.c` that refuses an input and
+  output path naming the same file before `fopen(..., "w")` truncates it.
+  Upstream otherwise silently emits an empty result.
+* `glue/seq.c` is a derived copy of `seq.c` whose loop accepts a
+  one-ulp-scale tolerance.  Upstream binary64 accumulation omits a
+  decimal endpoint for inputs such as `seq 0.1 0.1 0.3`.
+* `glue/rev.c` fixes the inverted `UTF8_POINT` predicate at this commit,
+  which made upstream `rev` emit ASCII lines unchanged.
+* `glue/od.c` consumes the width digit after `-t`; upstream otherwise
+  rejects supported forms such as `-t x1` with a usage diagnostic.
+  It also consumes C/S/I/L suffixes, rejects widths beyond 64 bits,
+  uses unsigned accumulation, sign extends decimal values and zero-pads
+  hexadecimal/octal fields.
+
+Build exclusions
+----------------
+* `bc` is not built.  The pinned tree contains `bc.y`, not the generated
+  `bc.c`, and the build environment has no yacc/bison.  There is
+  no fake or hand-written bc in this port.
+* `tftp` is not built.  Networking is outside MINIXEL's current scope.
+* Upstream `tests/` and manual pages are not copied; MINIXEL has its own
+  host-model and native QEMU tests and its own manual-page formats.
+
+The build reads the upstream `scripts/getconf.sh` to generate
+`getconf.h` in the build directory.  No host libc is linked into guest
+binaries: `tools/mxports.py` compiles with MCC and links the MINIXEL SDK.
+
+Defaults
+--------
+The Makefile default set remains the same 25 commands that replace their
+adapted predecessors.  The full non-network collection can be built with:
+
+  python3 tools/mxports.py --only sbase --all --output-dir build/sbase-all
+
+`--all` is an isolated build/verification mode: it writes every
+non-network command under the requested build directory using its plain
+upstream name and refuses `--stage`, so it cannot silently shadow native
+MINIXEL programs.  Only the curated default set is staged into `/bin`.
+
+* `glue/cron.c` fixes one-based month matching, wildcard-step offsets,
+  empty list items and reversed range rejection; validates config before
+  daemonizing and reaps exited jobs without treating stopped jobs as done.
+  It retains the upstream restricted grammar (no mixed ranges/lists, no
+  special @ forms, day-of-month and weekday both must match).

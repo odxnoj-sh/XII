@@ -1,0 +1,3 @@
+export NAME=value ...
+Set shell variables and place them in the environment inherited by
+child commands.

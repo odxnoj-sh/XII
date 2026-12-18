@@ -1,0 +1,43 @@
+#include "abi.h"
+#ifdef MINIXEL_AMD64
+#define env environ
+#endif
+extern char **env;
+#ifdef MINIXEL_AMD64
+typedef unsigned long syscall_arg;
+long sys(int, syscall_arg, syscall_arg, syscall_arg);
+#else
+typedef uint syscall_arg;
+int sys(int, syscall_arg, syscall_arg, syscall_arg);
+#endif
+#define S(n,a,b,c) sys(n,(syscall_arg)(a),(syscall_arg)(b),(syscall_arg)(c))
+#define open(p,f) S(OPEN,p,f,0)
+#define close(f) S(CLOSE,f,0,0)
+#define read(f,b,n) S(READ,f,b,n)
+#define write(f,b,n) S(WRITE,f,b,n)
+#define fork() S(FORK,0,0,0)
+#define exec(p,a,e) S(EXEC,p,a,e)
+#define wait(p,s) S(WAIT,p,s,0)
+#define stat(p,s) S(STAT,p,s,0)
+#define readdir(f,d) S(READDIR,f,d,1)
+#define dup(f,d) S(DUP,f,d,0)
+int len(const char *);
+int eq(const char *, const char *);
+int cmp(const char *, const char *);
+int put(int, const char *);
+int send(int, const void *, int);
+void number(int, uint);
+int integer(const char *);
+int stream(int, int);
+int show(const char *);
+void exit(int) __attribute__((noreturn));
+char *getenv(const char *);
+int join(char *, int, const char *, const char *);
+int run(char **, char **);
+int main(int, char **);
+#ifdef MINIXEL_AMD64
+void *sbrk(long);void *malloc(unsigned long);void *calloc(unsigned long,unsigned long);void *realloc(void*,unsigned long);void free(void*);
+#else
+void *sbrk(int);void *malloc(uint);void *calloc(uint,uint);void *realloc(void*,uint);void free(void*);
+
+#endif

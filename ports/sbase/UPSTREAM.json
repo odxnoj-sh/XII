@@ -1,0 +1,951 @@
+{
+  "build": {
+    "available_commands": 98,
+    "compiler": "MCC (target i386, static MXO3/MXL1)",
+    "default_commands": 25,
+    "excluded_commands": {
+      "bc": "only bc.y exists at this commit and no yacc/bison is installed",
+      "tftp": "networking excluded"
+    },
+    "generated": "getconf.h is produced by scripts/getconf.sh in the build directory"
+  },
+  "commit": "c546c3a5724c81cee9a11d816a38ccdf17472129",
+  "commit_date": "2026-05-22T10:55:39-07:00",
+  "files": {
+    "LICENSE": {
+      "git_blob": "3cafdeaa8ded935cab965f2148fb1d2cb48fc62e",
+      "sha256": "eb0b719b3327af6c4b480cd21f7944e944a5ddf571c04572eb8d025f52e056c6"
+    },
+    "Makefile": {
+      "git_blob": "2265b31cac8eff1ac4623f344a75be1d42cee926",
+      "sha256": "8633ba8a001f7fd1af5dd5a089314ed9843506db797c5b53cee873a1141b79fc"
+    },
+    "README": {
+      "git_blob": "a89abee16b2a61038d3dc8ebd7bcebcf5dadd516",
+      "sha256": "cf18b5f313d4cc965ca2727cf5a237fba4cf2b8b57b64c9aadbad14b7f9df680"
+    },
+    "TODO": {
+      "git_blob": "7c8bff0e92b6b71809b2e1e1bc301ad0724babe7",
+      "sha256": "56a82c1ac7b69499bd747e1b8a5c893ea9ce8e5fcfadcefecc2c1a2e325b0679"
+    },
+    "arg.h": {
+      "git_blob": "0b23c53a9d2bcffc92e0e6db208ec65d7f13438d",
+      "sha256": "5f4ecca1bb057a6d6301aff8f2b403e723af5dc86a5e00e8c7e5c2f56cdb9c79"
+    },
+    "basename.c": {
+      "git_blob": "aa66f4a5c31f365b0cb6b32e52a91d7a13de4fee",
+      "sha256": "ff62a0e779649e2bd31de05889007c04e6e1030c9a5a2d5e7bd1d0d0edd62f82"
+    },
+    "cal.c": {
+      "git_blob": "a8c91f1992ed93d5f2908c6b6508b1a35078b6e5",
+      "sha256": "0a22c4c343d601b1bd080c077f9a7293e7f6fb10a19b4b303bf21c17498c65a2"
+    },
+    "cat.c": {
+      "git_blob": "211e8d119487823f64f08c6d7793d068dc8fe37d",
+      "sha256": "77412bfd11435541add6e02208cd19fc357e2988132b874d546647c3f091b7ab"
+    },
+    "chgrp.c": {
+      "git_blob": "4042a0ddb0e5a5d8fca53ee95218545dcb738df1",
+      "sha256": "9dcc864a10b7e8f885aac2b7deaa032513fb42816b4fcb4cee078f93b5d53cb7"
+    },
+    "chmod.c": {
+      "git_blob": "c79488bbf5ee51382954873a00e4e8ebbf26fbae",
+      "sha256": "61953cf654e77168e2055854bfcc1ec05f88cf40bbe363b95679572eb76438a7"
+    },
+    "chown.c": {
+      "git_blob": "71628eb68c533d68c6037f9b9edb9213e8507a1d",
+      "sha256": "3af918862868f2a02f96ce348e9884e107ba4bcd6c0c845cdc3f823de1ecb061"
+    },
+    "chroot.c": {
+      "git_blob": "45f2dc7a90c2e3ef11381a17b334ab43229d551b",
+      "sha256": "87b981cb924326f82e404b758e3b8a593bfe950b0aa9c6497fbc860e6c803af9"
+    },
+    "cksum.c": {
+      "git_blob": "50107b2bcf9b6bbf95fa31d34f553de92f1d55d4",
+      "sha256": "a5c5076455e746521f0eafec80fa23e2c17fd6e3c20bd51ffc78bc975b918bef"
+    },
+    "cmp.c": {
+      "git_blob": "83ab149e132a32a8de8853db5ab2b3c7570ff03d",
+      "sha256": "c4bc7b70cd4e61e9fdb48807458cba74e29cda7730bfba42819d8c2669d15f24"
+    },
+    "cols.c": {
+      "git_blob": "428cd79d172b8a9d1aba4d8bb80077c9cd52944a",
+      "sha256": "62ccf01fdd7cdd52457079efa1d35efe0ecfdf8680ebdbc4d971c0b8d49e156a"
+    },
+    "comm.c": {
+      "git_blob": "fbd50d9bbe18c78fb20f521f16e48eba5b6461cd",
+      "sha256": "eaf2fd813efefca5eb3d1d9f676500bba9d0c8790f1e1fbf32f2a024de184c9c"
+    },
+    "compat.h": {
+      "git_blob": "e2154a62c45af2321230a61e327d01eef7eb16dc",
+      "sha256": "00fc3129294c2ddf3d39dee3b6a2f581d98b565f66250796deabf82d2fe78e07"
+    },
+    "config.mk": {
+      "git_blob": "e2edc6f5b0d96b34d5e79d26908c0f427791d1ac",
+      "sha256": "b9f72785aa3bf33acc08cb5c994e2f331fade3582366c5a73a88ab7314309321"
+    },
+    "cp.c": {
+      "git_blob": "af0fa610a110aea9b8eb2215e5670d6f2aaca4ad",
+      "sha256": "d0a857bec6e56bad90a050642872055c3ed11b50fcf7cc77c9edc452d1a62bd0"
+    },
+    "cron.c": {
+      "git_blob": "77304ccf3370424fce46ec72fdb125941dca9850",
+      "sha256": "497bde23d429c5da7c581d8d966d683c41eeddc18726440d6729c557b5bba4a5"
+    },
+    "crypt.h": {
+      "git_blob": "2fd2932eb86625394ef784ea9c77bb98fcdedca5",
+      "sha256": "6efe1808691a2a7b5649d43cc0ccfb18515057c17b26ff7ea397f36dcbb04516"
+    },
+    "cut.c": {
+      "git_blob": "a50bdcb57381c16c01eb1e8ef6a484d008088851",
+      "sha256": "b06aaefb974f8ca513f37900817660f0d29ac7acc0962e2d266dbbc4de9a49b2"
+    },
+    "date.c": {
+      "git_blob": "109f371007ff6fd3a6cc0ddda4ca460ca1f63093",
+      "sha256": "ed7ae5f44038fb580861d6b17bbb84bb0a05de74380df9f9ee38ee09677b6523"
+    },
+    "dc.c": {
+      "git_blob": "e7b69899b41440c8d5e22aca5bbeca34301d2fde",
+      "sha256": "b73371703f59a50844a30fed023e4c16d5d2421b1d96b5cc119c4c85615f918b"
+    },
+    "dd.c": {
+      "git_blob": "36eb409492d92b3bd1d248be4494aa1bf16ff36a",
+      "sha256": "bea06b3bf9b11c6df0f80ff2d029d0f3827e0b80a0bbe758ebbb51d31f33e195"
+    },
+    "dirname.c": {
+      "git_blob": "45e1a7e2b9179c333bbbeaba8ca2676574432cfa",
+      "sha256": "3194f3f3f5345d76539f34e8c3bf01d8eb44e63ee028f367141ee358a413ec3a"
+    },
+    "du.c": {
+      "git_blob": "782b09a243cb097f837aef3e1ce0b161ea25bd36",
+      "sha256": "f7728f97ad0f2dd02fb7806185c9543870565e4f95830767cdab520a73420b42"
+    },
+    "echo.c": {
+      "git_blob": "a5526311a9ff4fa248a5d3cd060eadf77ddfccc1",
+      "sha256": "117c10e0e5a5139a80490673a3f14dd1dfcc45856adb84a83b28e3b301f1b48c"
+    },
+    "ed.c": {
+      "git_blob": "afd94f96b3147bc553a75e6cc8273777b0c0e0ab",
+      "sha256": "a349c9052c10655f412619b0492c00311ad03784ed3fec8f77ecb8ca9417346e"
+    },
+    "env.c": {
+      "git_blob": "5d7e8a55b75eca9c2a87dd96c9fd9a62d7f32b8e",
+      "sha256": "3918408c957624bbcd8695526a39b357e026449f6f3e458318dc54972be92867"
+    },
+    "expand.c": {
+      "git_blob": "f534134fa109aa22b5c7d434de57cf02cb9271b4",
+      "sha256": "d73ae4adb815e2b853daefb2adee8578064ac54c29e3916696809fe12733bf00"
+    },
+    "expr.c": {
+      "git_blob": "044c6c1a51084c4f8470f0adf99ac0e286312490",
+      "sha256": "a3f7eacc4c1c58b1d0f56743f8acf2c410cdd37fc589f5f5eae28c6b939ec366"
+    },
+    "false.c": {
+      "git_blob": "fce3fd9897f88ed800c05bf09618283518982f69",
+      "sha256": "7395c307d6d52689dc29bafa4e90f34736d0c6dbd20d49479c239ced3e980ee7"
+    },
+    "find.c": {
+      "git_blob": "5bc1a1f1e7eacc85ce1b53e4e4f3462504578c82",
+      "sha256": "c9403764e5dbe67231aca35d61f1240275d2d984f7406a95779951af13dad101"
+    },
+    "flock.c": {
+      "git_blob": "fc2b6ed6e06140ef447820a96be28cbd76c425fd",
+      "sha256": "994a0a915dd448857491250077278ff0343b814a23ff5d1a46a684c1ab498b2e"
+    },
+    "fold.c": {
+      "git_blob": "6c7b9e7ba0d0023e9dff0a22b6b0dc532165be16",
+      "sha256": "8b2ca5b0959857de0ae1860d38335b00f76986a8a6ed45103b38e7c4b6a398cb"
+    },
+    "fs.h": {
+      "git_blob": "fd647bb72bda031dd16a1f4cf024330788e5eb6e",
+      "sha256": "428735d8062d1284e1c328d8495173a09bcb2c0efaa0730b3d3bb3fa3e05caa5"
+    },
+    "getconf.c": {
+      "git_blob": "ca3e186fdc8bed0c05625f903b5556598060d350",
+      "sha256": "7207be0a85d5b8097bcf91469388466e363e7a86cb99090e5c4b826da1ff2153"
+    },
+    "grep.c": {
+      "git_blob": "8ca6d5186be6c21cc85304b312d535c57b33bf5a",
+      "sha256": "e5051aa02cb3df4b7acedab0cc01c2248b93ab304cefb8c33fd136dc9c20abd1"
+    },
+    "head.c": {
+      "git_blob": "ae550c0119596fcfb57320af7c9ef383ea7f6267",
+      "sha256": "ccb2b9c79a9528da4522548b43953987aad3cefde80c6398f04ffd01abe18d86"
+    },
+    "hostname.c": {
+      "git_blob": "2532ec8d07d297dbdf4f701b83c63b7c22d73b45",
+      "sha256": "7983f20d3967ca7a0020dee1ca40c77b2da30e143d3446ef6054030bf162efad"
+    },
+    "join.c": {
+      "git_blob": "d3e2343994d3719480921ae858b2e06709a9cc32",
+      "sha256": "71030b4aefe89ec6fcb820afb7737ec16ba91908aeba2d86367bc260c25f0497"
+    },
+    "kill.c": {
+      "git_blob": "b09f55cbb2ee8c8a91efd2ae3c6527708c630483",
+      "sha256": "841749fe85fd95870dea2b0497f7de11183531a0dc031675d304babf32670240"
+    },
+    "libutf/Makefile": {
+      "git_blob": "aac2d2e6ffcb54f630e32924b7d3a08bb488726d",
+      "sha256": "b5cff2a0cceed9ad5dcb1522eaaf3a982aa11ebf994378dc26b26e4529dd6562"
+    },
+    "libutf/fgetrune.c": {
+      "git_blob": "8cd78c642134d3dcb66686a64a9c3db009cd5f53",
+      "sha256": "a8eefcdc683d65acd8671dbbe791ea6eb9927558a0eeced7ddf4ac1d384a319d"
+    },
+    "libutf/fputrune.c": {
+      "git_blob": "6a393b5ac328d6aead38e3719b151435c313ecc9",
+      "sha256": "9abbb77dd41283480196c9bda699462264efacf2d3848e9bd401e505868e8889"
+    },
+    "libutf/isalnumrune.c": {
+      "git_blob": "e4720d0087f54ac9975546c01e997143156bbe54",
+      "sha256": "368353bfb2b10491591b872dba352e9f8cfee5ebcb0b33341ce76a9a30104243"
+    },
+    "libutf/isalpharune.c": {
+      "git_blob": "9d1faffe0bb65c1f8e9b8ea0f0dab1cc90fbf0a7",
+      "sha256": "115ea1faacee43fb3b47cd7cab90c224c61922b95ecda91e38cc0a7e9b418914"
+    },
+    "libutf/isblankrune.c": {
+      "git_blob": "7cf91597a495e54fbf38003ff02c8509ff14a3ae",
+      "sha256": "c9408ee5b18cc3a137570bdcc84512faae29c179016652015a0e37fb97a61f99"
+    },
+    "libutf/iscntrlrune.c": {
+      "git_blob": "603e57cbd761c9f9681a2a437108c604a52cac42",
+      "sha256": "f75706e10fd19d19569703919490e023648ab6b243684c510f3ada1ad7143783"
+    },
+    "libutf/isdigitrune.c": {
+      "git_blob": "c8901bc40f2ffb3825b4a57d7eaca0511b7959ed",
+      "sha256": "c976502dcd0f83f79bfb7ed02e733a51755238fbf28aa1af3edcebf54490e3cf"
+    },
+    "libutf/isgraphrune.c": {
+      "git_blob": "08770f64355a413ef31c9a5e2e3646b2d093808a",
+      "sha256": "05421461615d817fb846875f4b43b0fcf265e80ba12e844b2cb2f1e4238f63f9"
+    },
+    "libutf/isprintrune.c": {
+      "git_blob": "f6e2fa48768765f03a0c2bb3f32b9a74be92f0f8",
+      "sha256": "ecee877accf784ede0aa39329767008e1d5a89f609727514a5f723de4b6eafb2"
+    },
+    "libutf/ispunctrune.c": {
+      "git_blob": "d73cb25ba326cf4aef787acb3fb201aea3a71148",
+      "sha256": "40667768cd461ff5b4a9332ab06314f1bbe8aab4e4895d6b8278295aaedb655b"
+    },
+    "libutf/isspacerune.c": {
+      "git_blob": "8583f932a4c78503eb122c3446654146ed9b0811",
+      "sha256": "162d6be69ff4ce973a9f485624b4ede00b4b7b073ac6ceff52270689525eb80f"
+    },
+    "libutf/istitlerune.c": {
+      "git_blob": "36b38d12069c9a830100c886ac194e7f9612b949",
+      "sha256": "91fc51700b15de515d3318be2b6796d0b7fbac96fadba018921c567e49bd08ba"
+    },
+    "libutf/isxdigitrune.c": {
+      "git_blob": "0797240ac9e5b8f18574c76862368fb03bc62ae6",
+      "sha256": "bd80159c6446bb60db4a34a42701473fa20a209b977bb860344b5e4adcc492e8"
+    },
+    "libutf/lowerrune.c": {
+      "git_blob": "d91a364bc013835d6fc8584328f10a71361386b3",
+      "sha256": "e79bed1f9835472e0e0440920a384b7b4f93f7195d4a1f2b6490bb0376d6a9c3"
+    },
+    "libutf/mkrunetype.awk": {
+      "git_blob": "e01ea2cc1ff323d3bb5f6d6ceb806e068a518727",
+      "sha256": "ae138949d6cee9ad2d16209521d1a038a4fbb59df37780dab38b2b1f1a417831"
+    },
+    "libutf/rune.c": {
+      "git_blob": "1273f451d32ef2aae0acc9165400c0f1de2fe84f",
+      "sha256": "6ca6b52c45ba89ab0eaba3f2da09ada3bb57aaa7b831e191ed7144ba1f16f6a5"
+    },
+    "libutf/runetype.c": {
+      "git_blob": "9e8ede8ac3ad45a3b82a1730a3bb3e2bc6588ec1",
+      "sha256": "e3c319986e45ba8fd2c191e54fd144357874e277c6698f2d67cc9e5b9b97ffea"
+    },
+    "libutf/runetype.h": {
+      "git_blob": "8d09c347248b1369a3cfae4194afa9fb1a28cdc8",
+      "sha256": "5d5dd94074d7f4c685e5ae5789f3f92e5e447b52e39cea39e5d625599a853928"
+    },
+    "libutf/upperrune.c": {
+      "git_blob": "0c874a85f6eda4b9af17cee58635e0d643b6e6fb",
+      "sha256": "2a2d314064821bf2e3abedeaf2e3b0050a6f48699698b93b00a37d4197cb9a4c"
+    },
+    "libutf/utf.c": {
+      "git_blob": "492e020f3fbe9165f15f19100f1c2f8cbedb03af",
+      "sha256": "55cece857350ea463f8e27a080304d2a54be511e1ba07fce8df6972233864f16"
+    },
+    "libutf/utftorunestr.c": {
+      "git_blob": "e182bc1584f7f4a289f6410ab3611df9693d0839",
+      "sha256": "f33e4383f0ef4e647fbc210adcdfef89eb239346bf731c176f324f2458fe5f54"
+    },
+    "libutil/concat.c": {
+      "git_blob": "2e9aa521efb427e520b517aa51554e6533bda865",
+      "sha256": "4baa27a8003266d8ca20ff995604319321ef7987531b63be1e582ca88f1cd214"
+    },
+    "libutil/confirm.c": {
+      "git_blob": "44396af925beecbc8ba5cf66d0a25de1ad2a66d3",
+      "sha256": "7e2198bb8b11473d153fba7408c9de7c185c115fa56014c53a4a76713ec52bdc"
+    },
+    "libutil/cp.c": {
+      "git_blob": "2ab32a03c09caebfb888c0cde93572694b413a0d",
+      "sha256": "9469991326486c2dfbc72a35e0d55c7f498d6dd8d328c4aa99c86192bfcfe49c"
+    },
+    "libutil/crypt.c": {
+      "git_blob": "a2bf92ab985f264024678605c3894a1aea2ccd5b",
+      "sha256": "ac2359d2bdf2fc6092d12cb477c7e2501499d1eb42782f249a864502fcf7280f"
+    },
+    "libutil/ealloc.c": {
+      "git_blob": "320865da3ca1e4928a2143dd2878137f4538ad16",
+      "sha256": "5ff4b2a4f2038e193a5c6b1d5f862405f80d5443515b0f88c88eaff1de474d1f"
+    },
+    "libutil/enmasse.c": {
+      "git_blob": "a2e225abd8dac2c4c1f00e80eb0c1a3f06fea92c",
+      "sha256": "95dcea6d0eed912b0d97f9c3b498a98d60fd22fd24afe96de429842843dee256"
+    },
+    "libutil/eprintf.c": {
+      "git_blob": "7197fbb9e5fd8e8522e123f2771c16da9791c435",
+      "sha256": "9547578e4e4585bbc8429b580c2db409328214efd383c5be01b0bb9017f1bf1c"
+    },
+    "libutil/eregcomp.c": {
+      "git_blob": "02c8698c012ffb879aa32a371afd6dd476286d93",
+      "sha256": "fd5eac191248bd7246245032cd7adf55dc6e355f9ce8ec5f06bb0acaa05cc272"
+    },
+    "libutil/estrtod.c": {
+      "git_blob": "24e4fdcede29deb969bfb2f66448d2102103ebe8",
+      "sha256": "d212173f4b85291fbd6433bab7a6d4d8b3690989cadb5eccf69d1dae9eb1f9f1"
+    },
+    "libutil/fnck.c": {
+      "git_blob": "4f8875baf8dbb3967d391fab744c891ac658a6ed",
+      "sha256": "0022e5960e72fa49c2412a655818ee2e821d1b9e59de60de1e7b7bbb79ad4cae"
+    },
+    "libutil/fshut.c": {
+      "git_blob": "e596f074f19e024a8258a52a482845ad98477b54",
+      "sha256": "a5ee307130cfbe8aaace3528f370ef42f0ef16b135e957084f3a5fa42b883773"
+    },
+    "libutil/getlines.c": {
+      "git_blob": "cef9a61270841309efba95c3c741887b33cebb36",
+      "sha256": "30d68db017209aaa37765dfc10b7845150f785f4100d7e2aba42a451cc9fe658"
+    },
+    "libutil/human.c": {
+      "git_blob": "7e39ba5f5e6d939669e4d7199821b8224aa8281b",
+      "sha256": "cb2d68cf70bf3b3ce74e21ee02224418b854495e60b5cdb27e38100c598220fc"
+    },
+    "libutil/linecmp.c": {
+      "git_blob": "08fc0e3abbacea81653e0580cbe9ad855013ce18",
+      "sha256": "929587406bcb03ed364d9374eace5e4cc2f92f87a8bb1c7f730f96756deec8d8"
+    },
+    "libutil/md5.c": {
+      "git_blob": "c7483ac67a507bacaa8e568f5cb6fbffa0ddf99e",
+      "sha256": "4b84f2fcdcc72d73b496b6a44e13c521793c84f51a2606b3d1681b8d60a6be83"
+    },
+    "libutil/memmem.c": {
+      "git_blob": "7dfef34b2277c32c4de9ad21345b6f6e81b810f1",
+      "sha256": "9f95ea29101fcf4d3e8d1940776d49a941efd61b1921ed00aed9d5d44d43e8c6"
+    },
+    "libutil/mkdirp.c": {
+      "git_blob": "c3c678c0db7eba88f49efc0a3ef75d4ab5f3d570",
+      "sha256": "2ae1a480399e523b6bb3db40be0e2555828d8595ebb4de1e0a02874c8ff8e26c"
+    },
+    "libutil/mode.c": {
+      "git_blob": "2754be79f61ee51a8bbeaca5cad0600cc959c3e1",
+      "sha256": "3b4c248e5f3860c2d3d5162d65463205558d1a3006001723f3306dcb13a9dafe"
+    },
+    "libutil/parseoffset.c": {
+      "git_blob": "362a7829491459286de4625bc8d23edf472339e6",
+      "sha256": "bab7734be1e37602d727d4bffb8826bc857574c949830855064aaf148baa015b"
+    },
+    "libutil/putword.c": {
+      "git_blob": "80a9860a32ffcaed02b9fc6daba82c64ddf46b88",
+      "sha256": "5c1c875678f3367489cb9fcf5e76db51f51236710ae3bfcac245ff9640ecff5c"
+    },
+    "libutil/reallocarray.c": {
+      "git_blob": "31ff6c31732bc5fcb125ac99685cdcb796592aa8",
+      "sha256": "032d90b18b3740680c4e1d6b3c337776144a556570e06fa0bbd29f3cc55417d9"
+    },
+    "libutil/recurse.c": {
+      "git_blob": "e66efaf56ec04cac47d692a16762cbfb7bc9cf27",
+      "sha256": "afd7059ac66db9bb0fb379cd3e00ea8ce37d6a8e736c73164de9ad549061e441"
+    },
+    "libutil/rm.c": {
+      "git_blob": "ff4afeb74f41cc4965d6793cc19d1da246c8eb0d",
+      "sha256": "e18ff0454a014398155b4e624c3ff8d4bb37305217be15fbc59c64e0546dfda4"
+    },
+    "libutil/sha1.c": {
+      "git_blob": "3d76a1be15ad71bf36cc402644d30d1e02c12ad1",
+      "sha256": "bd1fd77074e0e2885fc70bbdc7d9552ac1f179271380402962db740f72780d72"
+    },
+    "libutil/sha224.c": {
+      "git_blob": "3653b1c3056cd8c0eaa255b68f9d758c9b5d02ef",
+      "sha256": "a8f55481bc8dc5f56f7d19c14359bf49a8af1c172349dcb0c63c2159a4ea714c"
+    },
+    "libutil/sha256.c": {
+      "git_blob": "266cfecb4ea7208141ce0516ec08ac212232b06c",
+      "sha256": "575924340929a37051a045b20e17c9a7a3ff76ea4fcbd83b383a00684856d4aa"
+    },
+    "libutil/sha384.c": {
+      "git_blob": "0a0e77771007507ba5ff3d14da6d44b91d577e1f",
+      "sha256": "6137bcc76b8c1af236051977f4a2bd2bbb8a46f812950fe205dc725ae2ffa9c0"
+    },
+    "libutil/sha512-224.c": {
+      "git_blob": "959d0a8796def13a6ea89be8e03d499554054e68",
+      "sha256": "b0f1a7f8dabcd4eaeaa9f13e86c456fce49a67d624cfe8d716ba4b6345f6e5db"
+    },
+    "libutil/sha512-256.c": {
+      "git_blob": "d4b844950903223e3215bd0078e108f9c0b23f32",
+      "sha256": "9e855e32dab34438616206b57e4e7c45974a2630e3432278df8efcaaa286ff40"
+    },
+    "libutil/sha512.c": {
+      "git_blob": "25264c787836a4455236a21beb66919f7d1fd783",
+      "sha256": "6ebef896b64c022b8df2932d7016f03fe89ead8dcda2bf360e2f94892e56409d"
+    },
+    "libutil/strcasestr.c": {
+      "git_blob": "26eb6bbd31932eba630d7ab2a242e71491153364",
+      "sha256": "7b782aaf474ef39fe148ffeab0fbf9960ad09166b02a7bc38d1bcdae43f253ca"
+    },
+    "libutil/strlcat.c": {
+      "git_blob": "bf263b877c7b37c5b8b539a2bf133a8c6fa69262",
+      "sha256": "100e65b1ea80fa795b67b9176a621fa63d387b5e83f6f41d941473fdcad5943f"
+    },
+    "libutil/strlcpy.c": {
+      "git_blob": "44b618a01c7b594f5454520652eaeb7dd3d075bb",
+      "sha256": "aeaaf338ad3f0db9b35d5d973b8e8ab0defe0aefda27b9b37ce4cc1e058563d6"
+    },
+    "libutil/strnsubst.c": {
+      "git_blob": "2da54aba970a208dfa3d449198c9bd28bfb478cd",
+      "sha256": "3777430bbb2c7bbdbadf9c0d4280fd326ecaf92761cfa095facbb61f40cfcfd0"
+    },
+    "libutil/strsep.c": {
+      "git_blob": "d9f06444cfc6de2670de4d1db2d5ad87ae9c53ef",
+      "sha256": "d200d76c9bc17a2b03f0b4c766932fd5df24c01607464732f218e8d89c01e39f"
+    },
+    "libutil/strtonum.c": {
+      "git_blob": "c0ac401ff98a54dc857d8506c05fe2c83e7af619",
+      "sha256": "698a2f71bbd6e93cb1f3d09964446dea52cb38ea6a928c945553f199b308421f"
+    },
+    "libutil/unescape.c": {
+      "git_blob": "b8f75ca9ec1d2bb70995b576896f8d5230fcda99",
+      "sha256": "6c9727fa8679fc76c900b55f89af76a3d98dd41c5ff02cc97696b7b26f40e828"
+    },
+    "libutil/writeall.c": {
+      "git_blob": "4725ced884338ff8870d190b0079639d1ce3344b",
+      "sha256": "afca00ac3c52ab6350e143e6d9a27e52e1622a056bacbc88cc475dc6184a2cef"
+    },
+    "link.c": {
+      "git_blob": "7cee4d0fc89a50f93af3302df729f20bba809cbf",
+      "sha256": "2a58d154835ace49b66ad47fb54ccd24f19944760b7ffed94d84898742ca7b2c"
+    },
+    "ln.c": {
+      "git_blob": "f62068a1edc332b47ceb4d3734725fd07cb07015",
+      "sha256": "7e58efc6784c8388e0a4ca8d25c6f93dc4966878c40ca1358c2e8bb105e9de5e"
+    },
+    "logger.c": {
+      "git_blob": "603da04fdd9dc812f95153bc9281027adf1eb472",
+      "sha256": "e707be345933ab4499a59e79118967ec53d54c9457ba035b327c1c20347ff5a6"
+    },
+    "logname.c": {
+      "git_blob": "8eb8eea5e8a31426f0c06d00f901ee9130be98a2",
+      "sha256": "e88a39ad55a19c1501ce8df0ebb2b55667ac60924ec56bfa1fc12905bdf6adfe"
+    },
+    "ls.c": {
+      "git_blob": "f6ff43448bcdf3db0acb904f01fd0cc30b7b174d",
+      "sha256": "ba499d8684271f16f4fc29ad82089eb1527b1130d1076f40cd8cbcf4664ed823"
+    },
+    "make/defaults.c": {
+      "git_blob": "8f628b97ebf0cfbd695b49caadb6d65ad2e6c69d",
+      "sha256": "96b5de61e2c04766b3868c3b178fd50dbf4c68f2434a0c7f33f2c0c81a49c018"
+    },
+    "make/main.c": {
+      "git_blob": "e7e81fd03d9b095bad7fee44b8d2118d770afb47",
+      "sha256": "d60b8cae9f711f2cff3b7c01711db86a4be6a126e685e159834f86c207f892a7"
+    },
+    "make/make.h": {
+      "git_blob": "4b557a1c5095689bdfe6f89dfa018f7478b87603",
+      "sha256": "d31a88ca4ab6ac7c4685dc586f8a05dab698647869aed5e1e90dc0b444d4802f"
+    },
+    "make/parser.c": {
+      "git_blob": "2acc086aa8b48b3c41923c443adda3aeb02ec4c8",
+      "sha256": "1b03819bd6d0ca46edc1d9158bb01acad290573e6128cc70fe3ea45aecc7ad73"
+    },
+    "make/posix.c": {
+      "git_blob": "309af60cda5f83c240dd18f2b33b57016c92774c",
+      "sha256": "25f30bce2dd50396f6a391a5838448775576291cfd0e5fa6ab70c27846b9edaf"
+    },
+    "make/rules.c": {
+      "git_blob": "7f7c0fd501e34d792fbb7ba8227e71eac522c192",
+      "sha256": "b3ba91e8526711560bc1c1ae7550514b2dbf412727616a3854ed2d86200bdc7d"
+    },
+    "md5.h": {
+      "git_blob": "0b5005e9bfd61fa6e97937e47416c1bc61c90373",
+      "sha256": "5707a179b1c34396589275d89893ad2e8660eb52d2c94deb4c06269a979ad145"
+    },
+    "md5sum.c": {
+      "git_blob": "224b20edd6ef55e0a33cd0d325544bcc9b2c841b",
+      "sha256": "01c90e688b6310181abbff430be601b463d98a2dee478171a04099a94cc0a421"
+    },
+    "mkdir.c": {
+      "git_blob": "3e20b1ae41852cbb9fad968a96913e6e6c19506a",
+      "sha256": "6ab0be3108bc5c94499acdc9e30aa0f50ed996e945b97a39125e110e4526d0cd"
+    },
+    "mkfifo.c": {
+      "git_blob": "2470a09d24718465a11370a36e7b5c8c3680faef",
+      "sha256": "11ba4ad01255b93ed11af79f5689eb12c9c693d1cc4e53b5b2eebfbb7e9377ba"
+    },
+    "mknod.c": {
+      "git_blob": "a519ecb2755575100b724cf22383168121d31dee",
+      "sha256": "0bb3315a3118a0beff7f32242cac986fbff2cd9d770191a73754a2dbbd13082c"
+    },
+    "mktemp.c": {
+      "git_blob": "a3076ba2cd3a2a457c95d8bf72d9b344a709e6e5",
+      "sha256": "0f99860551f9c83e1b6ff27929a1de6955ecd822f5ea41eabf562a52a9a671ee"
+    },
+    "mv.c": {
+      "git_blob": "d24c77f52e5406f02895c54791176ddf3a582043",
+      "sha256": "4216a26d46169f402d6b1cccdef41f79a98d045f68280bfdcf841419ad801796"
+    },
+    "nice.c": {
+      "git_blob": "d036e26c241df48b3344ff3baa25282993934fbb",
+      "sha256": "88a2ac7031bbdcfcb233055ba34c96b2307419e16c59a646847f633821ad74c7"
+    },
+    "nl.c": {
+      "git_blob": "9a289b027e98c459561580207cc0970973b836b1",
+      "sha256": "d2c627698d9bfd7c09d005b54e3575f399859e6f14097292791cffcdae1ce731"
+    },
+    "nohup.c": {
+      "git_blob": "5c1bf4485e414ebd55e59fd68624cc5f17408692",
+      "sha256": "3420824ea5169d6bcd6c8bdd13ad7b6bebd137b499c2e79ac2c2d21ccddd26f4"
+    },
+    "od.c": {
+      "git_blob": "d0ff13f651ea34ff046e7ad90fd37481e2c64290",
+      "sha256": "52043282c0752441d87f993da95a4ca7f6ad74d94018149900164543012292e6"
+    },
+    "paste.c": {
+      "git_blob": "4fa9fc5a1887632ec2d379236cd68acd4ee5e24c",
+      "sha256": "6f84a09d73e383d15fd726d1950529425ddcc1ac53b501481995e33eec6c07e0"
+    },
+    "pathchk.c": {
+      "git_blob": "b6b0c91cdff44b68da6c34d2c1910786e6e30562",
+      "sha256": "b1d428fe524ab7806dce9f733a78e068c4601345c723dd33b070d651b67eb6aa"
+    },
+    "printenv.c": {
+      "git_blob": "19b5b7d24e14fd946eb4425b949c07c931022e2d",
+      "sha256": "8197a14741aea94037f9703b2db5ccd11d46e888a7d4c3bd703e37704e607337"
+    },
+    "printf.c": {
+      "git_blob": "ee4a9ba55f7c492abae02308d8d25d68cd81388b",
+      "sha256": "9d050165017702757b2c1e492d9be35684351b9ee846ebbc440574110931b1e0"
+    },
+    "pwd.c": {
+      "git_blob": "c6a4497fbc19b9096ab15481fccb7b7e25de8096",
+      "sha256": "ea445d47b67e21e44dc691daa24053f62d4a970e2d731d689d4c9d4f68e30f8d"
+    },
+    "queue.h": {
+      "git_blob": "f8f09bf12e7cd2a54b6826379f83883dabe1ce3a",
+      "sha256": "9032e38092a729e8a025fad427f9da5fd475ebbc0639f03a7941b0b3b5e5eb03"
+    },
+    "readlink.c": {
+      "git_blob": "d059584fc6c72f08d8ec74daaf82a18033d0cd6d",
+      "sha256": "1172da0fe6d478b0bfd47c2246e88b279d2e897b337d076dccb85c9adbb21590"
+    },
+    "renice.c": {
+      "git_blob": "358c560473b846e8b30efaaeb893c76382dbf413",
+      "sha256": "e1315a520427bde7f7027699d0b5d1558915ec8dffb893577a9c02ea49533b5b"
+    },
+    "rev.c": {
+      "git_blob": "9ac1da659f16139617850488b0691c2e06970530",
+      "sha256": "385dd69dc1f120ca1e94645243104b20e6bff7a24b4399c62ce76a0c14d3a985"
+    },
+    "rm.c": {
+      "git_blob": "3adfc8cdc97bdb71c2506410002b1f61aca59821",
+      "sha256": "ce4115722d42e1604d0144f9d9f14e1acda24d9d5d9c0d38a050eee51cdbfcb3"
+    },
+    "rmdir.c": {
+      "git_blob": "442245472f8039829a602c68038f8cf0dec953f6",
+      "sha256": "70d8dbdb7cb00c7e58a26f6c1ba304202f77cdd595f9925f0e90130bc6dd2214"
+    },
+    "scripts/getconf.sh": {
+      "git_blob": "70902a30ab97d1ae1c3b022f30b5f7e5e2c769ae",
+      "sha256": "0aa31fc1fa16ac221a55ca6aa4b5b5a15dd6737f4de56529e85f6f5bab401c95"
+    },
+    "sed.c": {
+      "git_blob": "08471943cc079e4ac16f5aaec607cf660599278e",
+      "sha256": "6c14595843bf2b43fdd7733fb96286a8b0e6a83a65ba67291cc87a76f7c1666b"
+    },
+    "seq.c": {
+      "git_blob": "70763d1e6fa50d1da29a7e14d783ff3b5bd5220d",
+      "sha256": "16dcfae4c110e2465169d1c19eacb69aacffd3dafbfafb1c98d083e2d1deadd1"
+    },
+    "setsid.c": {
+      "git_blob": "9a154d13dba7638f9b5dcf46395d81bfbbce24e9",
+      "sha256": "45895124fe47dd3e881a9cd6551b434a2a2f76418ae6a3065d3731730016e53f"
+    },
+    "sha1.h": {
+      "git_blob": "863177700e0fddaba0a74856a07349117c3661e0",
+      "sha256": "9ea153dccad8d3b8713295e1f6357bd58a69338602d1e04274c33074a66c568f"
+    },
+    "sha1sum.c": {
+      "git_blob": "cc8dcae985b9e6fec83d3d82628dff01cbd9ed06",
+      "sha256": "fb0693cf7b1ee1f10a11cac71708c78a8d5daca7cd60ed2243461153e4eef8fc"
+    },
+    "sha224.h": {
+      "git_blob": "d7f405324beb7aa30310f9c6e4597bb09cebec8a",
+      "sha256": "f9abb48e839bb145a5320e5151b63e1327cf069abd9c4d2302ea6120f9a66ecb"
+    },
+    "sha224sum.c": {
+      "git_blob": "e9a10cf9da588bebcdd727601b93439c6161094d",
+      "sha256": "7645b931fc16321ad16dcff23c98afdf8b667ee73fae5a682bcc6a6d415fa15d"
+    },
+    "sha256.h": {
+      "git_blob": "5968b8e135814748a2e843543c3ac77258cf1cb3",
+      "sha256": "15ba1fc172d09ac2226536bb902c973d8a53a970161c13b97ed53cd2c1a2e170"
+    },
+    "sha256sum.c": {
+      "git_blob": "686c70f00c652cc14523a307b029fe8a08dd250f",
+      "sha256": "8cd097bed929704568813684cf962c27abdbb7e1f29ccd332d914f21bf80563a"
+    },
+    "sha384.h": {
+      "git_blob": "2ab9bc49dc5b182b9fa3efb07ef3754043844e9b",
+      "sha256": "c5b6fd93a2eb4fb7e7c6995c57375a399b511037937b00281d4a7e98573094f7"
+    },
+    "sha384sum.c": {
+      "git_blob": "c76947e6cd43b0d7dd17d6ddc2194fdc579d3168",
+      "sha256": "5e88d05b99ad16b9fc2f6c4bd16cfe6615c8ca7092f5ed9ad656790616e774b3"
+    },
+    "sha512-224.h": {
+      "git_blob": "8364fc5fc03d62effebad05ef7c1d091fe2951f9",
+      "sha256": "c9511f777eafe400f792ebb5c400d966861ef3a727e87385ab9a1c85d01ed3b3"
+    },
+    "sha512-224sum.c": {
+      "git_blob": "53f2e62597c87923d0da767ff4c39e23f142bd58",
+      "sha256": "033133dab2bf675963c0278e2c7eb01f7f6ec95b4993c60874656f1edda5a0c5"
+    },
+    "sha512-256.h": {
+      "git_blob": "eb0b731d2a087df743e810bd18ec44903127d9e3",
+      "sha256": "c74fca9f2937da7e34982f23679260b9774b739889443ec38d122fee99a17b07"
+    },
+    "sha512-256sum.c": {
+      "git_blob": "ea556b8da75563373e8d91457f465cb622252683",
+      "sha256": "d9f0c2a4cb2514a79a31d3d9218c6fe44f342f4f446b126b1494311a066d5ade"
+    },
+    "sha512.h": {
+      "git_blob": "c761712a2d24bdde2e5a9bdddfe27c36214fdae2",
+      "sha256": "d23f5491b3f5d960834fe680244332bb5a7a00c035e4c44496e17387b590298e"
+    },
+    "sha512sum.c": {
+      "git_blob": "a76e685b253ff803abc4a29463ab0bcdd9790399",
+      "sha256": "11d6fd42872ea567352e7ad3833380691e3e8fbff16783718ae355eeb99f1ac9"
+    },
+    "sleep.c": {
+      "git_blob": "00ea2688626e986080537719c07747d1a921beff",
+      "sha256": "6bc22712955313254bdefb296b07438eca22a1e29417c1c42301eaa869d8944d"
+    },
+    "sort.c": {
+      "git_blob": "99376ca50006ad0e87c097dfe654bc481029bbf4",
+      "sha256": "2956a68515bd8cdc6693efbc53e6e6841c3593099c71eca0b5524df6d5d14f05"
+    },
+    "split.c": {
+      "git_blob": "7033a28417a64814c53413d2aa25aedf9e2a0adb",
+      "sha256": "b2bdc6648c7b1d486309ebb72a502bca6a4b29ab0bcbea0ac70bfebd7e03c289"
+    },
+    "sponge.c": {
+      "git_blob": "7a0b272bd085e397b0301739821511edb77412fa",
+      "sha256": "95ff45a9d02479feac3ec2b1a147c6a1ff3140140a675e7ce15482dab57a337d"
+    },
+    "strings.c": {
+      "git_blob": "8f5a154089815adff531340775eb18e8a8f0c0e8",
+      "sha256": "f5aad17e2b3722ab8007660a5120bd60b445b7e2529e2fa93a41662520001be0"
+    },
+    "sync.c": {
+      "git_blob": "f1b98183174dfb814d0bafb2b0dccacaa449dff1",
+      "sha256": "f1caf125eb830b2016c7789d8119fec6919f7fe537b28dcfc8ebafb42a920f96"
+    },
+    "tail.c": {
+      "git_blob": "bbc5ad583b617111a36289f715537d8d45b4cefb",
+      "sha256": "9e21a4ed9c06f3e0b39c9749dcc59aaef721fac4c812e09b51139980bd0ba4fd"
+    },
+    "tar.c": {
+      "git_blob": "e97662ced9e99f2c20705a1b9ed893e2182a9104",
+      "sha256": "cd7295eb0ed8a501d3140e8c11d0f217f80dd550ed24fe093ec811621baa2f57"
+    },
+    "tee.c": {
+      "git_blob": "eac106ca477621486ea2f806e38d4f0ad98d794c",
+      "sha256": "af9c2adcd4b21b9b1638e7a94066d43dbec4032ff2a333cc0aec167f6e518421"
+    },
+    "test.c": {
+      "git_blob": "1e88a2211e51dcd40c59e172532ef5744369f8d4",
+      "sha256": "e490a0c2f898004163ebbe0f86ab2e73c6f8b2c8af50533a1b179ef8266c3104"
+    },
+    "text.h": {
+      "git_blob": "9858592b1dfc7f1517506ca9c490068ec6fbecbd",
+      "sha256": "428ec1a55c383b07d84ecc81c8de01b35f9bb6a73c725ba2d91a2db23f71917c"
+    },
+    "tftp.c": {
+      "git_blob": "0a099ff2ee67f185dc65334299069e8f2afd5ea8",
+      "sha256": "d97a83c637b00ff302ea894269436341d2726aad51b5524e03ccacbe6a1349cb"
+    },
+    "time.c": {
+      "git_blob": "60a8c8df090ada132dc1e5058b319e6b76056113",
+      "sha256": "9e724070b53ff0e3dcf50972057891b93700860ff1985ec2f4b428e400f8c6b9"
+    },
+    "touch.c": {
+      "git_blob": "637a7d58cb5896823f48b65d2658608ea7374830",
+      "sha256": "6d5127120de77469981df4dcb2959dfdfe7130992a264a4200c0d4b28df6ea2f"
+    },
+    "tr.c": {
+      "git_blob": "8cac4539e7bae485d3c6353942fa79f714911a63",
+      "sha256": "7cf2c9ec223db675c7151f49840e275f630d3ebdfcd4095fb862161b9160fcdf"
+    },
+    "true.c": {
+      "git_blob": "cb081ec035972ba17a7cea165d88edc9295970f1",
+      "sha256": "69d3b149795c2e501046fb9ec3ae805a3aa10c828b7918f0e660d42830f1f469"
+    },
+    "tsort.c": {
+      "git_blob": "f147e3b27dde483bc17eb4accc27710df6a12c1f",
+      "sha256": "c038f48325ca3dca264a35aa89495f38b8730d7563c917f2f1a42e33a34e4f93"
+    },
+    "tty.c": {
+      "git_blob": "65151287754a7d196d74555f570207a51dcb200f",
+      "sha256": "1ce9caf00e72e8f24d6723a4449c1380fe68f043cfaace9973f6ff8e8b46f8b6"
+    },
+    "uname.c": {
+      "git_blob": "122c17219de2ab7ac6c576f4454f628c434ed21b",
+      "sha256": "5e8380e4662479d67fa98b9ef63ecb1a17da4362ada1f6f44a5b2c83e185dd29"
+    },
+    "unexpand.c": {
+      "git_blob": "1818691e6ad6f0951d4da110f5a9558ae2eefefc",
+      "sha256": "51c6075939c065014655e2ee77e26278ccb177cfcd69d0837e0e73d9c1313b08"
+    },
+    "uniq.c": {
+      "git_blob": "f1ad6a7ba97a82330d9fa1d41be9a28d3219dee4",
+      "sha256": "bd9ab022183a5f5d5f1f7a5886ec6ca312a31a5b47142172791fe2f99aef5784"
+    },
+    "unlink.c": {
+      "git_blob": "c695fa806c8fddfabc28a3cbd316ba6d5fa70e72",
+      "sha256": "1cec7c135af56c1bc1e3365c4328f72bf699a987b37508f074b733ff93360fe7"
+    },
+    "utf.h": {
+      "git_blob": "8e0707a7028acf8ed5eb4b5deea685de1d5e7bb4",
+      "sha256": "cdc0942ec2fb161b35c341e3642392c9dc9e9b1126db9a5e69200b5ee2942e72"
+    },
+    "util.h": {
+      "git_blob": "6b6a084b8a5eb428fd6fa9e5f0a433283978e4d4",
+      "sha256": "341a70a1f9d449f28c4d65bb594898e2d6cf2eabc21da018abdf024b7f71e7d6"
+    },
+    "uudecode.c": {
+      "git_blob": "1d0bf72a43047ffd6b8e6eae014902146f91960a",
+      "sha256": "366bbf4b10e2765abe068de847ee3e840d0641f3d6143e1a087b513ad2b26592"
+    },
+    "uuencode.c": {
+      "git_blob": "b5317205f5c4f37fa686d8b74b0a51d36e03cd16",
+      "sha256": "58f1ea7d4cc22ec7f24edfc5df24270eaedf1d187df8e9e86e8793c7bc18c443"
+    },
+    "wc.c": {
+      "git_blob": "c89d19f8d90073ca99462a06e679ab1816dfbd5c",
+      "sha256": "b8717d7226c721332225557b2404461940bdacbdc92a0b4bf2249554d8d2d31a"
+    },
+    "which.c": {
+      "git_blob": "abd030e78797c96a68850005e95a58ec821997f8",
+      "sha256": "ea5bcfc47ed68018bc95a778be6a7a344b8cc930612924d48439f537dd6ab92d"
+    },
+    "whoami.c": {
+      "git_blob": "c991ac297b6f013174e5498e0b2e1fd1c8ed9caa",
+      "sha256": "bb2839b37f82358f6036a16508c484d668b33b2273a8530acf1cb6fef93f54db"
+    },
+    "xargs.c": {
+      "git_blob": "d78b8e9cfc7dac879fbbe1c616fbbbf7f2286cf0",
+      "sha256": "cfc0205fc8a87e142bccd73853592680697e1551c8d9e69e2fafc835d62a7ed9"
+    },
+    "xinstall.c": {
+      "git_blob": "fe1a160ece73799f7d01b495b23d6448ce549b60",
+      "sha256": "c694d428ca1d89c44f1c789baebb7fe8ca9861d5637a45a5ff133102ec9c5057"
+    },
+    "yes.c": {
+      "git_blob": "b5c3c109fc6eb2202870daa03c233a2daec9127a",
+      "sha256": "fdf6df28d4b1aa2f98ce48c656830a870d49d650f71f3449072ba2d480baa2d7"
+    }
+  },
+  "license": "MIT",
+  "license_file": "LICENSE",
+  "minixel_additions": {
+    "MINIXEL.md": {
+      "sha256": "36c60d3fb803acca4959d58a7b16871e9259064881a11f82455743ce6e95c64c"
+    },
+    "glue/cron.c": {
+      "sha256": "4ee54f7180356965221af95f6340a7409ddf175ef33cc7318cb3fe66e7abf813"
+    },
+    "glue/od.c": {
+      "sha256": "19aba06d1b08f2994cfcdf88da33bab79a1bfb1bb5811c12085ba27b87f0f661"
+    },
+    "glue/reallocarray.c": {
+      "sha256": "b044bdbf48749badd6ba5ab37e70ba42979d2fb82af87b628fd3bfb7e2ca1ff0"
+    },
+    "glue/rev.c": {
+      "sha256": "b828ff19bd5a526d5eb8f117566d3f87a103a210b0a61591a8ccc3dd75be5d3f"
+    },
+    "glue/seq.c": {
+      "sha256": "ee5669a6b3460c6ba905302d610a2c8d44ba5587a398ff79b2f36ee46bf4b8ff"
+    },
+    "glue/uniq.c": {
+      "sha256": "a5a624ed11a37c9286fe12921c93a9ec37e22d4435b31fe202f367d886ce7d39"
+    }
+  },
+  "mirror": "https://github.com/michaelforney/sbase",
+  "omitted": {
+    ".gitignore": "upstream VCS metadata",
+    "basename.1": "manual page; MINIXEL ships its own manual format",
+    "bc.1": "manual page; MINIXEL ships its own manual format",
+    "bc.library": "bc only; no yacc/bison in the build environment",
+    "bc.y": "bc only; no yacc/bison in the build environment",
+    "cal.1": "manual page; MINIXEL ships its own manual format",
+    "cat.1": "manual page; MINIXEL ships its own manual format",
+    "chgrp.1": "manual page; MINIXEL ships its own manual format",
+    "chmod.1": "manual page; MINIXEL ships its own manual format",
+    "chown.1": "manual page; MINIXEL ships its own manual format",
+    "chroot.1": "manual page; MINIXEL ships its own manual format",
+    "cksum.1": "manual page; MINIXEL ships its own manual format",
+    "cmp.1": "manual page; MINIXEL ships its own manual format",
+    "cols.1": "manual page; MINIXEL ships its own manual format",
+    "comm.1": "manual page; MINIXEL ships its own manual format",
+    "cp.1": "manual page; MINIXEL ships its own manual format",
+    "cron.1": "manual page; MINIXEL ships its own manual format",
+    "cut.1": "manual page; MINIXEL ships its own manual format",
+    "date.1": "manual page; MINIXEL ships its own manual format",
+    "dc.1": "manual page; MINIXEL ships its own manual format",
+    "dd.1": "manual page; MINIXEL ships its own manual format",
+    "dirname.1": "manual page; MINIXEL ships its own manual format",
+    "du.1": "manual page; MINIXEL ships its own manual format",
+    "echo.1": "manual page; MINIXEL ships its own manual format",
+    "ed.1": "manual page; MINIXEL ships its own manual format",
+    "env.1": "manual page; MINIXEL ships its own manual format",
+    "expand.1": "manual page; MINIXEL ships its own manual format",
+    "expr.1": "manual page; MINIXEL ships its own manual format",
+    "false.1": "manual page; MINIXEL ships its own manual format",
+    "find.1": "manual page; MINIXEL ships its own manual format",
+    "flock.1": "manual page; MINIXEL ships its own manual format",
+    "fold.1": "manual page; MINIXEL ships its own manual format",
+    "getconf.1": "manual page; MINIXEL ships its own manual format",
+    "grep.1": "manual page; MINIXEL ships its own manual format",
+    "head.1": "manual page; MINIXEL ships its own manual format",
+    "hostname.1": "manual page; MINIXEL ships its own manual format",
+    "join.1": "manual page; MINIXEL ships its own manual format",
+    "kill.1": "manual page; MINIXEL ships its own manual format",
+    "link.1": "manual page; MINIXEL ships its own manual format",
+    "ln.1": "manual page; MINIXEL ships its own manual format",
+    "logger.1": "manual page; MINIXEL ships its own manual format",
+    "logname.1": "manual page; MINIXEL ships its own manual format",
+    "ls.1": "manual page; MINIXEL ships its own manual format",
+    "md5sum.1": "manual page; MINIXEL ships its own manual format",
+    "mkdir.1": "manual page; MINIXEL ships its own manual format",
+    "mkfifo.1": "manual page; MINIXEL ships its own manual format",
+    "mknod.1": "manual page; MINIXEL ships its own manual format",
+    "mktemp.1": "manual page; MINIXEL ships its own manual format",
+    "mv.1": "manual page; MINIXEL ships its own manual format",
+    "nice.1": "manual page; MINIXEL ships its own manual format",
+    "nl.1": "manual page; MINIXEL ships its own manual format",
+    "nohup.1": "manual page; MINIXEL ships its own manual format",
+    "od.1": "manual page; MINIXEL ships its own manual format",
+    "paste.1": "manual page; MINIXEL ships its own manual format",
+    "pathchk.1": "manual page; MINIXEL ships its own manual format",
+    "printenv.1": "manual page; MINIXEL ships its own manual format",
+    "printf.1": "manual page; MINIXEL ships its own manual format",
+    "pwd.1": "manual page; MINIXEL ships its own manual format",
+    "readlink.1": "manual page; MINIXEL ships its own manual format",
+    "renice.1": "manual page; MINIXEL ships its own manual format",
+    "rev.1": "manual page; MINIXEL ships its own manual format",
+    "rm.1": "manual page; MINIXEL ships its own manual format",
+    "rmdir.1": "manual page; MINIXEL ships its own manual format",
+    "scripts/install": "upstream install/box/prototype helper; not used by the MINIXEL image builder",
+    "scripts/mkbox": "upstream install/box/prototype helper; not used by the MINIXEL image builder",
+    "scripts/mkproto": "upstream install/box/prototype helper; not used by the MINIXEL image builder",
+    "scripts/uninstall": "upstream install/box/prototype helper; not used by the MINIXEL image builder",
+    "sed.1": "manual page; MINIXEL ships its own manual format",
+    "seq.1": "manual page; MINIXEL ships its own manual format",
+    "setsid.1": "manual page; MINIXEL ships its own manual format",
+    "sha1sum.1": "manual page; MINIXEL ships its own manual format",
+    "sha224sum.1": "manual page; MINIXEL ships its own manual format",
+    "sha256sum.1": "manual page; MINIXEL ships its own manual format",
+    "sha384sum.1": "manual page; MINIXEL ships its own manual format",
+    "sha512-224sum.1": "manual page; MINIXEL ships its own manual format",
+    "sha512-256sum.1": "manual page; MINIXEL ships its own manual format",
+    "sha512sum.1": "manual page; MINIXEL ships its own manual format",
+    "sleep.1": "manual page; MINIXEL ships its own manual format",
+    "sort.1": "manual page; MINIXEL ships its own manual format",
+    "split.1": "manual page; MINIXEL ships its own manual format",
+    "sponge.1": "manual page; MINIXEL ships its own manual format",
+    "strings.1": "manual page; MINIXEL ships its own manual format",
+    "sync.1": "manual page; MINIXEL ships its own manual format",
+    "tail.1": "manual page; MINIXEL ships its own manual format",
+    "tar.1": "manual page; MINIXEL ships its own manual format",
+    "tee.1": "manual page; MINIXEL ships its own manual format",
+    "test.1": "manual page; MINIXEL ships its own manual format",
+    "tests/0001-echo.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0002-printf.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0003-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0004-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0005-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0006-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0007-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0008-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0009-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0010-bc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0011-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0012-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0013-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0014-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0015-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0016-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0017-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0018-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0019-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0020-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0021-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0022-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0023-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0024-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0025-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0026-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0027-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0027-tr.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0028-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0029-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0030-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0031-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0032-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0033-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0034-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0035-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0036-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0037-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0038-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0039-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0040-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0041-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0042-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0043-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0044-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0045-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0046-bc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0047-ed.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0047-tr.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0048-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0049-dc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0050-bc.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0051-grep.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/0052-touch.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/Makefile": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tests/runtests.sh": "upstream GCC-oriented tests; MINIXEL uses its own host and QEMU suites",
+    "tftp.1": "manual page; MINIXEL ships its own manual format",
+    "time.1": "manual page; MINIXEL ships its own manual format",
+    "touch.1": "manual page; MINIXEL ships its own manual format",
+    "tr.1": "manual page; MINIXEL ships its own manual format",
+    "true.1": "manual page; MINIXEL ships its own manual format",
+    "tsort.1": "manual page; MINIXEL ships its own manual format",
+    "tty.1": "manual page; MINIXEL ships its own manual format",
+    "uname.1": "manual page; MINIXEL ships its own manual format",
+    "unexpand.1": "manual page; MINIXEL ships its own manual format",
+    "uniq.1": "manual page; MINIXEL ships its own manual format",
+    "unlink.1": "manual page; MINIXEL ships its own manual format",
+    "uudecode.1": "manual page; MINIXEL ships its own manual format",
+    "uuencode.1": "manual page; MINIXEL ships its own manual format",
+    "wc.1": "manual page; MINIXEL ships its own manual format",
+    "which.1": "manual page; MINIXEL ships its own manual format",
+    "whoami.1": "manual page; MINIXEL ships its own manual format",
+    "xargs.1": "manual page; MINIXEL ships its own manual format",
+    "xinstall.1": "manual page; MINIXEL ships its own manual format",
+    "yes.1": "manual page; MINIXEL ships its own manual format"
+  },
+  "upstream": "https://git.suckless.org/sbase/"
+}

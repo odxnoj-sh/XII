@@ -1,0 +1,3 @@
+help [topic]
+List every installed command and the shell builtins. An asterisk marks
+an available manual. With a topic, show the same manual as man.

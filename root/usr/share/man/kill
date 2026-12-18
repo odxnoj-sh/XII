@@ -1,0 +1,4 @@
+kill pid ...
+Terminate the listed processes. PIDs must be greater than 1.
+Returns 1 if any target cannot be terminated; 2 for missing arguments.
+This is forced termination, not POSIX signal selection.

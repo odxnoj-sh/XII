@@ -1,0 +1,106 @@
+#include <arpa/inet.h>
+#include <mxabi.h>
+#include <minixel.h>
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+
+static int call(int op,int fd,unsigned a,unsigned b,unsigned c,unsigned d,unsigned e)
+{
+    unsigned args[5]; args[0]=a;args[1]=b;args[2]=c;args[3]=d;args[4]=e;
+    int r=mx_call(MX_SYS_SOCKETCALL,op,fd,(unsigned)args);
+    if(r<0){errno=-r;return -1;}return r;
+}
+int socket(int family,int type,int proto){return call(1,family,type,proto,0,0,0);}
+int bind(int fd,const struct sockaddr *a,socklen_t n){return call(2,fd,(unsigned)a,n,0,0,0);}
+int listen(int fd,int backlog){return call(3,fd,backlog,0,0,0,0);}
+int accept(int fd,struct sockaddr *a,socklen_t *n){return call(4,fd,(unsigned)a,(unsigned)n,0,0,0);}
+int connect(int fd,const struct sockaddr *a,socklen_t n){return call(5,fd,(unsigned)a,n,0,0,0);}
+ssize_t sendto(int fd,const void *p,size_t n,int flags,const struct sockaddr *a,socklen_t len)
+{return call(6,fd,(unsigned)p,n,flags,(unsigned)a,len);}
+ssize_t recvfrom(int fd,void *p,size_t n,int flags,struct sockaddr *a,socklen_t *len)
+{return call(7,fd,(unsigned)p,n,flags,(unsigned)a,(unsigned)len);}
+ssize_t send(int fd,const void *p,size_t n,int flags){return sendto(fd,p,n,flags,0,0);}
+ssize_t recv(int fd,void *p,size_t n,int flags){return recvfrom(fd,p,n,flags,0,0);}
+int shutdown(int fd,int how){return call(8,fd,how,0,0,0,0);}
+int getsockname(int fd,struct sockaddr *a,socklen_t *n){return call(9,fd,(unsigned)a,(unsigned)n,0,0,0);}
+int getpeername(int fd,struct sockaddr *a,socklen_t *n){return call(10,fd,(unsigned)a,(unsigned)n,0,0,0);}
+int getsockopt(int fd,int level,int opt,void *v,socklen_t *n){return call(11,fd,level,opt,(unsigned)v,(unsigned)n,0);}
+int setsockopt(int fd,int level,int opt,const void *v,socklen_t n){return call(12,fd,level,opt,(unsigned)v,n,0);}
+uint16_t htons(uint16_t x){return (x<<8)|(x>>8);}
+uint16_t ntohs(uint16_t x){return htons(x);}
+uint32_t htonl(uint32_t x){return ((uint32_t)htons(x)<<16)|htons(x>>16);}
+uint32_t ntohl(uint32_t x){return htonl(x);}
+int inet_pton(int family,const char *s,void *out)
+{
+    unsigned char bytes[4];int i;
+    if(family!=AF_INET){errno=EAFNOSUPPORT;return -1;}
+    for(i=0;i<4;i++){
+        unsigned n=0;if(*s<'0'||*s>'9')return 0;
+        if(*s=='0'&&s[1]>='0'&&s[1]<='9')return 0;
+        while(*s>='0'&&*s<='9'){n=n*10+*s++-'0';if(n>255)return 0;}
+        bytes[i]=n;if(i!=3&&*s++!='.')return 0;
+    }
+    if(*s)return 0;
+    memcpy(out,bytes,4);return 1;
+}
+const char *inet_ntop(int family,const void *addr,char *out,socklen_t size)
+{
+    char text[16];const unsigned char *p=addr;
+    if(family!=AF_INET){errno=EAFNOSUPPORT;return 0;}
+    int n=snprintf(text,sizeof(text),"%u.%u.%u.%u",p[0],p[1],p[2],p[3]);
+    if(n<0||(unsigned)n>=size){errno=ENOSPC;return 0;}
+    memcpy(out,text,n+1);return out;
+}
+
+#include <netdb.h>
+#include <stdlib.h>
+void freeaddrinfo(struct addrinfo *r)
+{
+    while(r){struct addrinfo *next=r->ai_next;free(r);r=next;}
+}
+int getaddrinfo(const char *name,const char *service,const struct addrinfo *hint,struct addrinfo **out)
+{
+    unsigned port=0;
+    int type=hint?hint->ai_socktype:0, flags=hint?hint->ai_flags:0;
+    int proto=hint?hint->ai_protocol:0;
+    struct in_addr ip;
+    if(!out||(!name&&!service))return EAI_NONAME;
+    *out=0;
+    if(flags&~(AI_PASSIVE|AI_NUMERICHOST))return EAI_BADFLAGS;
+    if(hint&&hint->ai_family&&hint->ai_family!=AF_INET)return EAI_FAMILY;
+    if(type&&type!=SOCK_STREAM&&type!=SOCK_DGRAM)return EAI_SOCKTYPE;
+    if(proto){
+        int need=proto==6?SOCK_STREAM:proto==17?SOCK_DGRAM:0;
+        if(!need||(type&&need!=type))return EAI_SOCKTYPE;
+        type=need;
+    }
+    if(service){
+        if(!strcmp(service,"http")||!strcmp(service,"https")){
+            if(type==SOCK_DGRAM)return EAI_SERVICE;
+            port=!strcmp(service,"http")?80:443;type=SOCK_STREAM;
+        }else {
+            if(!*service)return EAI_SERVICE;
+            while(*service){if(*service<'0'||*service>'9')return EAI_SERVICE;
+                port=port*10+*service++-'0';if(port>65535)return EAI_SERVICE;}
+        }
+    }
+    if(!name)ip.s_addr=htonl(flags&AI_PASSIVE?INADDR_ANY:INADDR_LOOPBACK);
+    else if(!inet_pton(AF_INET,name,&ip)){
+        if(flags&AI_NUMERICHOST)return EAI_NONAME;
+        int fd=socket(AF_INET,SOCK_DGRAM,0);if(fd<0)return EAI_SYSTEM;
+        int r=call(13,fd,(unsigned)name,(unsigned)&ip,0,0,0);
+        int saved=errno;close(fd);if(r<0){errno=saved;return errno==ENOENT?EAI_NONAME:EAI_SYSTEM;}
+    }
+    struct addrinfo **link=out;
+    for(int t=1;t<=2;t++){
+        if(type&&type!=t)continue;
+        struct addrinfo *r=calloc(1,sizeof(*r)+sizeof(struct sockaddr_in));
+        if(!r){freeaddrinfo(*out);*out=0;return EAI_MEMORY;}
+        struct sockaddr_in *a=(struct sockaddr_in*)(r+1);
+        a->sin_family=AF_INET;a->sin_port=htons(port);a->sin_addr=ip;
+        r->ai_family=AF_INET;r->ai_socktype=t;r->ai_protocol=t==1?6:17;
+        r->ai_addr=(struct sockaddr*)a;r->ai_addrlen=sizeof(*a);*link=r;link=&r->ai_next;
+    }
+    return 0;
+}

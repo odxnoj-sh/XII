@@ -1,0 +1,3 @@
+ls [-al] [path ...]
+List directory entries or named files. -a includes dot names. -l shows
+type, permissions, hard-link count and stored length in bytes.

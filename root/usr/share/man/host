@@ -1,0 +1,2 @@
+host name [server[!port]]
+Resolve an IPv4 address using the configured or supplied DNS server.

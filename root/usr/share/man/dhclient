@@ -1,0 +1,3 @@
+dhclient [-r] [ether0]
+Acquire an IPv4 DHCP lease or renew the current lease. The command waits
+for a bound address. Use -r to release the lease.

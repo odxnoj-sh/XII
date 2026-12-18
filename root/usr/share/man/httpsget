@@ -1,0 +1,15 @@
+httpsget [-C ca.der ...] [-a IPv4] https://name[:port]/path
+Write a successful HTTP/1.x response body to stdout over TLS 1.2.
+The default /etc/ca.der bundle contains concatenated DER certificates for ISRG
+Root X1 and Sectigo Public Server Authentication Root E46. Supply one or more
+DER certificate files with repeated -C options to replace that trust set.
+Files may contain a single DER certificate or a concatenated DER bundle.
+Obtain CA files from a trusted administrator. -a overrides DNS resolution;
+the URL name is still checked.
+The guest RTC must contain UTC. A CPU with RDRAND is required (QEMU -cpu max).
+Supported suites use ECDHE, RSA or ECDSA signatures, and AES-128-GCM.
+Use -R 0..5 to set the redirect limit (default 5). A URL of - reads the URL
+from standard input through EOF. HTTPS-to-HTTP redirects are rejected.
+Relative and absolute HTTPS locations and chunked bodies are supported.
+IP-literal certificates and TLS 1.3 are unsupported. Content-Length responses
+must complete fully before success is returned.

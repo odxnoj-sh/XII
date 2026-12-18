@@ -1,0 +1,3 @@
+cat [file ...]
+Copy each named file to standard output. With no file, copy standard
+input. A missing file is reported and sets a nonzero status.

@@ -1,0 +1,7 @@
+sh [-e] [script [args...]] or sh [-e] -c command [name [args...]].
+-e (including -ec) stops on a failed pipeline unless its status is tested
+by && or ||. This is a limited shell, not full POSIX grammar. Use quotes to group words, export to set
+environment variables, and pipes or redirections to connect descriptors.
+Separate commands with semicolons. && and || test the previous exit status.
+Interactive sh and sh -i print a greeting and offer history and line editing.
+Ctrl-C cancels the input line; foreground job interruption is not supported.

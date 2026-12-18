@@ -1,0 +1,83 @@
+--- a/tcc.h
++++ b/tcc.h
+@@ -201,6 +201,7 @@
+ # endif
+ #endif
+ 
++#undef TCC_IS_NATIVE /* MINIXEL executes compiled programs through exec. */
+ #if defined CONFIG_TCC_BACKTRACE && CONFIG_TCC_BACKTRACE==0
+ # undef CONFIG_TCC_BACKTRACE
+ #else
+--- a/tccelf.c
++++ b/tccelf.c
+@@ -1765,60 +1765,12 @@
+ /* add libc crt1/crti objects */
+ ST_FUNC void tccelf_add_crtbegin(TCCState *s1)
+ {
+-#if TARGETOS_OpenBSD
+-    if (s1->output_type != TCC_OUTPUT_DLL)
+-        tcc_add_crt(s1, "crt0.o");
+-    if (s1->output_type == TCC_OUTPUT_DLL)
+-        tcc_add_crt(s1, "crtbeginS.o");
+-    else
+-        tcc_add_crt(s1, "crtbegin.o");
+-#elif TARGETOS_FreeBSD || TARGETOS_NetBSD
+-    if (s1->output_type != TCC_OUTPUT_DLL)
+-#if TARGETOS_FreeBSD
+-        tcc_add_crt(s1, "crt1.o");
+-#else
+-        tcc_add_crt(s1, "crt0.o");
+-#endif
+-    tcc_add_crt(s1, "crti.o");
+-    if (s1->static_link)
+-        tcc_add_crt(s1, "crtbeginT.o");
+-    else if (s1->output_type == TCC_OUTPUT_DLL)
+-        tcc_add_crt(s1, "crtbeginS.o");
+-    else
+-        tcc_add_crt(s1, "crtbegin.o");
+-#elif TARGETOS_ANDROID
+-    if (s1->output_type == TCC_OUTPUT_DLL)
+-        tcc_add_crt(s1, "crtbegin_so.o");
+-    else
+-        tcc_add_crt(s1, "crtbegin_dynamic.o");
+-#else
+-    if (s1->output_type != TCC_OUTPUT_DLL)
+-        tcc_add_crt(s1, "crt1.o");
+-    tcc_add_crt(s1, "crti.o");
+-#endif
++    if (s1->output_type==TCC_OUTPUT_EXE) tcc_add_crt(s1,"crt0.o");
+ }
+ 
+ ST_FUNC void tccelf_add_crtend(TCCState *s1)
+ {
+-#if TARGETOS_OpenBSD
+-    if (s1->output_type == TCC_OUTPUT_DLL)
+-        tcc_add_crt(s1, "crtendS.o");
+-    else
+-        tcc_add_crt(s1, "crtend.o");
+-#elif TARGETOS_FreeBSD || TARGETOS_NetBSD
+-    if (s1->output_type == TCC_OUTPUT_DLL)
+-        tcc_add_crt(s1, "crtendS.o");
+-    else
+-        tcc_add_crt(s1, "crtend.o");
+-    tcc_add_crt(s1, "crtn.o");
+-#elif TARGETOS_ANDROID
+-    if (s1->output_type == TCC_OUTPUT_DLL)
+-        tcc_add_crt(s1, "crtend_so.o");
+-    else
+-        tcc_add_crt(s1, "crtend_android.o");
+-#else
+-    tcc_add_crt(s1, "crtn.o");
+-#endif
++    (void)s1;
+ }
+ #endif /* TCC_TARGET_UNIX */
+ 
+@@ -2704,6 +2656,7 @@
+     ehdr.e_ident[4] = ELFCLASSW;
+     ehdr.e_ident[5] = ELFDATA2LSB;
+     ehdr.e_ident[6] = EV_CURRENT;
++    ehdr.e_ident[7] = 255; ehdr.e_ident[8] = 1;
+ 
+ #if TARGETOS_FreeBSD || TARGETOS_FreeBSD_kernel
+     ehdr.e_ident[EI_OSABI] = ELFOSABI_FREEBSD;

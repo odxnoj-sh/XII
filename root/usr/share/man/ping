@@ -1,0 +1,4 @@
+ping [-c count] host
+Send ICMP echo requests. The default is one request. Replies report ICMP
+bytes, sequence, IPv4 TTL and elapsed time at 10 ms timer resolution.
+Exit zero if any reply arrived, one if none arrived, and two for bad usage.

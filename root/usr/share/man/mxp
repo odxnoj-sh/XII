@@ -1,0 +1,11 @@
+mxp update | search [text] | info name | list | verify | clean
+mxp install name | install file.mxp | upgrade | remove name
+
+Update checks the enabled repositories in /etc/mxp/repos.conf. Install
+uses their cached signed indexes. A local file must match a trusted index
+entry. List marks explicit installs M and dependencies A. Remove refuses
+packages required by other installed packages. Clean removes downloads.
+Verify checks the installed executable against its recorded hash and inode.
+
+Root privileges are required for changes. Optional commands live in
+/usr/local/bin. Back up the installed disk before changing packages.

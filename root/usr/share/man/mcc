@@ -1,0 +1,92 @@
+mcc source.c [-o output]
+mcc -c [-I dir] [-Dname=value] [-Uname] source.c -o file.o
+mcc -E [-I dir] [-Dname=value] [-Uname] source.c [-o output]
+mcc --link file.o library.mxa ... [-o output]
+mcc --archive file.o ... -o library.mxa
+mcc --version
+
+MCC 0.6-experimental is a bounded native C subset compiler, preprocessor,
+static linker and archive writer for MINIXEL i386. No external cpp,
+assembler, linker, libc or libgcc is used by generated programs. The
+compiler itself uses MINIXEL's existing native runtime. Output files are
+not overwritten. Default executable output is a.out. -E writes to stdout
+or a new file. -c emits MXO3; --link emits ELF32 with RX text and RW data.
+
+LANGUAGE
+ILP32, signed plain char, signed/unsigned char, short, int, long, long
+long (64 bits), _Bool, void, enum, float (binary32), double (binary64),
+const, volatile, restrict, pointers, function pointers, multidimensional
+arrays, typedef, struct, union, nested and local tags, bit-fields,
+flexible array members, integer and floating conversions, sizeof,
+_Alignof, _Static_assert and __builtin_offsetof. Floating operations use
+x87; literals are converted with bounded integer/rational arithmetic.
+Integer 64-bit division and other wide operations use embedded helpers.
+Alignment of 64-bit scalars is four bytes, as in the tested GCC i386 layout.
+
+Scalar, explicit nested aggregate and limited designated initializers,
+inferred array lengths, local compound literals, static storage,
+extern incomplete arrays, tentative definitions of known size, constant
+expressions and address initializers with addends are supported.
+Control flow includes comma, conditional, short circuit, loops, switch,
+goto, return, assignments, increment/decrement and casts. static inline
+is accepted, without an inlining optimizer. auto/register use stack slots.
+
+PREPROCESSOR
+Object/function/variadic macros, recursion protection, stringification,
+token paste, nested macro expansion, #include, #define, #undef, #if,
+#ifdef, #ifndef, #elif, #else, #endif, #error, #line, #pragma once,
+64-bit conditional arithmetic, trigraphs, line splicing, comments,
+__FILE__, __LINE__, __MINIXEL__, __MCC__, -I, -D, -U and -E.
+Quoted includes search the physical including directory first, then -I,
+then /usr/include. Angle includes search -I then /usr/include.
+Standard headers are not supplied. Expanded compiler diagnostics refer
+to expanded source. This is not full ISO preprocessing conformance.
+
+FUNCTIONS AND LINKER
+Direct/indirect calls, prototypes, recursion, struct/union-by-value
+parameters and return values, scalar variadic arguments with integer
+and float-to-double default promotions, code/data relocations, internal
+linkage, symbol fingerprints, selective static archive extraction and
+cross-archive dependency resolution. MXL1 archives contain MXO3 members.
+Rebuild all older MXO objects; MXO3 is private, not ELF ET_REL or Unix ar.
+MCC evaluates arguments left to right and places them at increasing
+stack addresses in four-byte aligned slots. Aggregate returns use a
+hidden caller-owned result pointer. Float/double and wide integer
+results use raw register bits (EAX or EDX:EAX), not the full GCC i386
+calling ABI. Variadic aggregate extras are not supported. A scalar-only
+va_list demonstration (not a standard header):
+  typedef char *va_list;
+  #define slot(T) ((sizeof(T)+3)&~3)
+  #define va_start(ap,last) ((ap)=(char*)&(last)+slot(last))
+  #define va_arg(ap,T) (*(T*)((ap+=slot(T))-slot(T)))
+  #define va_end(ap) ((ap)=0)
+Only request the promoted types actually passed. Fingerprints are not
+formal type proofs. Named aggregate pointers use tag-based identity.
+main supports int main(void), main(int,char**) or main(int,char**,char**).
+Built-in puts(string literal) and putchar(int) remain available; standard
+libc and standard headers are a separate project stage.
+
+LIMITS
+64 KiB source/expanded source, 128 KiB object/executable/archive, 64 KiB
+global data, 256 functions, 128 global/static symbols, 512 types, 1024
+members, 64 local slots, 16 arguments, 4 KiB automatic storage and 4 KiB
+argument storage per function, 4096 relocations. Archives: 128 members,
+32 archive inputs. Preprocessing: 512 macro identities, 32 parameters,
+8192 tokens per expansion chunk, 8 include levels and bounded heap usage.
+Not full ISO C: long double, VLAs, complex types, some declarators,
+initializers, typedef shadowing and preprocessor features remain absent.
+No standard libc or standard ABI is claimed.
+
+TESTS
+  python3 tests/mccfulltest.py [--sanitize]
+  python3 tests/editorcompilertest.py
+  python3 tests/mxlibctest.py [--sanitize]
+  python3 tests/test.py  (built ISO and QEMU required)
+Host tests compile actual MCC and interpret emitted machine code with a
+bounded interpreter, including a modeled x87. GCC is used as a host test
+oracle, not as part of MCC. This is not a hardware or guest-runtime test.
+
+LIBC SDK (experimental)
+    mcc -c source.c -o source.o
+    mcc --link source.o /usr/lib/crt0.o /usr/lib/libc.mxa -o program
+    Standard headers are in /usr/include after explicit SDK staging.

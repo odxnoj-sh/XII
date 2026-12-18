@@ -1,0 +1,95 @@
+wm [--defaults] [-r resolution] [-s auto|1|2|3] [-b] [-w NAME|#RRGGBB|/path.ppm] [-a msh|orbit|beacon]
+wm -h
+Select an 8-bit indexed Bochs/QEMU VGA mode at startup. Available modes:
+640x480 (default), 1024x768, 1280x720, 1920x1080.
+Scale 1, 2 or 3 draws the Bunix bitmap at integer multiples, without
+antialiasing; auto uses 1 below 1280 pixels wide, otherwise 2.
+Combinations with logical width below 320 or height below 200 are rejected.
+To change mode or scale, exit with Escape and restart wm with new options.
+High resolutions require additional RAM and sufficient VGA video memory.
+Two VRAM pages are used when available; otherwise one page is used.
+Unsupported modes fail back to the text console.
+Each msh window runs sh -i with independent input and output pipes.
+Windows tile automatically in stable tile order: one full-width master,
+then a 55% master and a vertical stack. Up to four shells are supported.
+Super+Enter opens msh; Super+Q closes the focused window.
+Super+M minimizes; Super+F toggles maximized view.
+Super+J / Super+K cycle focus. Super+H/L/U/S move windows; adding Shift
+resizes. Super+arrow swaps with the nearest tile
+in that direction (in tiling mode); focus follows the moved shell. Click a tile to focus it.
+Title controls maximize, minimize and close. Click a bottom label to restore.
+Page Up/Down scroll recent output; stored lines rewrap to tile width.
+Right-click opens terminal, console, retile and tile/float actions. Retile restores the configured layout. Escape returns to the text console.
+Super shortcuts are recognized by the PS/2 driver only in graphics mode.
+Graphics remains experimental. Ctrl-C is line cancellation, not job control.
+
+QEMU PCI VGA uses linear framebuffer when available, banked fallback otherwise.
+Damage updates redraw only affected tiles and cursor rectangles. Page flips
+are nonblocking; physical-display vertical sync is not guaranteed.
+Use -b to force the banked driver for troubleshooting.
+
+Configuration: /etc/wm.conf (defaults), /home/.wmrc (overrides).
+Use --defaults as the first option to ignore both files for recovery or
+repeatable tests. Normal startup still reads both configuration files.
+Keys: resolution, scale, wallpaper, gap (0-10), master (40-70), and bind.super+KEY.
+One key = value per line; a leading # or whitespace-separated trailing
+# starts a comment. Color values can start with #. CLI overrides config.
+Wallpaper: black graphite slate navy teal forest wine sand, #RRGGBB,
+or an absolute path to a P6 PPM file (no spaces in path). P6 maxval 255,
+maximum 320 pixels per side and 43200 total; use LF after maxval.
+Images are quantized to a 216-color RGB cube and stretched using nearest
+neighbor; the terminal palette is separate. tools/wallpaper.py converts
+PNG/JPEG on the host (optional Pillow dependency). Place the resulting
+file under root/ and rebuild, or load a file already inside the guest.
+Palette keys: color.background, color.text, color.active, color.inactive,
+color.border, color.focus. Values are #RRGGBB; VGA DAC uses six bits
+per channel. The mouse remains black and white.
+Restart wm to apply changes; sync persists /home when a disk is mounted.
+
+Super+T toggles floating for the focused window only. Its tile slot is
+reserved: all other tile rectangles remain unchanged. Restore returns the
+window to its slot. Floating windows stack above tiled windows.
+Super+arrow moves a floating window, moves a tile into free space, or
+swaps it with a directional neighbor if free movement is blocked.
+Super+Shift+arrow shrinks/grows width or height. Tile resize may adjust
+a directly adjacent shared edge; unrelated tiles keep their positions.
+Super+left mouse drag moves either type of window; release over another
+tile swaps the two tiles. Super+right mouse drag resizes either type.
+Tiles cannot overlap other reserved slots. Floating windows may overlap.
+After manual geometry changes, new windows prefer empty space or split a
+large slot. If none fits, a new window opens floating. Configuration is read at startup.
+Minimize, maximize and restore remain available in either layout.
+
+Right-click > orbit opens a rotating software-projected wireframe cube.
+Right-click > beacon opens a pointer-direction indicator. These small
+native WM clients run inside wm, share its four-window limit, and require
+neither OpenGL nor X11. Start one directly with wm -a orbit or wm -a beacon.
+Orbit targets 20 animation updates/s using the guest 100 Hz timer;
+actual frame rate depends on available resources. Hidden tools do not draw.
+Terminal font: font.terminal = bunix (default), console, terminal or fixedsys.
+Terminal and Fixedsys require local original Windows FON imports; UI stays Bunix.
+Wallpaper scaling: wallpaper.scale = stretch, fit, fill, center or tile.
+P6 image size and indexed palette limits still apply.
+Do not redistribute imported Windows glyphs without permission.
+Private NT font profile: when local Fixedsys exists, normal wm startup uses it for UI and terminal unless explicitly overridden. font.ui accepts fixedsys, terminal or bunix. --defaults always retains the public baseline. Local NT Terminal replaces the boot console bitmap in its 8x16 VGA cell.
+
+MXW1 wallpapers use up to 224 adaptive colors, compressed within the 128 KiB file limit. Legacy P6 remains supported. cursor.scale = 1 or 2; normal high-resolution sessions default to 2. tools/wallpaper.py emits MXW1 by default; --ppm requests legacy P6.
+
+font.terminal.scale = auto|1|2|3 selects integer glyph magnification independently of UI scale. In 1080p, imported NT fonts default to 2x when UI scale is 1.
+
+Key bindings use bind.super+KEY = ACTION. Add +shift for shifted keys. Keys
+are letters, digits or enter. Actions: terminal, launch:/absolute/path, close,
+minimize, maximize, focus-next, focus-prev, float, move-up, move-down,
+move-left, move-right, resize-up, resize-down, resize-left and resize-right.
+For example, bind.super+e = launch:/bin/less. Explicit duplicate bindings,
+unknown keys, modifiers and actions are rejected. Super+Enter opens a terminal;
+Super+Q closes, Super+M minimizes, Super+F maximizes, Super+J/K changes focus,
+Super+T toggles floating, H/L/U/S moves, and Shift+H/L/U/S resizes. Arrow
+bindings remain available for move and resize.
+
+Super+R rereads bindings, gap, master and layout from /etc/wm.conf and /home/.wmrc.
+Invalid live settings keep the previous bindings and layout. Other settings
+take effect at startup. Use startup = /absolute/program to select the first
+terminal application. The reload and retile actions can be bound to keys.
+layout = master (default) or grid. Grid fits two windows per row.
+float.application = /absolute/program opens matching WM launches floating.

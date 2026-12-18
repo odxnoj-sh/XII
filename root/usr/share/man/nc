@@ -1,0 +1,2 @@
+nc host port
+Connect with TCP, send stdin, shut down the sending half and copy replies to stdout.

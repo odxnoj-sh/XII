@@ -1,0 +1,5 @@
+panic - deliberately halt the kernel for diagnostics
+
+Usage: panic
+Only enabled in a PANIC_TEST=1 build. The normal release rejects it.
+Use only in a disposable virtual machine; unsaved data may be lost.

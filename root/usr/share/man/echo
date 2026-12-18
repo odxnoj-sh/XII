@@ -1,0 +1,3 @@
+echo [arg ...]
+Write the arguments separated by single spaces and followed by a
+newline. Shell quoting and expansion happen before echo runs.

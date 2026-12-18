@@ -1,0 +1,27 @@
+Experimental miniz 3.0.2 port.
+
+The upstream source is not bundled. Fetch the exact tag with git, or pass a
+checked-out source path to the build script. The frontend uses zlib streams,
+not ZIP archives or gzip files. Input and output sizes are bounded. Existing
+output files are not overwritten. The decompression command
+`mz d INPUT OUTPUT [LIMIT]` accepts an optional maximum output size in bytes;
+mxp uses 2 MiB.
+
+Long identifier adaptation is performed on an isolated build copy. The
+upstream tree and MINIXEL compiler are not modified. Target objects are
+compiled and linked by MCC; no GCC fallback is permitted.
+
+This CLI-only build omits three optional tinfl convenience functions that
+place a large decoder state on the stack. The streaming decoder remains. The
+build gates staging on a small machine-code test and a Python zlib
+interoperability test.
+
+Exact upstream commit for 3.0.2:
+293d4db1b7d0ffee9756d035b9ac6f7431ef8492
+
+Use a clean checkout. mxports checks the commit and tracked modifications.
+Rebuild with:
+
+    python3 tools/mxports.py --only miniz --miniz-source PATH --stage --replace-staged
+
+An existing staged binary is not evidence of a fresh build.

@@ -1,0 +1,3 @@
+exit [status]
+Exit the current shell with status, or with the status of the previous
+command when no status is given.

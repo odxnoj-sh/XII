@@ -1,0 +1,4 @@
+mv source destination
+Rename a regular file or directory within the in-memory filesystem.
+An existing regular destination may be replaced; directory replacement and
+moving a directory into its own subtree are rejected.

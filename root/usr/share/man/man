@@ -1,0 +1,3 @@
+man topic
+Display the manual stored at /usr/share/man/topic. help topic is an
+alias for man topic. A missing entry sets a nonzero status.

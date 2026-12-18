@@ -1,0 +1,3 @@
+ln source destination
+Create a hard link to an existing regular file. No symbolic links or options.
+Returns 1 on failure.

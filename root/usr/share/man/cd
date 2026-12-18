@@ -1,0 +1,3 @@
+cd [directory]
+Change the shell working directory. With no argument, change to the
+directory named by HOME.
