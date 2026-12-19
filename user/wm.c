@@ -1,7 +1,7 @@
 #include "u.h"
 #include "../font/unicode.h"
 static int W=640,H=480,scale=0,COLS=106;
-static int termfont=1,termw=8,termh=18,inkw=8,inkh=16;
+static int termfont=0,termw=6,termh=10,inkw=5,inkh=7;
 static uchar imported[95*24*2];
 static int uifont,uiw=6,uih=7,termexplicit,uiexplicit;
 static uchar uiimported[95*24*2];
@@ -108,6 +108,11 @@ static int textw(const char *s){return len(s)*U(uiw);}
 static void termglyph(int x,int y,int c,int color){
 	if(c<32||c>126)return;
 	int mag=termscale?termscale:scale;
+	if(termfont==0){
+		const uchar *g=_binary_build_font_start+(c-32)*16;
+		for(int j=0;j<7;j++){uchar bits=g[1+2*j]<<1;bitmaprow(x,y+j*mag,&bits,5,color,mag);}
+		return;
+	}
 	for(int j=0;j<inkh;j++){
 		const uchar *p=termfont==1?_binary_build_consolefont_start+(c-32)*16+j:imported+((c-32)*inkh+j)*2;
 		bitmaprow(x,y+j*mag,p,inkw,color,mag);
@@ -153,15 +158,24 @@ static void termglyph_cp(int x,int y,unsigned cp,int cells,int color){
 	if(!cells)return;
 	int mag=termscale?termscale:scale;
 	const struct mxuglyph *g=mx_unicode_find(_binary_build_unicodefont_start,cp);
+	int rows=termfont==0?8:16;
 	if(g){
-		for(int j=0;j<16;j++)bitmaprow(x,y+j*mag,g->bits+j*2,g->cells*8,color,mag);
+		for(int j=0;j<rows;j++){
+			uchar rowb[4]={0};
+			for(int i=0;i<g->cells*8;i++){
+				int bit=(g->bits[(termfont==0?2*j:j)*2+i/8]>>(7-i%8))&1;
+				if(termfont==0)bit|=((g->bits[(2*j+1)*2+i/8]>>(7-i%8))&1);
+				if(bit)rowb[(termfont==0?i/2:i)/8]|=128>>((termfont==0?i/2:i)%8);
+			}
+			bitmaprow(x,y+j*mag,rowb,termfont==0?g->cells*4:g->cells*8,color,mag);
+		}
 		return;
 	}
-	for(int j=0;j<16;j++){
+	for(int j=0;j<rows;j++){
 		unsigned char rowb[2];
-		if(cells==2){rowb[0]=(j==0||j==15)?0xff:0x80;rowb[1]=(j==0||j==15)?0xff:0x01;}
-		else{rowb[0]=(j==0||j==15)?0xff:0x81;rowb[1]=0;}
-		bitmaprow(x,y+j*mag,rowb,cells*8,color,mag);
+		if(cells==2){rowb[0]=(j==0||j==rows-1)?0xff:0x80;rowb[1]=(j==0||j==rows-1)?0xff:0x01;}
+		else{rowb[0]=(j==0||j==rows-1)?0xff:0x81;rowb[1]=0;}
+		bitmaprow(x,y+j*mag,rowb,termfont==0?cells*4:cells*8,color,mag);
 	}
 }
 static void termrender(int x,int y,const char *row,int bstart,int bend,int c,int color){
@@ -176,9 +190,12 @@ static void termrender(int x,int y,const char *row,int bstart,int bend,int c,int
 	}
 }
 static int fontselect(const char *s){
-	int n=eq(s,"console")||eq(s,"bunix")?1:eq(s,"terminal")||eq(s,"dos")?2:eq(s,"fixedsys")||eq(s,"notepad")?3:-1;
+	int n=eq(s,"bunix")?0:eq(s,"console")?1:eq(s,"terminal")||eq(s,"dos")?2:eq(s,"fixedsys")||eq(s,"notepad")?3:-1;
 	if(n<0)return -1;
-	termfont=n;termw=8;termh=18;inkw=8;inkh=16;return 0;
+	termfont=n;
+	if(n==0){termw=6;termh=10;inkw=5;inkh=7;}
+	else {termw=8;termh=18;inkw=8;inkh=16;}
+	return 0;
 }
 static int readexact(int f,void *buf,int n){
 	int used=0,r;while(used<n&&(r=read(f,(char*)buf+used,n-used))>0)used+=r;
@@ -321,52 +338,73 @@ static int cursorstate(void){
 #define CURSOR_H 18
 #define CURSOR_HOT 8
 static const char *paw[CURSOR_H]={
-	"OOOOOOOOOOOOOOOO..",
-	"OKKOOKKOOKKOOKKO..",
-	"OKKOOKKOOKKOOKKO..",
-	"OKKOOKKOOKKOOKKO..",
-	"OOOOOOOOOOOOOOOO..",
+	".....##..##.......",
+	".##..##..##..##...",
+	".##..##..##..##...",
+	".##..........##...",
 	"..................",
 	"..................",
-	"...OOOOOOOOOOO....",
-	"...OOOKKKKKOOO....",
-	"...OOKKKKKKKOO....",
-	"...OKKKKKKKKKO....",
-	"...OKKKKKKKKKO....",
-	"...OKKKKKKKKKO....",
-	"...OOKKKKKKKOO....",
-	"...OOOKKKKKOOO....",
-	"...OOOOOOOOOOO....",
+	"..................",
+	".......####.......",
+	"......######......",
+	".....########.....",
+	"....##########....",
+	"....##########....",
+	"....##########....",
+	".....########.....",
+	"......######......",
+	"..................",
 	"..................",
 	"..................",
 };
+static const char *cross[CURSOR_H]={
+	"........#.........",
+	"........#.........",
+	"........#.........",
+	"........#.........",
+	"........#.........",
+	"........#.........",
+	"..................",
+	"..................",
+	"######......######",
+	"..................",
+	"..................",
+	"..................",
+	"........#.........",
+	"........#.........",
+	"........#.........",
+	"........#.........",
+	"........#.........",
+	"........#.........",
+};
+static const char *moveart[3]={".#.","###",".#."};
+static const char *resizeart[3]={"..#","..#","###"};
 static void cursorpixel(int x,int y,int c){
 	if(x<0||y<0||x>=W||y>=H)return;
 	pixels[y*W+x]=c;
 }
+static int artink(const char *const *art,int rows,int w,int i,int j){
+	if(j<0||j>=rows||i<0||i>=w)return 0;
+	return art[j][i]=='#';
+}
+static void artdraw(int x,int y,const char *const *art,int rows,int w){
+	for(int j=-1;j<=rows;j++)for(int i=-1;i<=w;i++){
+		if(artink(art,rows,w,i,j))continue;
+		int near=0;
+		for(int dj=-1;dj<=1;dj++)for(int di=-1;di<=1;di++)
+			if(artink(art,rows,w,i+di,j+dj))near=1;
+		if(near)cursorpixel(x+i,y+j,WHITE);
+	}
+	for(int j=0;j<rows;j++)for(int i=0;i<w;i++)
+		if(artink(art,rows,w,i,j))cursorpixel(x+i,y+j,BLACK);
+}
 static void cursor(void){
 	int cx=mx-CURSOR_HOT,cy=my-CURSOR_HOT;
 	int st=cursorstate();
-	if(st==1){
-		for(int t=0;t<CURSOR_W;t++){
-			cursorpixel(cx+t,cy+6,WHITE);cursorpixel(cx+t,cy+8,WHITE);
-			cursorpixel(cx+6,cy+t,WHITE);cursorpixel(cx+8,cy+t,WHITE);
-		}
-		for(int t=0;t<CURSOR_W;t++){
-			if(t<5||t>10){cursorpixel(cx+t,cy+7,BLACK);cursorpixel(cx+7,cy+t,BLACK);}
-		}
-		return;
-	}
-	for(int j=0;j<CURSOR_H;j++)for(int i=0;i<CURSOR_H;i++){
-		char c=paw[j][i];
-		if(c=='.')continue;
-		cursorpixel(cx+i,cy+j,c=='O'?WHITE:BLACK);
-	}
-	if(st==2){outline(cx+13,cy+13,5,5,BLACK);fill(cx+15,cy+13,1,5,BLACK);fill(cx+13,cy+15,5,1,BLACK);}
-	if(st==3){
-		outline(cx+13,cy+13,5,5,BLACK);
-		for(int k=0;k<4;k++){cursorpixel(cx+13+k,cy+16-k,BLACK);}
-	}
+	if(st==1){artdraw(cx,cy,cross,CURSOR_H,CURSOR_W);return;}
+	artdraw(cx,cy,paw,CURSOR_H,CURSOR_W);
+	if(st==2)artdraw(cx+14,cy+14,moveart,3,3);
+	else if(st==3)artdraw(cx+14,cy+14,resizeart,3,3);
 }
 #define UNDER_W (CURSOR_W+2)
 #define UNDER_H (CURSOR_H+2)
@@ -1033,7 +1071,7 @@ int main(int ac,char**av){
 	if(!defaults){
 		struct stat st;
 		if(stat("/usr/share/fonts/fixedsys.mxf",&st)==0){if(!uiexplicit)uifont=2;}
-		if(!termexplicit)fontselect("console");
+		if(!termexplicit)fontselect("bunix");
 	}
 	if(loadui()<0){put(2,"wm: invalid UI font; import original NT fonts\n");return 2;}
 	if(loadfont()<0){put(2,"wm: selected NT font missing or invalid; import original FON files on host\n");return 2;}
