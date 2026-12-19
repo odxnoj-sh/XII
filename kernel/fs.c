@@ -396,10 +396,11 @@ void fsinit(void)
 	procroot = lookup("/proc");
     ptsdir=create(dev,"pts",DIR,0555,0,0);if(ptsdir<0)panic("pty directory");
 	const char *ds[] = { "cons", "null", "zero", "kbd", "serial", "vga" };
+	const int dmode[] = { 0622, 0666, 0666, 0400, 0600, 0200 };
 	for (int i = 0; i < 6; i++) {
 		if (i == 3 && !kbd_available)
 			continue;
-		int id = create(dev, ds[i], DEV, i == 3 ? 0400 : i == 5 ? 0200 : 0600, i == 5 ? 8 : i, 0);
+		int id = create(dev, ds[i], DEV, dmode[i], i == 5 ? 8 : i, 0);
 		if (id < 0)
 			panic("root device creation");
 		if (!i)
@@ -411,7 +412,7 @@ void fsinit(void)
 		panic("mouse device creation");
 	for (int i = 0; knames[i]; i++)
         if (*knames[i])
-		if (create(kern, knames[i], INFO, (i == 14 || i==15 || i==21) ? 0600 : i == 18 ? 0444 : 0400, i, 0) < 0)
+		if (create(kern, knames[i], INFO, (i == 13 || i == 14 || i == 21) ? 0600 : 0444, i, 0) < 0)
 			panic("kernel information file creation");
 	NODE(dev).mode = NODE(kern).mode = NODE(procroot).mode = 0555;
 	uchar *p = _binary_build_root_start, *end = _binary_build_root_end;

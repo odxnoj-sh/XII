@@ -55,6 +55,9 @@ static void panic(const char*s){fprintf(stderr,"panic: %s\n",s);abort();}
 struct mxtime { uint lo,hi,ns; };
 @STRUCTS@
 static struct inode nodes[NN];
+static uint nodecap=NN;
+static struct inode *nodeat(uint i){return nodes+i;}
+#define NODE(i) (*nodeat(i))
 static int (*diskcontents)(uint,uint,void *,uint); /* RAM-only harness */
 static int diskfault;
 @FILES@
