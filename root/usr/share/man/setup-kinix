@@ -1,4 +1,21 @@
-setup-kinix
+setup-kinix [--wizard] [--hostname NAME] [--user NAME] [--user-password PW]
+            [--root-password PW] [--may] [--may-nopass]
+
 Install Kinix to the first IDE disk, writing the boot loader, kernel and
 a fresh MINIX V3 root filesystem. Existing disk contents are replaced.
-The installed root omits /bin/setup-kinix; reboot to start the installed system.
+
+On a terminal, or with --wizard, an interactive wizard asks for the
+hostname, root password, an optional user account, and whether that user
+may use the may authenticator. Pressing Enter accepts the shown default.
+
+Options configure the installed system without prompting:
+  --hostname NAME       write /etc/hostname
+  --user NAME           add a user with /home/NAME
+  --user-password PW    set that user's password
+  --root-password PW    set root's password
+  --may                 permit the new user in /etc/may.conf
+  --may-nopass          permit without asking for a password
+
+Passwords are stored as salted SHA-256 hashes in /etc/shadow. su, passwd
+and may are installed setuid root. The installed root omits
+/bin/setup-kinix; reboot to start the installed system.

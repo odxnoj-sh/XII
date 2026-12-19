@@ -145,10 +145,13 @@ qemu-system-x86_64 -m 256M -cdrom dist/kinix-amd64-dev.iso -boot d \
 the graphical environment on i686 and x86_64.
 
 To install Kinix from the live ISO, attach a hard disk, run `setup-kinix` at the
-root prompt, and reboot from the disk. The command writes the boot loader,
-kernel and a MINIX V3 root filesystem to the first IDE disk and removes
-`/bin/setup-kinix`; the installed root has no installer. Host-side image creation
-with `tools/install.py` produces the same kind of bootable disk from `build/`.
+root prompt, and reboot from the disk. On a terminal it starts an installation
+wizard for the hostname, root password, an optional user account and `may`
+permissions; the same settings are available as command-line options for
+scripted installs. The command writes the boot loader, kernel and a MINIX V3
+root filesystem to the first IDE disk and removes `/bin/setup-kinix`; the
+installed root has no installer. Host-side image creation with
+`tools/install.py` produces the same kind of bootable disk from `build/`.
 
 ## Project structure
 

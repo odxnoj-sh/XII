@@ -390,8 +390,8 @@ def accounts():
     with disk.open('wb') as f:f.truncate(16*1024*1024)
     with Guest(tmp,32,disk,timeout=60) as vm:
         expect(vm.prompt(),'')
-        expect(vm.cmd('setup-kinix --hostname testbox --user alice --user-password secret --root-password rootpw --may'),
-               'Kinix installed to the first IDE disk.\nReboot to start the installed system.\n')
+        includes(vm.cmd("printf 'testbox\\nrootpw\\nrootpw\\ny\\nalice\\nsecret\\nsecret\\ny\\ny\\ny\\n' | setup-kinix --wizard"),
+                 'Kinix installed to the first IDE disk.\nReboot to start the installed system.\n')
     with Guest(tmp,32,disk,diskboot=True,timeout=60) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('cat /etc/hostname'),'testbox\n')
@@ -412,7 +412,8 @@ def live_install():
     with Guest(tmp,32,disk,timeout=60) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('test -e /bin/setup-kinix; echo $?'),'0\n')
-        expect(vm.cmd('setup-kinix'),'Kinix installed to the first IDE disk.\nReboot to start the installed system.\n')
+        includes(vm.cmd("printf '\\n\\nn\\ny\\n' | setup-kinix --wizard"),
+                 'Kinix installed to the first IDE disk.\nReboot to start the installed system.\n')
         expect(vm.cmd('test -e /bin/setup-kinix; echo $?'),'1\n')
     with disk.open('rb') as f:
         header=f.read(512)
