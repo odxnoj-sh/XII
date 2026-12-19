@@ -39,26 +39,47 @@ static int hostok(const char *s)
     return n > 0;
 }
 
-static int readline(char *b, int cap)
+static int readchars(char *b, int cap, int hidden)
 {
+    struct mxtermios saved;
+    int tty = S(TTYGET, 0, &saved, 0) == 0;
+    int echo = tty && !hidden && !(saved.lflag & 2u);
+    if (tty && hidden && (saved.lflag & 2u)) {
+        struct mxtermios quiet = saved;
+        quiet.lflag &= ~2u;
+        S(TTYSET, 0, &quiet, 0);
+    }
     int n = 0;
     for (;;) {
         char c;
         int r = read(0, &c, 1);
-        if (r <= 0) { b[n] = 0; return n ? n : -1; }
-        if (c == '\n' || c == '\r') { b[n] = 0; return n; }
-        if ((c == 8 || c == 127) && n) { n--; continue; }
-        if (n < cap - 1) b[n++] = c;
+        if (r <= 0) { b[n] = 0; break; }
+        if (c == '\n' || c == '\r') {
+            b[n] = 0;
+            if (echo) put(1, "\n");
+            break;
+        }
+        if (c == 8 || c == 127) {
+            if (n) { n--; if (echo) put(1, "\b \b"); }
+            continue;
+        }
+        if (n < cap - 1) {
+            b[n++] = c;
+            if (echo) write(1, &c, 1);
+        }
     }
+    if (tty && hidden && (saved.lflag & 2u)) S(TTYSET, 0, &saved, 0);
+    return n;
+}
+
+static int readline(char *b, int cap)
+{
+    return readchars(b, cap, 0);
 }
 
 static int readsecret(char *b, int cap)
 {
-    struct mxtermios saved, quiet;
-    int tty = S(TTYGET, 0, &saved, 0) == 0;
-    if (tty) { quiet = saved; quiet.lflag &= ~2u; S(TTYSET, 0, &quiet, 0); }
-    int n = readline(b, cap);
-    if (tty) S(TTYSET, 0, &saved, 0);
+    int n = readchars(b, cap, 1);
     put(1, "\n");
     return n;
 }
