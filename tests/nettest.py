@@ -25,9 +25,9 @@ class Http(socketserver.BaseRequestHandler):
             body=self.server.test_bundle
             self.request.sendall(b'HTTP/1.0 200 OK\r\nContent-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body)
         elif wire.startswith(b'GET /redirect-https '):
-            self.request.sendall(b'HTTP/1.0 302 Found\r\nLocation: /minixel\r\nContent-Length: 0\r\n\r\n')
+            self.request.sendall(b'HTTP/1.0 302 Found\r\nLocation: /kinix\r\nContent-Length: 0\r\n\r\n')
         elif wire.startswith(b'GET /tls-redirect-relative '):
-            self.request.sendall(b'HTTP/1.0 307 Temporary Redirect\r\nLocation: minixel\r\nContent-Length: 0\r\n\r\n')
+            self.request.sendall(b'HTTP/1.0 307 Temporary Redirect\r\nLocation: kinix\r\nContent-Length: 0\r\n\r\n')
         elif wire.startswith(b'GET /downgrade '):
             self.request.sendall(b'HTTP/1.0 302 Found\r\nLocation: http://example.test/\r\nContent-Length: 0\r\n\r\n')
         elif wire.startswith(b'GET /tls-chunked '):
@@ -49,12 +49,12 @@ class Http(socketserver.BaseRequestHandler):
             self.request.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok')
         elif wire.startswith(b'GET /short '):
             self.request.sendall(b'HTTP/1.0 200 OK\r\nContent-Length: 12\r\n\r\nshort')
-        elif wire.startswith(b'GET /minixel HTTP/1.'):
+        elif wire.startswith(b'GET /kinix HTTP/1.'):
             self.request.sendall(b'HTTP/1.0 200 OK\r\nContent-Length: 20000\r\n\r\n'+b'x'*20000)
 class DNS(socketserver.BaseRequestHandler):
     def handle(self):
         b,s=self.request
-        if b[12:]==b'\x07minixel\x04test\0\0\1\0\1':
+        if b[12:]==b'\x07kinix\x04test\0\0\1\0\1':
             s.sendto(b[:2]+bytes.fromhex('81800001000100000000')+b[12:]+bytes.fromhex('c00c000100010000001e0004')+bytes([10,0,2,2]),self.client_address)
         elif b'broken' in b:
             s.sendto(b[:2]+bytes.fromhex('81800001000100000000c00c'),self.client_address)
@@ -109,14 +109,14 @@ def network(Guest,tmp,expect,includes):
             includes(vm.cmd('route -n'),'10.0.2.0 0.0.0.0 255.255.255.0 ether0','0.0.0.0 10.0.2.2')
             includes(vm.cmd('ifconfig'),'ether0','ether 52:54:','inet 10.0.2.15 netmask 255.255.255.0','link up')
             includes(vm.cmd('ping -c 0 10.0.2.2; echo $?'),'usage: ping','2\n')
-            expect(vm.cmd(f'host minixel.test 10.0.2.2!{ports[2]}'),'10.0.2.2\n')
+            expect(vm.cmd(f'host kinix.test 10.0.2.2!{ports[2]}'),'10.0.2.2\n')
             expect(vm.cmd(f'host broken.test 10.0.2.2!{ports[2]}; echo $?'),'1\n')
             expect(vm.cmd(f'echo payload | nc 10.0.2.2 {ports[0]}'),'payload\n')
             drop_syn(vm,tmp,ports[1],expect)
             n=len(b'HTTP/1.0 200 OK\r\nContent-Length: 20000\r\n\r\n')+20000
-            expect(vm.cmd(f'httpget -i http://10.0.2.2:{ports[1]}/minixel | wc -c'),str(n)+'\n')
-            expect(vm.cmd(f'httpget -i http://10.0.2.2:{ports[1]}/minixel | head -2'),'HTTP/1.0 200 OK\nContent-Length: 20000\n')
-            expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/minixel | wc -c'),'20000\n')
+            expect(vm.cmd(f'httpget -i http://10.0.2.2:{ports[1]}/kinix | wc -c'),str(n)+'\n')
+            expect(vm.cmd(f'httpget -i http://10.0.2.2:{ports[1]}/kinix | head -2'),'HTTP/1.0 200 OK\nContent-Length: 20000\n')
+            expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/kinix | wc -c'),'20000\n')
             expect(vm.cmd(f'httpget -o /tmp/download http://10.0.2.2:{ports[1]}/binary && cmp /tmp/download /bin/mcc; echo $?'),'0\n')
             expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/redirect-absolute | wc -c'),'11\n')
             expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/redirect-relative | wc -c'),'11\n')
@@ -124,7 +124,7 @@ def network(Guest,tmp,expect,includes):
             expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/chunked | wc -c'),'11\n')
             includes(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/redirect-loop; echo $?'),'redirect limit exceeded','1\n')
             includes(vm.cmd(f'echo keep > /tmp/short; httpget -o /tmp/short http://10.0.2.2:{ports[1]}/short; echo $?; cat /tmp/short'),'interrupted response','1\nkeep\n')
-            includes(vm.cmd('httpget https://minixel.test/; echo $?'),'httpget:', 'HTTPS request failed','1\n')
+            includes(vm.cmd('httpget https://kinix.test/; echo $?'),'httpget:', 'HTTPS request failed','1\n')
             expect(vm.cmd(f'host silent.test 10.0.2.2!{ports[2]}; echo $?'),'1\n')
             includes(vm.cmd('ifconfig 10.0.2.40 255.255.255.0; route 10.0.2.2; ping 10.0.2.2'),'1 packets transmitted, 1 received')
             includes(vm.cmd('netstat'),'connections 0\n','driver rtl8139')
@@ -292,16 +292,16 @@ def tls_tests(Guest,tmp,expect,includes,stack):
     def openssl(*args):
         subprocess.run(['openssl',*args],cwd=tmp,check=True,capture_output=True)
     openssl('req','-x509','-newkey','rsa:2048','-nodes','-keyout','ca.key','-out','ca.pem',
-            '-subj','/CN=MINIXEL test root','-days','2','-addext','basicConstraints=critical,CA:TRUE')
+            '-subj','/CN=KINIX test root','-days','2','-addext','basicConstraints=critical,CA:TRUE')
     openssl('x509','-in','ca.pem','-outform','DER','-out','ca.der')
     openssl('req','-x509','-newkey','rsa:2048','-nodes','-keyout','other.key','-out','other.pem',
             '-subj','/CN=unrelated test root','-days','2','-addext','basicConstraints=critical,CA:TRUE')
     openssl('x509','-in','other.pem','-outform','DER','-out','other.der')
-    openssl('req','-new','-newkey','rsa:2048','-nodes','-keyout','leaf.key','-out','leaf.csr','-subj','/CN=minixel.test')
-    (tmp/'ext').write_text('subjectAltName=DNS:minixel.test\nbasicConstraints=critical,CA:FALSE\n')
+    openssl('req','-new','-newkey','rsa:2048','-nodes','-keyout','leaf.key','-out','leaf.csr','-subj','/CN=kinix.test')
+    (tmp/'ext').write_text('subjectAltName=DNS:kinix.test\nbasicConstraints=critical,CA:FALSE\n')
     (tmp/'ca.ext').write_text('basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n')
     for name,parent,parentkey,serial in [('int1','ca','ca.key','18'),('int2','int1','int1.key','19')]:
-        openssl('req','-new','-newkey','rsa:2048','-nodes','-keyout',name+'.key','-out',name+'.csr','-subj','/CN=MINIXEL '+name)
+        openssl('req','-new','-newkey','rsa:2048','-nodes','-keyout',name+'.key','-out',name+'.csr','-subj','/CN=KINIX '+name)
         openssl('x509','-req','-in',name+'.csr','-CA',parent+'.pem','-CAkey',parentkey,'-set_serial',serial,
                 '-extfile','ca.ext','-days','1','-out',name+'.pem')
     def serve(days=None):
@@ -341,19 +341,19 @@ def tls_tests(Guest,tmp,expect,includes,stack):
         expect(vm.cmd('mcc -I /usr/include -c /tmp/w.c -o /tmp/w.o && mcc --link /tmp/w.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/w; echo $?'),'0\n')
         expect(vm.cmd('/tmp/w; echo $?'),'0\n')
         command='httpsget -C /tmp/ca -a 10.0.2.2'
-        url=f'https://minixel.test:{good}/minixel'
+        url=f'https://kinix.test:{good}/kinix'
         actual=vm.cmd(f'{command} {url} > /tmp/body; echo $?; wc -c < /tmp/body')
         if actual.startswith('142\n'):
-            # Re-run only a faulting test to capture EIP, CR2 and error code.
+
             print('HTTPS page fault; raw guest trace:',flush=True)
             print(vm.cmd(f'trace -r {command} {url}'),flush=True)
         expect(actual,'0\n20000\n')
         multi='httpsget -C /tmp/other-ca -C /tmp/ca -a 10.0.2.2'
-        expect(vm.cmd(f'{multi} https://minixel.test:{good}/redirect-https | wc -c'),'20000\n')
-        expect(vm.cmd(f'{multi} https://minixel.test:{good}/tls-redirect-relative | wc -c'),'20000\n')
-        expect(vm.cmd(f'{multi} https://minixel.test:{good}/tls-chunked | wc -c'),'11\n')
-        expect(vm.cmd(f'httpsget -C /tmp/ca-bundle -a 10.0.2.2 https://minixel.test:{good}/minixel | wc -c'),'20000\n')
-        includes(vm.cmd(f'{multi} https://minixel.test:{good}/downgrade; echo $?'),'invalid or insecure redirect','1\n')
-        for name,port in [('wrong.test',good),('minixel.test',expired)]:
-            includes(vm.cmd(f'{command} https://{name}:{port}/minixel; echo $?'),'httpsget:', '1\n')
-        includes(vm.cmd(f'httpsget -a 10.0.2.2 https://minixel.test:{good}/minixel; echo $?'),'httpsget:', '1\n')
+        expect(vm.cmd(f'{multi} https://kinix.test:{good}/redirect-https | wc -c'),'20000\n')
+        expect(vm.cmd(f'{multi} https://kinix.test:{good}/tls-redirect-relative | wc -c'),'20000\n')
+        expect(vm.cmd(f'{multi} https://kinix.test:{good}/tls-chunked | wc -c'),'11\n')
+        expect(vm.cmd(f'httpsget -C /tmp/ca-bundle -a 10.0.2.2 https://kinix.test:{good}/kinix | wc -c'),'20000\n')
+        includes(vm.cmd(f'{multi} https://kinix.test:{good}/downgrade; echo $?'),'invalid or insecure redirect','1\n')
+        for name,port in [('wrong.test',good),('kinix.test',expired)]:
+            includes(vm.cmd(f'{command} https://{name}:{port}/kinix; echo $?'),'httpsget:', '1\n')
+        includes(vm.cmd(f'httpsget -a 10.0.2.2 https://kinix.test:{good}/kinix; echo $?'),'httpsget:', '1\n')

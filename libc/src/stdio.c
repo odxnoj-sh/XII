@@ -6,8 +6,8 @@
 #include <sys/stat.h>
 #include <errno.h>
 #include <limits.h>
-/* Streams default to unbuffered to retain the existing console semantics.
- * setvbuf enables bounded, explicit buffering without changing the fd ABI. */
+
+
 struct mx_file {
  int fd,mode,err,eof,owned,pushed,pushbyte;
  int started,policy,bufowned,dir;
@@ -88,7 +88,7 @@ static int closefd(FILE*f){int r=0,saved=0;if(f->dir==2&&flushout(f)<0){r=EOF;sa
 static void delist(FILE*f){FILE **p=&streams;while(*p&&*p!=f)p=&(*p)->next;if(*p)*p=f->next;}
 int fclose(FILE*f){if(!usable(f)){errno=EINVAL;return EOF;}int r;if(f->memkind){r=mempublish(f);if(f->memowned)free(f->membuf);f->memkind=0;}else r=closefd(f);if(f->owned){delist(f);free(f);}return r;}
 FILE *freopen(const char*p,const char*m,FILE*f){if(!usable(f)||f->memkind){errno=EINVAL;return NULL;}int flags,mode;if(!p||parse(m,&flags,&mode)<0){fclose(f);return NULL;}int old=f->fd;closefd(f);int fd=open(p,flags,0666);if(fd<0){if(f->owned){delist(f);free(f);}return NULL;}
- /* Keep the descriptor number for stdin/stdout/stderr and external callers. */
+
  if(fd!=old){if(dup2(fd,old)<0){int e=errno;close(fd);if(f->owned){delist(f);free(f);}errno=e;return NULL;}close(fd);fd=old;}
  int own=f->owned;FILE*next=f->next;memset(f,0,sizeof(*f));f->owned=own;f->next=next;f->fd=fd;f->mode=mode;return f;
 }

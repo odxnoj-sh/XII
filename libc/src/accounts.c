@@ -4,8 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
-/* Standard flat-file account lookup. Results survive until the next call
- * to the same database. No password verification or supplementary groups. */
+
+
 #define LINE 1024
 #define MEMBERS 64
 static FILE *pwfile,*grfile;

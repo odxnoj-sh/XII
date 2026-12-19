@@ -153,11 +153,11 @@ int main(int ac, char **av)
 	close(snapshot);
 	if (field("/kern/memory", "allocated") != before)
 		return fail("frame reclamation");
-	/* A broken pipe must be reported ready even when its buffer is full. */
+
 	if (S(PIPE, gate, 0, 0)<0)
 		return fail("ready pipe");
-	/* Ignore SIGPIPE so the broken-pipe write returns EPIPE as POSIX
-	 * specifies instead of terminating the test process. */
+
+
 	struct { uint handler, mask, restorer; } ignore = {1, 0, 0};
 	if (S(SIGACTION, 13, &ignore, 0) < 0)
 		return fail("ignore SIGPIPE");
@@ -223,7 +223,7 @@ static int heapcheck(void){
 
 static int stablecheck(void)
 {
-	/* capacity-aware stablecheck */
+
 	uint start = (uint)sbrk(0);
 	int f = open("/dev/zero", RD), s, before;
 	char b[16];
@@ -256,7 +256,7 @@ static int stablecheck(void)
 		return fail("stable: check.c test block line 251");
 	close(f);
 	before = field("/kern/memory", "allocated");
-	/* Preserve a stale open offset across truncate; the gap must be zero. */
+
 	const char *path = "/tmp/stable-file";
 	f = open(path, RW|CREATE|TRUNC);
 	if (f < 0 || write(f,"0123456789",10) != 10)
@@ -271,7 +271,7 @@ static int stablecheck(void)
 	close(f);
 	if (S(UNLINK,path,0,0) < 0)
 		return fail("stable: check.c test block line 268");
-	/* FPU values survive fork, blocking and another process's FPU use. */
+
 	asm volatile ("fld1":::"memory");
 	int p = fork();
 	if (!p) {
@@ -298,17 +298,17 @@ static int stablecheck(void)
 	return 0;
 }
 
-/* Run in a disposable guest with at least 64 MiB of RAM. */
+
 static int capacitycheck(void)
 {
     const uint bytes=8u*1024*1024, maxfile=32u*1024*1024;
     int before=field("/kern/memory","allocated"), fd=-1, owned=0, rc=1;
     char name[96];struct stat st;
     if(path(name,S(GETPID,0,0,0),"capacity")<0)return 1;
-    /* path() builds /proc/PID/...; use a private /tmp name instead. */
+
     name[1]='t';name[2]='m';name[3]='p';
     for(int i=4;;i++){name[i]=name[i+1];if(!name[i])break;}
-    /* A flat filename rather than a directory under /tmp. */
+
     for(int i=5;name[i];i++)if(name[i]=='/')name[i]='-';
     if(stat(name,&st)==0)return 1;
     char *p=malloc(bytes);

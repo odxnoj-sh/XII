@@ -37,7 +37,7 @@ def probe(iso, ram, timeout):
         return data[:-2].replace(b'\r', b'').decode('ascii', 'replace')
     try:
         greeting = prompt()
-        if 'Welcome to MINIXEL!' not in greeting:
+        if 'Welcome to KINIX!' not in greeting:
             raise RuntimeError('unexpected prompt: '+repr(greeting))
         record['boot_seconds'] = round(time.monotonic()-start, 3)
         p.stdin.write(b'cat /kern/memory; echo $?\n');p.stdin.flush()
@@ -75,7 +75,7 @@ def main():
         p.error('invalid RAM list, timeout or required values')
     if not shutil.which('qemu-system-i386'):
         raise SystemExit('QEMU missing: RAM measurements NOT RUN')
-    iso=ROOT/'dist/minixel.iso'
+    iso=ROOT/'dist/kinix.iso'
     if not iso.is_file():raise SystemExit('Build the normal ISO first')
     results=[]
     for ram in a.ram:

@@ -13,10 +13,10 @@ From the repository root:
 
 QEMU is required for native tests. Host-only results are not guest results.
 The x86_64 target is experimental; its tests build and boot
-`dist/minixel-amd64-dev.iso`.
+`dist/kinix-amd64-dev.iso`.
 
 The font atlases in `font/` are checked in. If the Sony Fixed source BDF or
-the mascot changes, regenerate them with `python3 tools/genminixelfont.py`
+the mascot changes, regenerate them with `python3 tools/genkinixfont.py`
 and run the framebuffer tests on both architectures. `tests/amd64fbtest.py`
 inspects the actual GRUB framebuffer for glyph placement, wide-character
 advance, invalid UTF-8, wrapping, scrolling and `clear`.

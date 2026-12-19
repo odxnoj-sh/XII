@@ -1,7 +1,7 @@
-/* MINIXEL POSIX compatibility glue not covered by the core libc sources.
- * These are original MINIXEL implementations; they do not claim to be
- * upstream Picolibc. Functions with no kernel backend fail explicitly with
- * ENOSYS instead of pretending success. */
+
+
+
+
 #include <sys/utsname.h>
 #include <sys/time.h>
 #include <sys/times.h>
@@ -18,7 +18,7 @@
 #include <signal.h>
 #include <errno.h>
 #include <limits.h>
-#include <minixel.h>
+#include <kinix.h>
 #include <mxabi.h>
 #include <search.h>
 #define SYSLOG_NAMES
@@ -43,12 +43,12 @@ int uname(struct utsname *u)
 {
     if(!u){errno=EINVAL;return -1;}
     memset(u,0,sizeof(*u));
-    copyfield(u->sysname,sizeof(u->sysname),"/kern/version","MINIXEL");
-    /* /kern/version begins with "MINIXEL 0.4"; keep the product name only. */
+    copyfield(u->sysname,sizeof(u->sysname),"/kern/version","KINIX");
+
     for(char *p=u->sysname;*p;p++)if(*p==' '){*p=0;break;}
     if(gethostname(u->nodename,sizeof(u->nodename))<0)return -1;
     snprintf(u->release,sizeof(u->release),"0.4");
-    snprintf(u->version,sizeof(u->version),"MINIXEL ABI 84");
+    snprintf(u->version,sizeof(u->version),"KINIX ABI 84");
     copyfield(u->machine,sizeof(u->machine),"/kern/arch","i686");
     return 0;
 }
@@ -96,7 +96,7 @@ int timespec_get(struct timespec *ts,int base)
 int nanosleep(const struct timespec *req,struct timespec *rem)
 {
     if(!req||req->tv_sec<0||req->tv_nsec<0||req->tv_nsec>=1000000000L){errno=EINVAL;return -1;}
-    /* Check the bound before scaling or narrowing to the 32-bit ABI. */
+
     long long frac=(req->tv_nsec+9999999L)/10000000L;
     if(req->tv_sec>21474836LL){errno=EINVAL;return -1;}
     unsigned long long total=(unsigned long long)req->tv_sec*100ULL+frac;
@@ -154,8 +154,8 @@ int setrlimit(int resource,const struct rlimit *r)
     struct rlimit old;
     if(!r){errno=EINVAL;return -1;}
     if(getrlimit(resource,&old)<0)return -1;
-    /* This kernel has fixed bounded resources; only accepting the current
-     * limit is truthful. Lowering a resource is not implemented. */
+
+
     if(r->rlim_cur==old.rlim_cur&&r->rlim_max==old.rlim_max)return 0;
     errno=ENOSYS;
     return -1;
@@ -179,7 +179,7 @@ int getpriority(int which,int who)
 int setpriority(int which,int who,int prio)
 {
     int r=mx_call(MX_SYS_SETPRIO,which,who,prio);
-    /* The generic legacy result decoder treats -1 as unspecified I/O error. */
+
     if(r==-EPERM){errno=EPERM;return -1;}
     return mx_result(r);
 }
@@ -210,7 +210,7 @@ int chmodat(int fd,const char *path,int mode,int flags){return fchmodat(fd,path,
 int mknod(const char *path,int mode,unsigned int dev){if(!S_ISFIFO(mode)){errno=ENOSYS;return -1;}if(dev){errno=EINVAL;return -1;}return mkfifo(path,mode&0777);}
 int mkfifo(const char *path,int mode){return mx_result(mx_call(MX_SYS_MKFIFO,(unsigned)path,mode&0777,0));}
 
-/* Binary search tree implementation of the POSIX search.h subset. */
+
 static void *tree_find(const void *key,void *root,int (*cmp)(const void *,const void *),posix_tnode **parent,int *dir)
 {
     posix_tnode *n=(posix_tnode *)root,*p=0;
@@ -284,9 +284,9 @@ static void destroy(posix_tnode *n,void (*freefn)(void *))
 }
 void tdestroy(void *root,void (*freefn)(void *)){destroy((posix_tnode *)root,freefn);}
 
-/* Local syslog sink. There is no Unix-domain socket layer in MINIXEL, so
- * messages are appended to /var/log/messages. Failures leave errno set and
- * never pretend the message was delivered. */
+
+
+
 static int logmask=0xff;
 static int logfd=-1,logoption,logfacility=LOG_USER;
 static char logident[64];
@@ -462,7 +462,7 @@ int pclose(FILE *f)
 }
 void sync(void)
 {
-    /* Writing "commit" to the storage control node requests a snapshot. */
+
     int f=open("/kern/storage",O_WRONLY);
     if(f>=0){ssize_t w=write(f,"commit",6);(void)w;close(f);}
 }
@@ -491,7 +491,7 @@ CODE facilitynames[]={
 int clock_settime(int id,const struct timespec *ts)
 {
     (void)id;(void)ts;
-    /* The RTC is read-only in this ABI; never pretend the clock moved. */
+
     errno=ENOSYS;
     return -1;
 }
@@ -631,7 +631,7 @@ char *strptime(const char *s,const char *f,struct tm *tm)
             for(v=0;v<7;v++)if(mx_prefix(s,mx_days[v],c=='a'?3:1)){
                 int n=strlen(mx_days[v]);
                 if(c=='a'&&n>3)n=3;
-                /* Accept either the abbreviated or the full weekday. */
+
                 if(mx_prefix(s,mx_days[v],3)){
                     int k=3;
                     while(mx_days[v][k]&&s[k]&&tolower((unsigned char)s[k])==tolower((unsigned char)mx_days[v][k]))k++;

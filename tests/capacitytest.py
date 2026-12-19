@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host tests of actual MINIXEL paging/indirect-file code. No privileged instructions."""
+"""Host tests of actual KINIX paging/indirect-file code. No privileged instructions."""
 from pathlib import Path
 import re,subprocess,tempfile
 root=Path(__file__).resolve().parent.parent
@@ -15,8 +15,8 @@ def extract(s,name):
             if not d:return s[m.start():p+t.end()]
     raise RuntimeError(name)
 functions='\n'.join(extract(mem,n) for n in ('userslot','userpte','space','drop','map','valid','unmap'))
-# The real kernel centralizes INVLPG in invalidate(); use a host shim
-# for that privileged instruction while retaining all map/unmap logic.
+
+
 assert 'invalidate(va)' in functions
 functions='static void invalidate(uint va){assert(va>=BASE && va<TOP && !(va%PAGE));}\n'+functions
 filecode='\n'.join(extract(fs,n) for n in ('filepage','putpage','clearpages','countpages','contents','seekfile'))

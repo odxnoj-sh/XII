@@ -1,6 +1,6 @@
-/* MINIXEL portable binary64 helpers. No host libm or target assembly.
- * Approximation routines are tested against independent references; they
- * do not promise correct rounding or a complete floating-point environment. */
+
+
+
 #include <math.h>
 #include <errno.h>
 static double qnan(void){union {double d;unsigned long long u;} b;b.u=0x7ff8000000000000ULL;return b.d;}
@@ -20,7 +20,7 @@ double cbrt(double x){
  v=1.0;for(int i=0;i<12;i++)v=(2.0*v+a/(v*v))/3.0;
  return copysign(scalbn(v,e),x);
 }
-/* Split ln(2) avoids cancellation in exponent range reduction. */
+
 static double expsmall(double x){double t=x,s=x;for(int i=2;i<=18;i++){t*=x/i;s+=t;}return s;}
 double exp(double x){
  if(isnan(x))return x;if(isinf(x))return x<0?0.0:x;

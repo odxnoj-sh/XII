@@ -1,7 +1,7 @@
 #include "k.h"
 static int cmos(int r){out(0x70,r);return in(0x71);}
-/* RTC samples must be valid in their reported encoding and stable across
- * the update-in-progress boundary. This system retains its 2000-2099 epoch. */
+
+
 static int rtcdecode(const int raw[6], int mode, int a[6])
 {
     static const uchar days[12] = {31,28,31,30,31,30,31,31,30,31,30,31};

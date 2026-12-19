@@ -65,8 +65,8 @@ static int tokens(char **src, struct token *t, int *end)
 		}
 		if (n >= WORDS)
 			return -1;
-        /* An unquoted adjacent IO number is syntax, not an argument.
-         * Support standard descriptors only; reject larger IO numbers. */
+
+
         int fd = -1;
         char *q = s;
         while (*q >= '0' && *q <= '9') q++;
@@ -331,7 +331,7 @@ static int pipeline(struct token *t, int n)
 	return launched == k + 1 ? rc : 1;
 }
 
-/* Return nonzero when a noninteractive errexit shell must stop. */
+
 static int line(char *s)
 {
 	int sep = 0;
@@ -347,7 +347,7 @@ static int line(char *s)
 			status = pipeline(t, n);
 			if (interrupted)
 				return errexit;
-			/* A status used by && or || is being tested, not fatal. */
+
 			if (errexit && status && next != '&' && next != '|')
 				return 1;
 		}
@@ -357,7 +357,7 @@ static int line(char *s)
 	return 0;
 }
 
-/* The supported option subset: -e, -c (also -ec/-ce), -i and --. */
+
 static int options(int ac, char **av, int *command, int *force)
 {
 	int i = 1;
@@ -415,8 +415,8 @@ static int utf8_decode_at(const char *s, int n, int *len)
 	*len = n > 0 ? n : 1;
 	return 1;
 }
-/* Strict validation: a sequence is valid only when the incremental
- * decoder consumes exactly n bytes as one complete code point. */
+
+
 static int utf8_seq_valid(const char *s, int n)
 {
 	mxutf8 st;

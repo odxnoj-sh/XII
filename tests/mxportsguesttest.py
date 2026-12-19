@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Run the staged ports in a disposable MINIXEL VM, no persistent disk."""
+"""Run the staged ports in a disposable KINIX VM, no persistent disk."""
 import argparse, os, select, shutil, subprocess, time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--miniz',action='store_true');ap.add_argument('--default',action='store_true',help='test /bin command names after SBASE_DEFAULT=1');a=ap.parse_args()
-    iso=ROOT/'dist/minixel.iso'
-    if not iso.is_file():raise SystemExit('Build dist/minixel.iso first')
+    iso=ROOT/'dist/kinix.iso'
+    if not iso.is_file():raise SystemExit('Build dist/kinix.iso first')
     if not shutil.which('qemu-system-i386'):raise SystemExit('QEMU missing: guest not tested')
     p=subprocess.Popen(['qemu-system-i386','-accel','tcg','-cpu','pentium3','-m','128M','-cdrom',str(iso),'-boot','d','-display','none','-monitor','none','-serial','stdio','-no-reboot','-nic','none'],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
     def prompt():

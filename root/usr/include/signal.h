@@ -35,7 +35,7 @@ typedef void (*sighandler_t)(int);
 #define SA_RESTART 1
 #define SA_NODEFER 2
 #define SA_RESETHAND 4
-/* No SA_SIGINFO or alternate stack yet. */
+
 struct sigaction { sighandler_t sa_handler; sigset_t sa_mask; int sa_flags; };
 int sigaction(int,const struct sigaction*,struct sigaction*);
 sighandler_t signal(int,sighandler_t);

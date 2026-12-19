@@ -1,4 +1,4 @@
-/* MINIXEL path helpers; modify writable input in place. */
+
 #include <libgen.h>
 #include <string.h>
 static char dot[] = ".";

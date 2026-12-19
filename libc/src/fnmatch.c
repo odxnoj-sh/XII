@@ -8,8 +8,8 @@ static int named(const char *s,size_t n,int c){
 #undef CLASS
  return -1;
 }
-/* A single remembered star suffices for a component; a star never crosses '/'
- * in pathname mode. No recursion or pattern-size allocation. */
+
+
 static int bracket(const char *p,unsigned char c,int flags,const char **end){
  int negate=*p=='!'||*p=='^';if(negate)p++;int hit=0,any=0;
  while(*p&&(*p!=']'||!any)){

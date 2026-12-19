@@ -75,7 +75,7 @@ class Guest:
         cmd = ["qemu-system-x86_64", "-accel", os.environ.get("MX_ACCEL", "tcg"), "-cpu", "qemu64",
                "-m", "256", "-display", "none", "-serial", "stdio", "-monitor", "none", "-nic", "none",
                "-no-reboot", "-object", "memory-backend-ram,id=ram,size=256M,reserve=off",
-               "-machine", "memory-backend=ram", "-cdrom", str(ROOT / 'dist/minixel-amd64-dev.iso'),
+               "-machine", "memory-backend=ram", "-cdrom", str(ROOT / 'dist/kinix-amd64-dev.iso'),
                "-boot", "d", "-qmp", f"unix:{self.dir}/qmp,server=on,wait=off"]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.sel = selectors.DefaultSelector()
@@ -157,8 +157,8 @@ class Guest:
 def main():
     g = Guest()
     try:
-        assert g.wait_prompt(60) and b'MINIXEL amd64 USER PASS' in g.buf, g.buf[-1000:]
-        assert b'Welcome to MINIXEL!' in g.buf
+        assert g.wait_prompt(60) and b'KINIX amd64 USER PASS' in g.buf, g.buf[-1000:]
+        assert b'Welcome to KINIX!' in g.buf
         g.send(b'fetch\n')
         w, h, img = g.screendump()
         arch_band = None
@@ -167,15 +167,15 @@ def main():
             assert bands, f"mascot line not rendered on framebuffer: {line!r}"
             if line == LOGO.splitlines()[1]:
                 arch_band = bands[0]
-        # Labels sit at display cell 18 (= 1 leading space + widest logo
-        # row of 14 cells + 3-space gap); verify 'arch:' glyphs there.
+
+
         label_col = 1 + max(map(cells, LOGO.splitlines())) + 3
         expected = row_pixels('arch:')
         x0 = label_col * 8
         assert all((img[((arch_band + y) * w + x0 + x) * 3:((arch_band + y) * w + x0 + x) * 3 + 3] == b'\xaa\xaa\xaa') == expected[y][x]
                    for y in range(16) for x in range(40)), 'arch: not at cell 18 on framebuffer'
-        # clear must erase the framebuffer and home the cursor: the
-        # following command is at the top, with no escape-sequence text.
+
+
         g.send(b'echo BEFORECLEAR\n')
         g.send(b'clear\n')
         g.send(b'echo AFTERCLEAR\n')
@@ -183,7 +183,7 @@ def main():
         assert find_rows(w, h, img, 'AFTERCLEAR') == [16], find_rows(w, h, img, 'AFTERCLEAR')
         assert not find_rows(w, h, img, 'BEFORECLEAR')
         assert not find_rows(w, h, img, '[2J[H')
-        # PS/2 backspace editing redraws the line on the framebuffer.
+
         g.mark = len(g.buf)
         g.sendkey(['e', 'c', 'h', 'o', 'spc', 'a', 'b', 'c', 'backspace', 'backspace', 'x', 'y', 'ret'])
         assert g.wait_prompt(15), g.buf[g.mark:]
@@ -213,7 +213,7 @@ def main():
         w, h, img = g.screendump()
         assert find_rows(w, h, img, 'MARK／'), 'marker line missing after scrolling'
         assert not find_rows(w, h, img, 'ELF64 credentials PASS'), 'early boot line should have scrolled off'
-        # Ctrl-C during a foreground sleep interrupts it with status 130.
+
         g.mark = len(g.buf)
         g.proc.stdin.write(b'sleep 30\n')
         g.proc.stdin.flush()

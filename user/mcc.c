@@ -1,7 +1,7 @@
 #include "u.h"
 #include "../ports/mcc-version.h"
 
-/* A bounded, single-pass C subset compiler for the MINIXEL i386 ABI. */
+
 #define SOURCE_MAX 262144
 #define IMAGE_MAX (2*1024*1024)
 #define NAME_MAX 63
@@ -34,14 +34,14 @@ static int deforder[FUN_MAX], defend[FUN_MAX], ndefs;
 static struct variable var[VAR_MAX+GLOBAL_MAX];
 static int globals, ndata;
 static uchar *data, *object;
-/* Global variable offset -1 denotes an external declaration. */
+
 static struct {int at, kind, target;} fixups[FIXUP_MAX];
 static int nfixups;
 enum { R_CALL=1, R_GLOBAL, R_CODE, R_FNADDR, R_DGLOBAL, R_DFNADDR, R_DCODE };
 static struct loop {int cont,n,breaks[BREAK_MAX];} loops[LOOP_MAX];
 static int loopdepth;
-/* Types are interned in this translation unit. Integer sizes and alignment
- * follow i386 ILP32. Object files carry structural ABI fingerprints. */
+
+
 enum { K_VOID, K_INT, K_PTR, K_ARRAY, K_STRUCT, K_UNION, K_ENUM, K_FUNC, K_BITFIELD, K_FLOAT };
 enum { TY_VOID=1, TY_INT, TY_UINT, TY_CHAR, TY_UCHAR, TY_SHORT, TY_USHORT, TY_LONG, TY_ULONG, TY_SCHAR, TY_BOOL, TY_LLONG, TY_ULLONG, TY_FLOAT, TY_DOUBLE };
 #define TYPES 2048
@@ -56,7 +56,7 @@ static struct member members[MEMBERS];
 static struct {char name[NAME_MAX+1];int type;} aliases[ALIASES];
 static struct {char name[NAME_MAX+1];uint value;} constants[CONSTS];
 static int ntypes=16,nmembers,naliases,nconstants,currentret=TY_INT;
-static int ghash[GLOBAL_MAX],gbytes[GLOBAL_MAX],gstate[GLOBAL_MAX]; /* 0 declaration, 1 tentative, 2 definition */
+static int ghash[GLOBAL_MAX],gbytes[GLOBAL_MAX],gstate[GLOBAL_MAX];
 #define LV 1
 #define ZERO 2
 #define RVADDR 4
@@ -94,9 +94,9 @@ static int escapeat(int *p){
 static int stringbyte(int *i){int c=(uchar)source[*i];if(c=='\\'){int j=*i+1;c=escapeat(&j);*i=j-1;}return c;}
 static int alpha(int c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||c=='_';}
 static int space(int c){return c==' '||c=='\t'||c=='\r'||c=='\n';}
-/* Exact rational rounding of decimal/hexadecimal floating literals to IEEE
- * binary32/binary64. No strtod, locale, host floating parser or libc needed.
- * The bounded bignum is only used in the compiler, not target programs. */
+
+
+
 #define BIGWORDS 128
 struct big {uint w[BIGWORDS];int n;};
 static void bigtrim(struct big*a){while(a->n&&!a->w[a->n-1])a->n--;}
@@ -395,7 +395,7 @@ static int decltype_impl(void){
     if(base==2){if(width)fail("invalid char type");return qualify(sign==2?TY_UCHAR:sign==1?TY_SCHAR:TY_CHAR,q);}
     return qualify(width==3?(sign==2?TY_ULLONG:TY_LLONG):width==1?(sign==2?TY_USHORT:TY_SHORT):width==2?(sign==2?TY_ULONG:TY_LONG):sign==2?TY_UINT:TY_INT,q);
 }
-/* Parse declarator operators in identifier-outward order, then apply in reverse. */
+
 enum { D_PTR=1,D_ARRAY,D_FUNC };
 struct dnode {int kind,n,variadic,params[ARG_MAX];char names[ARG_MAX][NAME_MAX+1];};
 static struct dnode declnodes[96];static int ndecnodes;static int rawparams[ARG_MAX];
@@ -430,7 +430,7 @@ static void stackop(int op,int group,int off){byte(op);byte(0x84|(group<<3));byt
 static void pushimm(uint x){byte(0x68);dword(x);}
 static void xconstant(uint hi,int op){pushimm(hi);pushimm(0);stackop(0xdc,op,0);byte(0x83);byte(0xc4);byte(8);}
 static void xload(int t,int off){if(floating(t)){stackop(twoword(t)?0xdd:0xd9,0,off);return;}
-    stackop(0xdf,5,off); /* signed qword, raw integer already extended */
+    stackop(0xdf,5,off);
     if(wide(t)&&types[t].uns){stackop(0x81,7,off+4);dword(0);int skip=jump(0x89);xconstant(0x43f00000u,0);patch(skip,ip);}}
 static void xstore(int t,int off){stackop(twoword(t)?0xdd:0xd9,3,off);}
 static void xconvert(int dst,int src){
@@ -438,7 +438,7 @@ static void xconvert(int dst,int src){
     if(floating(dst)){xstore(dst,0);byte(0x58);byte(0x5a);return;}
     int adjust=wide(dst)&&types[dst].uns;
     if(adjust){imm(1,0);stackop(0x81,7,twoword(src)?4:0);dword(twoword(src)?0x43e00000u:0x5f000000u);int skip=jump(0x82);stackop(0x81,7,twoword(src)?4:0);dword(0x80000000u);int negative=jump(0x83);xconstant(0x43e00000u,4);imm(1,1);patch(skip,ip);patch(negative,ip);}
-    /* FISTP with round-toward-zero, restoring the caller's x87 control word. */
+
     byte(0x83);byte(0xec);byte(8);stackop(0xd9,7,0);byte(0x0f);stackop(0xb7,0,0);
     byte(0x81);byte(0xc8);dword(0xc00);byte(0x66);stackop(0x89,0,2);stackop(0xd9,5,2);stackop(0xdf,7,8);stackop(0xd9,5,0);
     byte(0x83);byte(0xc4);byte(8);byte(0x58);byte(0x5a);
@@ -449,7 +449,7 @@ static int rval(int e){int t=TYPE(e);if(types[t].kind==K_ARRAY)return ET(pointer
 static int val(int e){e=rval(e);if(!scalar(TYPE(e)))fail("scalar value required");return e;}
 static void store(int t){narrow(t);byte(0x59);if(bitfield(t)){
     uint mask=bitmask(t);int off=types[t].bitoff,z=types[t].size;
-    /* Save post-increment's EDX and the address across shifts. */
+
     byte(0x52);byte(0x53);byte(0x51);byte(0x89);byte(0xc2);
     byte(0x81);byte(0xe0);dword(mask);shiftreg(0xe0,off);byte(0x59);
     if(z==4){byte(0x8b);byte(0x19);}else{byte(0x0f);byte(z==1?0xb6:0xb7);byte(0x19);}
@@ -457,7 +457,7 @@ static void store(int t){narrow(t);byte(0x59);if(bitfield(t)){
     if(z==2)byte(0x66);byte(z==1?0x88:0x89);byte(0x19);
     byte(0x89);byte(0xd0);byte(0x5b);byte(0x5a);return;}
     if(twoword(t)){byte(0x89);byte(0x01);byte(0x89);byte(0x51);byte(4);return;}if(types[t].size==2)byte(0x66);byte(types[t].size==1?0x88:0x89);byte(0x01);}
-static void copyaggregate(int t){/* ECX destination, EAX source. No callee-saved register changes. */
+static void copyaggregate(int t){
     byte(0x59);byte(0x56);byte(0x57);byte(0x89);byte(0xc6);byte(0x89);byte(0xcf);byte(0x89);byte(0xc8);imm(1,sizeof_type(t));byte(0xfc);byte(0xf3);byte(0xa4);byte(0x5f);byte(0x5e);
 }
 static void addimm(int n){if(n){byte(0x05);dword(n);}}
@@ -468,18 +468,18 @@ static void puts_code(void){
     int stopped=0;do{for(int i=begin+1;i<end-1;i++){int c=stringbyte(&i);if(!c)stopped=1;if(!stopped)byte(c);}next();}while(tok==STR);byte('\n');int n=ip-p;patch(j,ip);need(')');
     imm(3,1);byte(0xb9);absref(R_CODE,p);imm(2,n);int again=ip;imm(0,WRITE);trap();test();int bad=jump(0x8e);byte(0x01);byte(0xc1);byte(0x29);byte(0xc2);patch(jump(0x85),again);imm(0,0);int done=jump(0);patch(bad,ip);imm(0,0xffffffffu);patch(done,ip);
 }
-/* Reserve the outgoing argument area before evaluation; nested calls can
- * use the stack normally without moving the already evaluated arguments. */
+
+
 static int tempslot(int t){int z=sizeof_type(t);locals=alignup(locals+z,types[t].align);if(locals>LOCAL_MAX*4)fail("local stack limit");return -locals;}
 static void stackaddr(int off){byte(0x8d);byte(0x84);byte(0x24);dword(off);}
 static void stackput(int off){byte(0x89);byte(0x84);byte(0x24);dword(off);}
 static void frameaddr(int off){byte(0x8d);byte(0x85);dword(off);}
 static int argbytes(int t){return aggregate(t)?alignup(sizeof_type(t),4):twoword(t)?8:4;}
 static void stackaggregate(int off,int t){
-    byte(0x56);byte(0x57);byte(0x89);byte(0xc6); /* source ESI */
-    byte(0x8d);byte(0xbc);byte(0x24);dword(off+8); /* destination EDI */
+    byte(0x56);byte(0x57);byte(0x89);byte(0xc6);
+    byte(0x8d);byte(0xbc);byte(0x24);dword(off+8);
     imm(1,sizeof_type(t));byte(0xfc);byte(0xf3);byte(0xa4);
-    /* Do not read beyond the source or leave uninitialized slot padding. */
+
     int padding=argbytes(t)-sizeof_type(t);if(padding){imm(0,0);imm(1,padding);byte(0xf3);byte(0xaa);}
     byte(0x5f);byte(0x5e);
 }
@@ -507,13 +507,13 @@ static int primary(void){
     char s[NAME_MAX+1];name(s);
     if(tok!='('||findvar(s)>=0){int v=findvar(s);if(v>=0){addrvar(v);return ET(var[v].type)|LV;}int f=findfn(s);if(f>=0){byte(0xb8);absref(R_FNADDR,f);return ET(fn[f].ftype);}uint n;if(constlookup(s,&n)){imm(0,n);return ET(TY_INT)|(n?0:ZERO);}fail("unknown variable");}
     need('(');
-    /* MCC's native i386 call frame: [ebp] = caller ebp, [ebp+4] = return PC.
-     * These two intrinsics implement the libc setjmp/longjmp entry points.
-     * jmp_buf stores ESP, EBP, EBX, ESI, EDI, EIP in that order. */
+
+
+
     if(eq(s,"__mx_setjmp_save")){
         int t=TYPE(val(assign()));if(!ptr(t))fail("setjmp requires buffer pointer");need(')');
-        byte(0x8d);byte(0x4d);byte(8); /* lea ecx,[ebp+8] */
-        byte(0x89);byte(0x08);        /* mov [eax],ecx */
+        byte(0x8d);byte(0x4d);byte(8);
+        byte(0x89);byte(0x08);
         byte(0x8b);byte(0x4d);byte(0);byte(0x89);byte(0x48);byte(4);
         byte(0x89);byte(0x58);byte(8);byte(0x89);byte(0x70);byte(12);
         byte(0x89);byte(0x78);byte(16);
@@ -798,16 +798,16 @@ static const uchar widecode[]={
     0xc0,0x04,0x00,0x00,0x00,0x59,0x01,0xc8,0x50,0x8d,0x85,0xf8,0xff,0xff,0xff,0x8b,
     0x00,0x59,0x89,0x01,0xb8,0x00,0x00,0x00,0x00,0xc9,0xc3,
 };
-/* Keep the shared arithmetic routine as a separate internal function.
- * Raw calls into another function's body become invalid when object pruning
- * removes that body or any intervening code. Use normal symbol relocations. */
+
+
+
 static int hiddenfn(const char*,int,int);
 static int widefn=-1;
 static void emitwide(void){
     if(widefn<0)return;
     int used=0;
     for(int i=0;i<nfixups;i++)if(fixups[i].kind==R_CALL&&fixups[i].target==widefn){used=1;break;}
-    if(!used)return; /* e.g. a wide expression in an unevaluated sizeof */
+    if(!used)return;
     deforder[ndefs++]=widefn;fn[widefn].addr=ip;
     for(uint i=0;i<sizeof(widecode);i++)byte(widecode[i]);
     defend[widefn]=ip;
@@ -815,15 +815,15 @@ static void emitwide(void){
 static void widebinary(int op,int l,int r,int uns){
     (void)l;extend(r);
     if(op=='*'){
-        /* EDX:EAX holds the right operand, [ESP+4]:[ESP] the left.
-         * Add the two low cross products to the high word of MUL. */
-        byte(0x59);                                /* pop ecx */
-        byte(0x0f);byte(0xaf);byte(0xd1);          /* imul edx,ecx */
-        byte(0x87);byte(0x14);byte(0x24);          /* xchg edx,[esp] */
-        byte(0x0f);byte(0xaf);byte(0xd0);          /* imul edx,eax */
-        byte(0x01);byte(0x14);byte(0x24);          /* add [esp],edx */
-        byte(0xf7);byte(0xe1);                     /* mul ecx */
-        byte(0x59);byte(0x01);byte(0xca);          /* pop ecx; add edx,ecx */
+
+
+        byte(0x59);
+        byte(0x0f);byte(0xaf);byte(0xd1);
+        byte(0x87);byte(0x14);byte(0x24);
+        byte(0x0f);byte(0xaf);byte(0xd0);
+        byte(0x01);byte(0x14);byte(0x24);
+        byte(0xf7);byte(0xe1);
+        byte(0x59);byte(0x01);byte(0xca);
         return;
     }
     if(op=='+'||op=='&'||op=='|'||op=='^'){
@@ -833,7 +833,7 @@ static void widebinary(int op,int l,int r,int uns){
         return;
     }
     if(op==SHL||op==SHR){
-        byte(0x89);byte(0xc1);byte(0x58);byte(0x5a); /* count in CL, operand in EDX:EAX */
+        byte(0x89);byte(0xc1);byte(0x58);byte(0x5a);
         byte(0xf6);byte(0xc1);byte(32);
         int small=jump(0x84);
         if(op==SHL){byte(0x89);byte(0xc2);byte(0x31);byte(0xc0);}
@@ -855,7 +855,7 @@ static void xoperand(int t,int result,int off){xload(t,off);if(unqual(t)!=unqual
 static void floatbinary(int op,int l,int r,int result){
     pushvalue(r);xoperand(l,result,8);xoperand(r,result,0);
     if(op==EQ||op==NE||op=='<'||op=='>'||op==LE||op==GE){
-        /* FUCOMIP compares right with left. Handle NaN before ordered SETcc. */
+
         byte(0xdf);byte(0xe9);byte(0xdd);byte(0xd8);int unordered=jump(0x8a);
         boolean(op==EQ?0x94:op==NE?0x95:op=='<'?0x97:op==LE?0x93:op=='>'?0x92:0x96);int done=jump(0);patch(unordered,ip);imm(0,op==NE);patch(done,ip);byte(0x83);byte(0xc4);byte(16);return;
     }
@@ -967,7 +967,7 @@ static int completearray(int t){if(types[t].kind!=K_ARRAY||types[t].complete||to
 static void initbyte(int v,int off,int t,uint n){if(v<0)dataval(off,types[t].size,n);else{initaddr(v,off);byte(0x50);imm(0,n);store(t);}}
 static int constantoffset(int base){if(tok!='+'&&tok!='-')return 0;int op=tok;next();uint n=constint();return (int)((op=='-'?0u-n:n)*(uint)sizeof_type(base));}
 static void pointerinit(int off,int t,int cast){
-    /* Parse pointer casts on link-time addresses before integer constants. */
+
     if(tok=='('){
         int save=pos,b=begin,en=end,nt=numtype;wideuint v=value;
         int outer=0;
@@ -985,8 +985,8 @@ static void pointerinit(int off,int t,int cast){
     }
     if(tok==STR){int base=types[t].base;if(!chartype(base)&&unqual(base)!=TY_VOID)fail("invalid string pointer initializer");int skip=inbody?jump(0):-1,at=ip;while(tok==STR){for(int i=begin+1;i<end-1;i++){int c=stringbyte(&i);byte(c);}next();}byte(0);if(skip>=0)patch(skip,ip);reloc(off,R_DCODE,at);dataval(off,4,constantoffset(TY_CHAR));return;}
     int address=accept('&');int depth=0;
-    /* queue(3) macros parenthesize their head argument, so accept balanced
-     * parentheses around the constant designator: &(head).first. */
+
+
     int psave=pos,pb=begin,pe=end,pnt=numtype;wideuint pv=value;
     while(tok=='('){next();depth++;}
     if(depth&&(tok!=ID||typeword())){pos=psave;begin=pb;end=pe;tok='(';value=pv;numtype=pnt;depth=0;}    if(tok==ID){char n[NAME_MAX+1];name(n);int local=findlocal(n),g=findglobal(n),f=findfn(n);if(local>=0){g=var[local].static_index;f=-1;if(g<0)fail("automatic variable is not a constant address");}if(f>=0){if(!cast&&!ptrcompat(t,pointer(fn[f].ftype)))fail("incompatible function pointer initializer");reloc(off,R_DFNADDR,f);return;}
@@ -999,8 +999,8 @@ static void pointerinit(int off,int t,int cast){
     if(address)fail("global pointer initializer must be a symbol address");
     struct cval c=constexpr(1,1);
     if(!scalar(c.t))fail("global pointer initializer requires a scalar constant");
-    /* Explicit integer-to-pointer constants, including NULL, are stable in
-     * the MXO3 32-bit data model. Zero is the only portable spelling. */
+
+
     if(ptr(c.t)||integer_type(c.t)){dataval(off,4,(uint)c.v);return;}
     fail("global pointer initializer must be null, a constant or a symbol address");
 }
@@ -1022,7 +1022,7 @@ static void globaldecl(int base,int t,char*s,int ext,int td,int st){do{
         int z=incomplete?0:sizeof_type(t);uint hash=globalhash(t);int old=findglobal(s),g=linkglobal(s,z,hash?hash:1);struct variable*v=var+VAR_MAX+g;
         if(st&&old>=0&&!v->internal)fail("conflicting global linkage");if(st)v->internal=1;if(old<0||!incomplete)v->type=t;
         int initialized=tok=='=';
-        if(ext&&!initialized){/* declaration only */}
+        if(ext&&!initialized){                      }
         else{if(initialized&&gstate[g]==2)fail("duplicate global definition");if(v->offset<0){ndata=alignup(ndata,4);if(z>DATA_MAX-ndata)fail("global data limit");v->offset=ndata;ndata+=z;ndata=alignup(ndata,4);}
             if(initialized){next();initializer(-1,v->offset,t);gstate[g]=2;}else if(!gstate[g])gstate[g]=1;}}
 
@@ -1043,12 +1043,12 @@ static void function(void){
     while(tok!='}'){if(tok==END)fail("missing }");if(localdeclstart())localdecl();else stmt();}need('}');set32(alloc,alignup(locals,4));for(int i=0;i<ngotos;i++){int a=labels[gotos[i].label].addr;if(a<0)fail("undefined label");patch(gotos[i].at,a);}imm(0,0);epilogue();defend[f]=ip;variables=0;inbody=0;taglevel=0;ntypes=oldt;nmembers=oldm;naliases=olda;nconstants=oldc;
 }
 
-/* MXO3: little-endian bounded object format. Not ELF relocatable or cdecl.
- * Header: magic, text size, data size, function count, global count, reloc count.
- * Symbols: 32-byte name, offset (or -1), arity/byte size (high bit internal), ABI fingerprint.
- * Relocations: section-relative offset, kind, symbol index or text offset. */
+
+
+
+
 #define OH 24
-/* MXO4 widens only the symbol name. Emit MXO3 whenever names fit. */
+
 #define RELSZ 12
 static uint get32(const uchar*p){return (uint)p[0]|(uint)p[1]<<8|(uint)p[2]<<16|(uint)p[3]<<24;}
 static void write32(uchar*p,uint n){for(int i=0;i<4;i++)p[i]=(uchar)(n>>(8*i));}
@@ -1058,8 +1058,8 @@ static void objsym(uchar*p,int width,const char*name,int offset,int count,int ma
     for(int i=0;name[i];i++)p[i]=name[i];
     write32(p+width,offset);write32(p+width+4,count);write32(p+width+8,mask);
 }
-/* Drop unreachable file-local functions before exporting an object. Code
- * between function bodies may hold global string initializers. */
+
+
 static int preceding(int at)
 {
     int lo=0,hi=ndefs;
@@ -1202,7 +1202,7 @@ static void elf(void)
     if(init>=0||fini>=0){int pi[1]={pointer(pointer(TY_CHAR))},pf[1]={TY_INT};if(init<0||fini<0||fn[init].addr<0||fn[fini].addr<0||fn[init].mask!=signature(TY_VOID,1,pi,0)||fn[fini].mask!=signature(TY_VOID,1,pf,0))fail("invalid libc startup hooks");}
     int entry=ip;
     if(init>=0){byte(0x8b);byte(0x44);byte(0x24);byte(8);byte(0x50);call(fn[init].addr);byte(0x83);byte(0xc4);byte(4);}
-    /* MINIXEL's initial stack is argc, argv, envp. MCC uses increasing argument addresses. */
+
     if(n){byte(0x8b);byte(0x04);byte(0x24);byte(0x8b);byte(0x4c);byte(0x24);byte(4);if(n==3){byte(0x8b);byte(0x54);byte(0x24);byte(8);byte(0x52);}byte(0x51);byte(0x50);}
     call(fn[f].addr);if(n){byte(0x83);byte(0xc4);byte(n*4);}if(fini>=0){byte(0x50);call(fn[fini].addr);byte(0x58);}byte(0x89);byte(0xc3);imm(0,EXIT);trap();byte(0x0f);byte(0x0b);
     int textend=ip,dbase=(ip+4095)&~4095;
@@ -1234,9 +1234,9 @@ static int inputfile(const char*path,uchar*buf,int cap){
     if(close(f)<0||r!=0||n!=st.size)fail("cannot read input");
     return n;
 }
-/* MXL1: a small static archive of MXO3 members. The linker pulls only
- * members defining a referenced unresolved symbol, iterating to a fixed point.
- * This format is deliberately private; it is not Unix ar. */
+
+
+
 #define ARCH_MEMBERS 256
 #define ARCH_INPUTS 32
 static int isarchive(const uchar *b,int n){return n>=8&&b[0]=='M'&&b[1]=='X'&&b[2]=='L'&&b[3]=='1';}
@@ -1272,7 +1272,7 @@ static void linkinputs(int first,int last,char**av){
     if(!count){free(loaded);return;}uchar*b=malloc(IMAGE_MAX);if(!b)fail("archive out of memory");int changed;
     do{changed=0;for(int i=0;i<count;i++){int n=inputfile(av[which[i]],b,IMAGE_MAX);changed|=archivepass(b,n,loaded[i]);}}while(changed);free(b);free(loaded);
 }
-/* Bounded native preprocessing. No host cpp or external subprocess. */
+
 #define PP_MACROS 1024
 #define PP_TOKENS 65536
 #define PP_ARGS 32
@@ -1309,7 +1309,7 @@ static int ppwidth(const char*s,int n){if(n<1)return 0;int c=*s,i=1;
  return i;}
 static void pplex(struct ppv*v,const char*s,int n,int line){int i=0,ws=0;while(i<n){if(space(s[i])||s[i]=='\v'||s[i]=='\f'){ws=1;if(s[i]=='\n')line++;i++;continue;}int z=ppwidth(s+i,n-i);pppush(v,pptok(s+i,z,ws,line));i+=z;ws=0;}}
 static int ppfind(struct ppt t){if(ppid(t))for(int i=0;i<ppnm;i++)if(ppmac[i].active&&ppiseq(t,ppmac[i].name))return i;return -1;}
-static int ppbuiltin(struct ppt t){return ppiseq(t,"__LINE__")||ppiseq(t,"__FILE__")||ppiseq(t,"__MINIXEL__")||ppiseq(t,"__MCC__");}
+static int ppbuiltin(struct ppt t){return ppiseq(t,"__LINE__")||ppiseq(t,"__FILE__")||ppiseq(t,"__KINIX__")||ppiseq(t,"__MCC__");}
 static int ppdefined(struct ppt t){return ppfind(t)>=0||ppbuiltin(t);}
 static int ppparam(struct ppm*m,struct ppt t){for(int i=0;i<m->argc;i++)if(ppiseq(t,m->args[i]))return i;return -1;}
 static void ppname(char*s,struct ppt t){if(!ppid(t)||t.n>31)pperr("invalid macro identifier");ppcopy(s,t.s,t.n);s[t.n]=0;}
@@ -1342,8 +1342,8 @@ static void ppexpand(struct ppv*v,int depth){if(depth>24)pperr("macro nesting li
  }}
 static void ppemit(const char*s,int n){if(n>SOURCE_MAX-ppoutn)pperr("preprocessed source exceeds 256 KiB");ppcopy(ppout+ppoutn,s,n);ppoutn+=n;ppout[ppoutn]=0;}
 static void ppflush(struct ppv*v){if(v->n){ppexpand(v,0);for(int i=0;i<v->n;i++){if(i&&v->p[i].line>v->p[i-1].line)ppemit("\n",1);ppemit(v->p[i].s,v->p[i].n);ppemit(" ",1);}ppemit("\n",1);v->n=0;}ppused=0;}
-/* Preprocessing arithmetic uses intmax/uintmax width (64 bits), independent
- * of the compiler's target integer subset. Avoid freestanding libgcc division. */
+
+
 typedef unsigned long long ppuint;
 struct ppval { ppuint v; int uns; };
 struct ppexpr { struct ppv *tokens; int i,depth; };
@@ -1377,14 +1377,14 @@ static int ppif(struct ppv*v,int lo){struct ppv q={0};for(int i=lo;i<v->n;i++){s
 static int pppath(char*d,const char*dir,int n,const char*name,int z){if(z<1||n+z+1>=PP_PATH)return 0;ppcopy(d,dir,n);if(n&&d[n-1]!='/')d[n++]='/';ppcopy(d+n,name,z);d[n+z]=0;struct stat st;return stat(d,&st)==0&&st.type==REG;}
 static void ppread(const char*path,int level);
 static void ppinclude(struct ppv*v,int lo,int level){struct ppv q={0};ppslice(&q,v,lo,v->n);if(q.n&&q.p[0].s[0]!='"'&&!ppiseq(q.p[0],"<"))ppexpand(&q,0);char name[PP_PATH],path[PP_PATH];int n=0,quoted=0;if(q.n==1&&q.p[0].n>=2&&q.p[0].s[0]=='"'){quoted=1;n=q.p[0].n-2;if(n>=PP_PATH)pperr("include path too long");ppcopy(name,q.p[0].s+1,n);}else if(q.n>=3&&ppiseq(q.p[0],"<")&&ppiseq(q.p[q.n-1],">")){for(int i=1;i<q.n-1;i++){if(q.p[i].n>=PP_PATH-n)pperr("include path too long");ppcopy(name+n,q.p[i].s,q.p[i].n);n+=q.p[i].n;}}else pperr("invalid include operand");name[n]=0;ppfree(&q);int found=0;if(n&&name[0]=='/')found=pppath(path,"",0,name,n);else if(quoted){int dir=0;for(int i=0;ppphysical[i];i++)if(ppphysical[i]=='/')dir=i+1;found=pppath(path,ppphysical,dir,name,n);}for(int i=0;!found&&i<ppnd;i++)found=pppath(path,ppdirs[i],len(ppdirs[i]),name,n);if(!found)found=pppath(path,"/usr/include",12,name,n);if(!found)pperr("include file not found");ppused=0;ppread(path,level+1);}
-/* Translation phases: splice before comments; replace comments with spaces,
- * retain physical newline positions separately for __LINE__. */
+
+
 static int ppnormalize(char*b,int n,int*lines){
-    /* Translate trigraphs before line splicing (C99 translation order). */
+
     int w=0;for(int i=0;i<n;i++){if(!b[i])pperr("NUL byte in source");int c=b[i];if(c=='?'&&i+2<n&&b[i+1]=='?'){int d=b[i+2],v=d=='='?'#':d=='/'?'\\':d=='\''?'^':d=='('?'[':d==')'?']':d=='!'?'|':d=='<'?'{':d=='>'?'}':d=='-'?'~':0;if(v){c=v;i+=2;}}b[w++]=c;}n=w;
     w=0;int line=1;for(int i=0;i<n;i++){if(b[i]=='\\'&&i+1<n&&(b[i+1]=='\n'||(b[i+1]=='\r'&&i+2<n&&b[i+2]=='\n'))){i+=b[i+1]=='\r'?2:1;line++;continue;}lines[w]=line;b[w++]=b[i];if(b[i]=='\n')line++;}b[w]=0;lines[w]=line;n=w;
-    /* One space per comment. A block comment can span a directive's
-     * physical lines; do not turn the internal newline into a directive end. */
+
+
     w=0;int quote=0;for(int i=0;i<n;i++){int c=b[i];if(!quote&&c=='/'&&i+1<n&&(b[i+1]=='/'||b[i+1]=='*')){int start=i,block=b[i+1]=='*';i+=2;if(block){while(i+1<n&&!(b[i]=='*'&&b[i+1]=='/'))i++;if(i+1>=n)pperr("unterminated comment");i++;}else{while(i<n&&b[i]!='\n')i++;i--;}b[w]=' ';lines[w++]=lines[start];continue;}
         b[w]=c;lines[w++]=lines[i];if(quote){if(c=='\\'&&i+1<n){i++;b[w]=b[i];lines[w++]=lines[i];}else if(c==quote)quote=0;else if(c=='\n')pperr("newline in literal");}else if(c=='\''||c=='"')quote=c;}
     if(quote)pperr("unterminated literal");b[w]=0;lines[w]=line;return w;
@@ -1405,8 +1405,8 @@ static void ppread(const char*path,int level){struct stat meta;if(stat(path,&met
  if(nc)pperr("unterminated conditional");ppflush(&code);ppfree(&code);free(lines);free(b);ppfile=oldfile;ppphysical=oldphysical;ppline=oldline;}
 static void ppcli(const char*s,int undef){struct ppv v={0};ppfile="<command line>";ppline=1;int n=0;while(s[n]&&s[n]!='=')n++;if(!n)pperr("empty macro option");pplex(&v,s,n,1);if(undef){if(s[n]||v.n!=1)pperr("invalid -U");ppundef(v.p[0]);}else{if(v.n!=1||!ppid(v.p[0]))pperr("-D requires object macro name");const char*body=s[n]?s+n+1:"1";struct ppv r={0};pplex(&r,body,len(body),1);if(r.n)r.p[0].ws=1;ppslice(&v,&r,0,r.n);ppdefine(&v,0);ppfree(&r);}ppfree(&v);}
 
-/* Flat response files allow builds with hundreds of objects without
- * depending on the kernel's small exec argument vector. */
+
+
 #define CLI_MAX 1024
 #define RESPONSE_MAX 65536
 static void cliarg(char **v,int *n,char *s){if(*n>=CLI_MAX)fail("command argument limit");v[(*n)++]=s;}

@@ -1,6 +1,6 @@
 #include <dirent.h>
 #include <sys/stat.h>
-#include <minixel.h>
+#include <kinix.h>
 #include <mxabi.h>
 #include <unistd.h>
 #include <fcntl.h>

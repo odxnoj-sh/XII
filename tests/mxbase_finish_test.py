@@ -6,7 +6,7 @@ class TempModel(Kernel):
   if n==ABI['UNLINK']:
    p=self.cstr(c,a)
    if p not in self.files:return -2
-   # Keep the inode behind an open descriptor, not the original pathname.
+
    tmp='@unlinked:'+p;self.files[tmp]=self.files.pop(p);self.ids[tmp]=self.ids.pop(p)
    for f in self.fds.values():
     if f[0]==p:f[0]=tmp
@@ -21,9 +21,9 @@ def extended_finish(out):
   got=c.run(limit=12000000,syscall=k.call);assert got[0]==rc and (want is None or got[1]==want),(name,args,got,want,rc)
   if files:
    for p,v in files.items():assert k.files.get(p)==v,(name,p,k.files.get(p),v)
-  # Upstream sponge deliberately returns with its temp and output
-  # descriptors open; the kernel closes them on process exit.  The model
-  # stops at SYS_EXIT, so require explicit closure only for other tools.
+
+
+
   if not rc and name!='sponge':assert not [fd for fd in k.fds if fd>=3],k.fds
   count+=1
  case('wc',[],b'a b\nc\n',b'2 3 6\n')

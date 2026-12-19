@@ -55,7 +55,7 @@ SRC = r'''
 #include <sys/resource.h>
 #include <sys/times.h>
 #include <errno.h>
-#include <minixel.h>
+#include <kinix.h>
 #include <mxabi.h>
 int main(void){
  struct rusage u;struct tms t;

@@ -7,7 +7,7 @@
 struct packet {struct pbuf *data;ip_addr_t from;ushort port;};
 struct endpoint {
     int used, listening, connecting, connected, error, eof, shutread, shutwrite;
-    int child, nextchild, backlog; /* queue links are slot numbers plus one */
+    int child, nextchild, backlog;
     uint connect_until;
     struct tcp_pcb *tcp;
     struct udp_pcb *udp;

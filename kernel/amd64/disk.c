@@ -2,7 +2,7 @@
 #include "../../abi.h"
 #include "../minixfs.h"
 
-/* UEFI 2.10 section 5.3. Sector addresses and inclusive partition ends are 64-bit. */
+
 struct header {
 	char signature[8];
 	uint32_t revision,size,crc,reserved;
@@ -48,11 +48,17 @@ static int stage(uint lba,const void *src)
 	__builtin_memcpy(pending[i].data,src,512);
 	return 0;
 }
+static int amd64fsmark(const uint8_t *mark)
+{
+	static const char cur[16]={'K','I','N','I','X','-','A','M','D','6','4','F','S','1',0,0};
+	static const char old[16]="MINIXEL-AMD64FS1";
+	return __builtin_memcmp(mark,cur,16) && __builtin_memcmp(mark,old,16);
+}
 static int volume_state(uint8_t *state)
 {
 	uint8_t mark[512];
 	if (!mounted_reader || mounted_reader(mounted_offset,mark)<0 ||
-	    __builtin_memcmp(mark,"MINIXEL-AMD64FS1",16) || mark[16]>2) return -5;
+	    amd64fsmark(mark) || mark[16]>2) return -5;
 	*state=mark[16];return 0;
 }
 static void enable_writes(void)
@@ -77,7 +83,7 @@ static int commit(int rc)
 	if (rc>=0 && changes) {
 		uint8_t mark[512];
 		rc=mounted_sector(0,mark);
-		if (!rc && __builtin_memcmp(mark,"MINIXEL-AMD64FS1",16)) rc=-5;
+		if (!rc && amd64fsmark(mark)) rc=-5;
 		if (!rc) {
 			mark[16]=recovering?2:1;
 			rc=mounted_writer(mounted_offset,mark);
@@ -90,7 +96,7 @@ static int commit(int rc)
 		if (rc<0) mounted.write=NULL;
 	} else if (rc>=0 && !changes && !orphan_count && !recovering && !hold_dirty && mounted_writer) {
 		uint8_t mark[512];
-		if (!mounted_sector(0,mark) && !__builtin_memcmp(mark,"MINIXEL-AMD64FS1",16) && mark[16]) {
+		if (!mounted_sector(0,mark) && !amd64fsmark(mark) && mark[16]) {
 			mark[16]=0;
 			rc=mounted_writer(mounted_offset,mark);
 			if (rc<0) mounted.write=NULL;
@@ -112,7 +118,7 @@ static int marker_write(uint8_t state)
 {
 	uint8_t mark[512];
 	if (!mounted_writer || !mounted_reader || mounted_reader(mounted_offset,mark)<0 ||
-	    __builtin_memcmp(mark,"MINIXEL-AMD64FS1",16)) return -5;
+	    amd64fsmark(mark)) return -5;
 	mark[16]=state;
 	return mounted_writer(mounted_offset,mark);
 }
@@ -263,9 +269,9 @@ static int info_text(const char *path,char *b,size_t cap)
 {
 	char *p=b; uint64_t t=kernel_ticks();
 	const char *s=0;
-	if (!__builtin_strcmp(path,"/kern/version")) s="MINIXEL 0.4\n";
+	if (!__builtin_strcmp(path,"/kern/version")) s="KINIX 0.4\n";
 	else if (!__builtin_strcmp(path,"/kern/arch")) s="x86_64\n";
-	else if (!__builtin_strcmp(path,"/kern/hostname")) s="minixel\n";
+	else if (!__builtin_strcmp(path,"/kern/hostname")) s="kinix\n";
 	else if (!__builtin_strcmp(path,"/kern/cpu")) s="vendor AMD64\n";
 	else if (!__builtin_strcmp(path,"/kern/identity")) s="uid 0\ngid 0\nuser root\n";
 	else if (!__builtin_strcmp(path,"/kern/boot")) s="loader el-torito-bios\nroot minix-v3\n";
@@ -555,7 +561,7 @@ int mount_boot_root(void)
 }
 
 
-/* Resolve an absolute path to its parent directory and final inode. */
+
 static int resolve_as(const char *path,uint *pino,struct minixino *parent,char leaf[61],uint *ino,
 		      uint32_t uid,uint32_t gid)
 {

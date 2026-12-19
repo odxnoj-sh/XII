@@ -388,7 +388,7 @@ int main(int argc, char **argv)
 	}
 	if (argc != 1 || argv[1] || initial != 19 || initialized != 1) return 1;
 	if (strcmp(argv[0],"fault")==0) {
-		/* Supervisor-only bootstrap mapping. */
+
 		return *(volatile unsigned char *)0x100000;
 	}
 	if (write(1,(void *)0x100000,1) != -1 || errno != EFAULT || getpid()!=1) return 2;
@@ -433,9 +433,9 @@ int main(int argc, char **argv)
 	FILE *f=fopen("/kern/arch","r");
 	char line[32];
 	if (!f || !fgets(line,sizeof(line),f) || strcmp(line,"x86_64\n") || fclose(f)) return 7;
-	f=fopen("/.minixel-root","r");
+	f=fopen("/.kinix-root","r");
 	if (f) {
-		if (!fgets(line,sizeof(line),f) || strcmp(line,"MINIXEL root v1\n") || fclose(f)) return 8;
+		if (!fgets(line,sizeof(line),f) || strcmp(line,"KINIX root v1\n") || fclose(f)) return 8;
 		puts("ELF64 disk root PASS");
 	} else if (errno!=ENOENT) return 9;
 	int fd=open("/kern/arch",O_RDONLY),status;
@@ -452,8 +452,8 @@ int main(int argc, char **argv)
 		    WEXITSTATUS(status)!=42 || initial!=19 || lseek(fd,0,SEEK_CUR)!=1 ||
 		    lseek(fd,0,SEEK_SET)!=0) return 11;
 	}
-	/* Parent stays runnable. The child can advance the shared file offset
-	 * only when a hardware timer interrupt preempts the parent. */
+
+
 	pid_t child=fork();
 	if (!child) { char byte; _exit(read(fd,&byte,1)==1 ? 0 : 3); }
 	long start=sys(MX_SYS_MONOTICKS,0,0,0);

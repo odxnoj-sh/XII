@@ -13,8 +13,8 @@ static volatile uint32_t *pixels;
 static uint32_t width,height,stride,ink,x,y;
 static int esc_state, csi_param[2], csi_n, csi_val, csi_have, csi_private;
 static mxutf8 utf8state;
-/* Hollow-box notdef glyphs for valid code points with no atlas entry:
- * one cell wide, and two cells wide (left/right halves). */
+
+
 static const unsigned char boxhalf[16] = {
 	0xff, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81,
 	0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0xff,
@@ -43,7 +43,7 @@ uint64_t framebuffer_init(const void *tag,size_t size,uint64_t limit,uint64_t *b
 	    (f->pitch&3) || (f->addr&3) || !f->addr) return 0;
 	if (f->red_bits!=8 || f->green_bits!=8 || f->blue_bits!=8 ||
 	    f->red>24 || f->green>24 || f->blue>24) return 0;
-	uint32_t r=170u<<f->red,g=170u<<f->green,b=170u<<f->blue; /* VGA text light grey (attr 7), not pure white: the emboldened fork glyphs glare at 255 */
+	uint32_t r=170u<<f->red,g=170u<<f->green,b=170u<<f->blue;
 	if ((r&g)||(g&b)||(r&b)) return 0;
 	uint64_t len=(uint64_t)f->pitch*f->height,offset=f->addr&(PAGE-1);
 	if (f->addr>=limit || len>limit-f->addr || len>TABLES*512*PAGE-offset) return 0;

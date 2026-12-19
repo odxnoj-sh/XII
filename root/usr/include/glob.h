@@ -12,7 +12,7 @@ typedef struct {size_t gl_pathc;char **gl_pathv;size_t gl_offs;} glob_t;
 #define GLOB_NOSPACE 1
 #define GLOB_ABORTED 2
 #define GLOB_NOMATCH 3
-/* No tilde or brace extension. */
+
 int glob(const char *,int,int (*)(const char *,int),glob_t *);
 void globfree(glob_t *);
 #endif

@@ -86,7 +86,7 @@ if(access("/d/a",8)!=-1||errno!=EINVAL)return 3;
 if(rename("/d/a","/d/c")||stat("/d/a",&s)>=0||stat("/d/c",&s)||s.st_ino!=101)return 4;return 42;}'''
 }
 
-# Extract the actual kernel helpers rather than testing a rewritten copy.
+
 def function(s,name):
     m=re.search(r'^static int '+name+r'\([^\n]*\)\n\{',s,re.M)
     if not m:raise RuntimeError('missing '+name)

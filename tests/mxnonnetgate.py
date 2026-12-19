@@ -69,8 +69,8 @@ def main():
         run(*make, 'SBASE_DEFAULT=1', 'SBASE_SMOKE=0', 'iso')
         print('HOST-ONLY PASS: native QEMU acceptance NOT RUN; '+('miniz source build executed.' if a.miniz_source else 'staged miniz binary not rebuilt.'))
         return
-    # Always restore the default image if a guest test or build fails.
-    # If restoration also fails, the exception chain retains both failures.
+
+
     try:
         if not a.skip_baseline:
             run(*make, 'SBASE_DEFAULT=0', 'SBASE_SMOKE=0', 'iso')
@@ -89,7 +89,7 @@ def main():
     run(*make, 'SBASE_DEFAULT=1', 'SBASE_SMOKE=0', 'test')
     py('mxramtest', '--ram', '8', '16', '32', '--require', '8', '16', '32')
     if a.final:
-        iso=ROOT/'dist/minixel.iso'
+        iso=ROOT/'dist/kinix.iso'
         report={'abi':84,'scope':'non-network representative acceptance, not POSIX conformance',
                 'native_cycles':a.cycles,'elapsed_seconds':round(time.monotonic()-start,1),
                 'iso_sha256':hashlib.sha256(iso.read_bytes()).hexdigest(),

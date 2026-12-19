@@ -37,7 +37,7 @@ int main(void){
  return 42;
 }
 '''
-# Explicitly observe negative and zero normalization rather than just branch.
+
 SRC=SRC.replace('if(setjmp(inner)==0)jumpdeep(inner,8,0);','switch(setjmp(inner)){case 0:jumpdeep(inner,8,0);return 5;case 1:break;default:return 6;}').replace('if(setjmp(inner)==0)jumpdeep(inner,2,-9);','switch(setjmp(inner)){case 0:jumpdeep(inner,2,-9);return 7;case -9:break;default:return 8;}')
 def main():
  with tempfile.TemporaryDirectory() as t:

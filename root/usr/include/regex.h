@@ -8,7 +8,7 @@ typedef struct {size_t re_nsub;void *impl;} regex_t;
 #define REG_ICASE 2
 #define REG_NOSUB 4
 #define REG_NEWLINE 8
-/* MINIXEL word-boundary extension used by grep -w. */
+
 #define REG_WORD 16
 #define REG_NOTBOL 1
 #define REG_NOTEOL 2

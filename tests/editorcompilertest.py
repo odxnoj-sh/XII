@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Host tests of the actual ed and mcc sources with a POSIX I/O shim.
-This does not execute generated MINIXEL machine code or test its kernel.
+This does not execute generated KINIX machine code or test its kernel.
 """
 from pathlib import Path
 import subprocess, tempfile, struct, os

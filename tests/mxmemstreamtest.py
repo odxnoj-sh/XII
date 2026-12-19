@@ -23,7 +23,7 @@ int main(void){
  f=fmemopen(data,8,"a+");if(!f||ftell(f)!=2||fseek(f,0,SEEK_SET)||fputc('q',f)==EOF||strcmp(data,"abq"))return 6;
  if(fwrite("123456",1,6,f)!=5||!ferror(f)||errno!=ENOSPC||fclose(f))return 7;
  char *out=0;size_t n=99;f=open_memstream(&out,&n);if(!f||fflush(f)||!out||n||*out)return 8;
- if(fprintf(f,"%s:%d","minixel",42)!=10||fflush(NULL)||n!=10||strcmp(out,"minixel:42"))return 9;
+ if(fprintf(f,"%s:%d","kinix",42)!=10||fflush(NULL)||n!=10||strcmp(out,"kinix:42"))return 9;
  if(fseek(f,200,SEEK_SET)||fputc('x',f)==EOF||fflush(f)||n!=201||out[200]!='x'||out[201])return 10;
  for(int i=10;i<200;i++)if(out[i])return 11;
  if(fseek(f,0,SEEK_END)||fputs("ok",f)||fclose(f)||n!=203||strcmp(out+200,"xok"))return 12;

@@ -2,9 +2,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
-/* Bounded byte-oriented BRE/ERE engine. Unsupported collation constructs
- * are rejected; no host regex dependency. Capture and execution limits are
- * explicit errors, not silently reported as non-matches. */
+
+
+
 #define RN 256
 #define RI 512
 #define RC 32
@@ -66,9 +66,9 @@ int regcomp(regex_t*out,const char*pat,int flags){if(!out||!pat||(flags&~31))ret
 struct state {int pc,pos,stall;int cap[20];};
 static int same(struct rx*r,int a,int b){return (r->flags&REG_ICASE)?tolower(a)==tolower(b):a==b;}
 static int wordchar(int c){return isalnum(c)||c=='_';}
-/* Boolean matching needs no capture history. Merge equal program counters at
- * each byte position; regular patterns no longer grow a backtracking stack.
- * Backreferences still use the bounded capture-aware engine below. */
+
+
+
 struct nset { int n; unsigned char seen[RI]; int pc[RI]; };
 static void nadd(struct nset*a,int pc){if(!a->seen[pc]){a->seen[pc]=1;a->pc[a->n++]=pc;}}
 static int nfa(struct rx*r,const char*s,int len,int flags){

@@ -47,7 +47,7 @@ static void memscan(struct region *r, int n)
                 set(avail, j, !pass);
         }
     }
-    /* Managed physical span, not installed DIMM capacity. */
+
     memtotal = limit * PAGE;
 }
 
@@ -86,7 +86,7 @@ void memory(void)
 	asm volatile ("mov %%cr0,%0":"=r" (cr));
 	cr |= 0x80010000;
 	asm volatile ("mov %0,%%cr0"::"r" (cr):"memory");
-	/* Exercise the last usable frame through the active identity map. */
+
 	while (frame && !bit(avail, frame - 1)) frame--;
 	if (!frame) panic("no free frame");
 	freehint = frame - 1;
@@ -105,7 +105,7 @@ int mapvga(uint physical)
  if((physical&4095u)||physical<0x10000000u||physical>0xffc00000u)return -1;
  for(uint i=0;i<1024;i++)vgapt[i]=(physical+i*PAGE)|0x1bu;
  pd[VGA_LFB>>22]=(uint)vgapt|3;
- activate(0); /* Called at boot, before any user address space exists. */
+ activate(0);
  return 0;
 }
 static uint findfree(uint start, uint end)
@@ -155,8 +155,8 @@ void activate(struct proc *p)
 }
 
 
-/* User page tables are allocated on demand. pt remains the first-table
- * compatibility marker; all indexed accesses must use userpte(). */
+
+
 static uint *userslot(struct proc *p, uint i, int create)
 {
     if (!p || !p->pd || i >= USER_PAGES) return 0;
@@ -177,7 +177,7 @@ uint userpte(struct proc *p, uint i)
 
 int space(struct proc *p)
 {
-    /* Publish both tables together. Failure leaves the old state intact. */
+
     if (!p || p->pd || p->pt)
         return -1;
     uint *directory = page();
@@ -260,7 +260,7 @@ static void unmap(struct proc *p, uint va)
     *slot = 0;
     invalidate(va);
     release((void *)(old & ~4095u));
-    /* Reclaim empty secondary tables; keep the first compatibility table. */
+
     if (i >= 1024) {
         uint *entry = &p->pd[(BASE >> 22) + i/1024];
         uint *table = (uint *)(*entry & ~4095u);
@@ -294,7 +294,7 @@ int grow(int delta)
 			}
 			invalidate(va);
 		}
-		/* A regrown partial page must not expose stale heap contents. */
+
 		if (old < lo)
 			memset((void *)old, 0, (end < lo ? end : lo) - old);
 	} else if (end < old) {

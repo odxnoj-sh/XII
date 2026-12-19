@@ -114,7 +114,7 @@ if(waitpid(78,&s,0)!=78||!WIFEXITED(s)||WEXITSTATUS(s)!=42)return 3;
 if(waitpid(79,&s,0)!=79||!WIFSIGNALED(s)||WTERMSIG(s)!=15)return 4;
 if(waitpid(0,&s,WNOHANG)||waitpid(-7,&s,WNOHANG)||kill(77,0))return 5;
 if(kill(0,0)||kill(-7,0)||kill(0,99)!=-1||errno!=EINVAL)return 6;return 42;}'''}
-# Include the actual kernel helper bodies in a small host harness.
+
 HARNESS=r'''
 #include <assert.h>
 #include <stdio.h>

@@ -1,4 +1,4 @@
-MINIXEL 0.4 / ABI 84
+KINIX 0.4 / ABI 84
 
 BIOS CD or MBR disk boot loads the i686 protected-mode kernel. E820
 physical memory discovery, 4 KiB pages, supervisor-only kernel mappings
@@ -9,7 +9,7 @@ process groups operate through the native syscall ABI.
 
 The RAM root is embedded with the boot image. A marked MINIX V3 primary
 IDE root can replace it with persistent storage; unmarked MINIX disks
-mount read-only at /minixel. Legacy dual-bank /home snapshots remain
+mount read-only at /kinix. Legacy dual-bank /home snapshots remain
 available. /dev, /kern and /proc expose synthetic device and inspection
 interfaces. The VFS includes hard links, symlinks, FIFO, PTY, credentials,
 timestamps, pathname confinement and descriptor-based operations.

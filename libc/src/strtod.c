@@ -2,10 +2,10 @@
 #include <stdint.h>
 #include <ctype.h>
 #include <errno.h>
-/* Bounded exact rational conversion, round-to-nearest-even. Keeping 800
- * significant decimal digits (or 300 hex digits) exceeds the precision
- * needed to distinguish every binary64 rounding midpoint. Sticky bits
- * retain the effect of discarded digits in a midpoint comparison. */
+
+
+
+
 #define WORDS 160
 struct big {uint32_t w[WORDS];int n;};
 static void trim(struct big*a){while(a->n&&!a->w[a->n-1])a->n--;}
@@ -48,7 +48,7 @@ static uint64_t parse(const char*s,char**end,int single){
     if(!seen){if(end)*end=(char*)start;return 0;}
     int e=0;if(hex?(*s=='p'||*s=='P'):(*s=='e'||*s=='E')){const char*t=s+1;int minus=*t=='-';if(*t=='+'||*t=='-')t++;if(isdigit((unsigned char)*t)){while(isdigit((unsigned char)*t)){if(e<100000000)e=e*10+*t-'0';t++;}if(minus)e=-e;s=t;}}
     if(end)*end=(char*)s;if(!n.n)return sign;
-    /* Input objects are capped at 32 MiB on MINIXEL. Counts fit signed int. */
+
     e+=(dropped-frac)*(hex?4:1);
     int top=hex?bits(&n)+e:kept+e;
     if(top>(hex?1100:310))goto overflow;

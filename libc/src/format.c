@@ -12,8 +12,8 @@ static void emit(struct sink*s,int c){if(s->bad)return;if(s->n==INT_MAX){s->bad=
 static void repeat(struct sink*s,int c,int n){if(n<0||s->bad)return;if(n>INT_MAX-s->n){s->bad=1;errno=EOVERFLOW;return;}if(!s->file){int avail=s->cap&&s->cap-1>(unsigned)s->n?(int)(s->cap-1-(unsigned)s->n):0;int w=avail<n?avail:n;for(int i=0;i<w;i++)s->buf[s->n+i]=c;s->n+=n;}else while(n--&&!s->bad)emit(s,c);}
 static void text(struct sink*s,const char*p,int n){while(n--&&!s->bad)emit(s,*p++);}
 static int decimal(const char **p){int n=0;while(isdigit(**p)){int d=*(*p)++-'0';if(n>(INT_MAX-d)/10)return -1;n=n*10+d;}return n;}
-/* Exact binary64-to-decimal conversion. Base 10^8 limbs keep all finite
- * IEEE double values within bounded stack space, without host libm. */
+
+
 static void fpdecimal(double x,char *digits,int *count,int *point){
     union {double d;unsigned long long u;} raw;raw.d=x;
     unsigned long long m=raw.u&0xfffffffffffffULL;
@@ -55,7 +55,7 @@ static void fpformat(struct sink*s,double x,int c,int left,int zero,int plus,int
     if(sci){emit(s,upper?'E':'e');emit(s,ex<0?'-':'+');if(ed==3)emit(s,'0'+eabs/100);emit(s,'0'+(eabs/10)%10);emit(s,'0'+eabs%10);}
     if(left)repeat(s,' ',pad);
 }
-/* Exact hexadecimal binary64 output. Round discarded bits to even. */
+
 static void fphex(struct sink*s,double x,int c,int left,int zero,int plus,int space,int alt,int width,int prec){
  union {double d;unsigned long long u;} b;b.d=x;int exp=(int)((b.u>>52)&2047),neg=(int)(b.u>>63),upper=c=='A';
  if(exp==2047){fpformat(s,x,c,left,zero,plus,space,alt,width,prec);return;}

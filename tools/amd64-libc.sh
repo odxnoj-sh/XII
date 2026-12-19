@@ -35,8 +35,8 @@ fi
 stdio_header=$root/sysroot/include/stdio.h
 if ! grep -q 'renameat(int' "$stdio_header"; then
     cat >> "$stdio_header" <<'EOF'
-#ifndef __MINIXEL_RENAMEAT_DECLARED
-#define __MINIXEL_RENAMEAT_DECLARED 1
+#ifndef __KINIX_RENAMEAT_DECLARED
+#define __KINIX_RENAMEAT_DECLARED 1
 #ifdef __cplusplus
 extern "C" {
 #endif

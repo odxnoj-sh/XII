@@ -40,13 +40,13 @@ void hex(uint64_t value)
 
 _Noreturn void fail(const char *why)
 {
-	put("MINIXEL amd64 FAIL ");
+	put("KINIX amd64 FAIL ");
 	put(why);
 	put("\n");
 	for (;;) asm volatile("cli; hlt");
 }
 
-/* Sorted disjoint spans, proportional to fragmentation rather than RAM size. */
+
 static void include(struct pool *p, uint64_t lo, uint64_t hi)
 {
 	if (hi <= lo) return;
@@ -167,7 +167,7 @@ uint64_t alloc_page(void)
 	return s->hi;
 }
 
-/* A single BSP mapping, valid until the next window operation. */
+
 void *physical_window(uint64_t physical, int device)
 {
 	if (physical >= phys_limit) return NULL;
@@ -201,7 +201,7 @@ void amd64_boot(uintptr_t info)
 	asm volatile("invlpg (%0)" :: "r"(p) : "memory");
 	include(&free_pages, frame, frame+PAGE);
 	if (count_pages() != pages) fail("free count");
-	put("MINIXEL amd64 PASS frame="); hex(frame); put(" pages="); hex(pages); put("\n");
+	put("KINIX amd64 PASS frame="); hex(frame); put(" pages="); hex(pages); put("\n");
 	discover_firmware();
 	run_userspace();
 }

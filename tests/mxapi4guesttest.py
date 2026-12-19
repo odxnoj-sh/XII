@@ -11,7 +11,7 @@ SOURCE=r'''#include <unistd.h>
 #include <errno.h>
 #include <poll.h>
 #include <sys/select.h>
-#include <minixel.h>
+#include <kinix.h>
 static volatile sig_atomic_t seen;
 static void second(int s){seen+=s==SIGUSR2?10:100;}
 static void first(int s){if(s==SIGUSR1){seen++;raise(SIGUSR2);seen++;}}
@@ -43,8 +43,8 @@ int main(void){
 }'''
 
 def main():
-    iso=ROOT/'dist/minixel.iso'
-    if not iso.is_file():raise SystemExit('Rebuild dist/minixel.iso first')
+    iso=ROOT/'dist/kinix.iso'
+    if not iso.is_file():raise SystemExit('Rebuild dist/kinix.iso first')
     if not shutil.which('qemu-system-i386'):raise SystemExit('QEMU unavailable; guest not tested')
     p=subprocess.Popen(['qemu-system-i386','-accel','tcg','-cpu','pentium3','-m','128M','-cdrom',str(iso),'-boot','d','-display','none','-monitor','none','-serial','stdio','-no-reboot','-nic','none'],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
     def prompt():

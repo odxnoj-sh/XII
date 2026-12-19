@@ -7,7 +7,7 @@ SOURCE=r'''#include <unistd.h>
 #include <sys/resource.h>
 #include <sys/times.h>
 #include <sys/wait.h>
-#include <minixel.h>
+#include <kinix.h>
 #include <mxabi.h>
 #include <errno.h>
 #include <stdio.h>
@@ -69,8 +69,8 @@ int main(void){
 }'''
 
 def main():
- iso=ROOT/'dist/minixel.iso'
- if not iso.is_file():raise SystemExit('Rebuild dist/minixel.iso first')
+ iso=ROOT/'dist/kinix.iso'
+ if not iso.is_file():raise SystemExit('Rebuild dist/kinix.iso first')
  if not shutil.which('qemu-system-i386'):raise SystemExit('QEMU unavailable; guest not tested')
  p=subprocess.Popen(['qemu-system-i386','-accel','tcg','-cpu','pentium3','-m','128M',
                      '-cdrom',str(iso),'-boot','d','-display','none','-monitor','none',

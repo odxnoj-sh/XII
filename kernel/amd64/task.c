@@ -101,9 +101,9 @@ static int xsave;
 static unsigned char double_fault_stack[8192] __attribute__((aligned(16)));
 static void reset_fp(void)
 {
-	clean_fp[0] = 0x7f; clean_fp[1] = 3; /* Initial x87 control word */
-	clean_fp[24] = 0x80; clean_fp[25] = 0x1f; /* Initial MXCSR */
-	clean_fp[512] = 3; /* XSTATE_BV: x87 and SSE state are valid. */
+	clean_fp[0] = 0x7f; clean_fp[1] = 3;
+	clean_fp[24] = 0x80; clean_fp[25] = 0x1f;
+	clean_fp[512] = 3;
 	if (xsave)
 		asm volatile("xrstor64 %0" :: "m"(clean_fp), "a"(3), "d"(0) : "memory");
 	else
@@ -134,11 +134,11 @@ static void setup(void)
 	if (d & (1u<<20)) noexec = 1ULL<<63;
 	asm volatile("rdmsr" : "=a"(a),"=d"(d) : "c"(0xc0000080));
 	uint64_t efer=((uint64_t)d<<32)|a|1;
-	if (noexec) efer|=1ULL<<11; /* Enable NXE before installing NX PTEs. */
+	if (noexec) efer|=1ULL<<11;
 	msr(0xc0000080,efer);
 	msr(0xc0000081, (8ULL<<32)|(19ULL<<48));
 	msr(0xc0000082, (uintptr_t)syscall_entry);
-	msr(0xc0000084, 0x47700); /* Clear TF/IF/DF/IOPL/NT/AC on entry. */
+	msr(0xc0000084, 0x47700);
 	uint64_t cr;
 	asm volatile("mov %%cr0,%0" : "=r"(cr));
 	cr = (cr & ~12ULL) | 2;
@@ -152,7 +152,7 @@ static void setup(void)
 	if (xsave) {
 		asm volatile("xsetbv" :: "a"(3),"d"(0),"c"(0));
 	}
-	/* Split the kernel's bootstrap large page for null, W^X and CR0.WP. */
+
 	for (size_t i = 1; i < 512; i++) {
 		uint64_t va = i*PAGE;
 		int text = va >= 0x100000 && va < (uintptr_t)kernel_readonly_end;
@@ -612,7 +612,7 @@ static int at_user_path(int dirfd,uint64_t src,char *path)
 }
 static void set_cwd(const char *path)
 {
-	/* Traversal already validated every component against the filesystem. */
+
 	char *out=current->cwd;
 	size_t n=1; out[0]='/';
 	while (*path) {
@@ -657,7 +657,7 @@ static int sig_deliver(void)
 		}
 		if (!a.handler) {
 			current->sigpending&=~bit;
-			if (current==tasks) { continue; } /* PID 1 ignores unhandled signals. */
+			if (current==tasks) { continue; }
 			retire(128+sig,sig); return 1;
 		}
 		if (current->sigdepth==4) continue;
@@ -886,11 +886,11 @@ static long at_operation(uint64_t ptr)
 	default: return -38;
 	}
 }
-/* Unified console input for fd 0: PS/2 keyboard and serial UART bytes
- * are drained into one ring by con_poll(), which runs from stdin reads
- * and from every timer tick. That lets console_break() notice Ctrl-C
- * while a foreground job runs -- the AMD64 counterpart of the i686
- * scheduler's takebreak()/canceljob() in proc.c. */
+
+
+
+
+
 static unsigned char conq[512];
 static unsigned csr, csw;
 static void con_push(unsigned char c)
@@ -1374,7 +1374,7 @@ static long dispatch(long nr, long arg, uint64_t buf, uint64_t len)
 		return (int)len;
 	}
 	case HOSTNAME: {
-		static char host[65]="minixel";
+		static char host[65]="kinix";
 		if (len>1) return -22;
 		if (len) {
 			if (!arg || arg>64 || !accessible(buf,arg,0)) return -14;
@@ -1478,7 +1478,7 @@ static long dispatch(long nr, long arg, uint64_t buf, uint64_t len)
 		for (size_t i = 0; i < len; i++) serial_byte(((char *)buf)[i]);
 		return len;
 	}
-	case 0x100: { /* AMD64 ABI v1: native timespec, realtime or monotonic. */
+	case 0x100: {
 		if (!accessible(buf,16,1)) return -14;
 		if (arg!=1 && arg!=4) return -22;
 		if (arg==1 && !epoch_valid) return -5;
@@ -1604,7 +1604,7 @@ static int fork_task(void)
 	p->frame=current->frame; p->frame.ax=0;
 	p->sigpending=0; p->sigmask=current->sigmask; p->sigdepth=0;
 	for (unsigned i=1;i<32;i++){p->sigaction[i]=current->sigaction[i];}
-	/* A reaped task slot is reused; discard all per-lifetime scheduler state. */
+
 	p->wake=p->cpu_ticks=p->poll_at=0;
 	p->waiting=p->status=p->waitstatus=0;
 	p->retrying=0;
@@ -1825,7 +1825,7 @@ static int load(const unsigned char *image,size_t size)
 	msr(0xc0000100,tp);
 	brk = heap_start += PAGE;
 	for (uint64_t va = STACK; va < TOP; va += PAGE) if (!new_page(va)) return -12;
-	/* argc, argv, envp and terminating AT_NULL on a 16-byte aligned stack. */
+
 	uint64_t strings[2][MAX_ARGS],sp=TOP;
 	for (unsigned k=0;k<2;k++) for (unsigned i=0;i<args.count[k];i++) {
 		const char *p=args.string[k][i];
@@ -1933,6 +1933,6 @@ void run_userspace(void)
 	if (rc==-2) rc=execute_image(_binary_init_elf_start,size,"init");
 	else if (!rc && root==1) put("ELF64 disk check PASS\n");
 	if (rc || execute_image(_binary_init_elf_start,size,"fault")!=270) fail("userspace status");
-	put("MINIXEL amd64 USER PASS\n");
+	put("KINIX amd64 USER PASS\n");
 	if (root) { execute_disk("/bin/init","init"); fail("init exited"); }
 }

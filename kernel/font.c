@@ -21,11 +21,11 @@ void fontload(void)
 	for (int c = 32; c < 127; c++)
 		for (int y = 0; y < 16; y++)
 			v[32 * c + y] = _binary_build_consolefont_start[(c - 32) * 16 + y];
-	/* Unicode atlas glyphs in slots from 128, one 8x16 half per cell
-	 * (sequential allocation shared with hw.c via mxu_slot), then a
-	 * blank slot and hollow-box notdef slots (half, left, right).
-	 * Remaining high slots are cleared so no stale BIOS glyph can be
-	 * selected for a byte that is not a complete code point. */
+
+
+
+
+
 	{
 		const unsigned char *atlas = _binary_build_unicodefont_start;
 		unsigned n = mxu_count(atlas);

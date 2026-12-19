@@ -17,9 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.parse_args()
-    iso = ROOT / 'dist/minixel.iso'
+    iso = ROOT / 'dist/kinix.iso'
     if not iso.is_file():
-        raise SystemExit('Build dist/minixel.iso with SBASE_SMOKE=1 first')
+        raise SystemExit('Build dist/kinix.iso with SBASE_SMOKE=1 first')
     if not shutil.which('qemu-system-i386'):
         raise SystemExit('QEMU missing: native smoke test NOT RUN')
     p = subprocess.Popen(['qemu-system-i386', '-accel', 'tcg', '-cpu', 'pentium3',
@@ -92,7 +92,7 @@ def main():
         expect('sbase-cut -d: -f2 /tmp/sc; echo $?', 'b\n0\n')
         expect('cat /tmp/sm | sbase-tr a-z A-Z; echo $?', 'ONE\nTWO\n0\n')
         expect('sbase-date -u -d 0 +%Y-%m-%d; echo $?', '1970-01-01\n0\n')
-        expect('sbase-uname -s; echo $?', 'MINIXEL\n0\n')
+        expect('sbase-uname -s; echo $?', 'KINIX\n0\n')
         expect('echo 2 3 + p | sbase-dc; echo $?', '5\n0\n')
         expect("sbase-printf '%s %d\\n' hello 42; echo $?", 'hello 42\n0\n')
         expect('sbase-test -f /tmp/sm; echo $?', '0\n')
@@ -127,16 +127,16 @@ def main():
         expect('sbase-hostname mx-smoke; echo $?', '0\n')
         expect('sbase-hostname; echo $?', 'mx-smoke\n0\n')
         expect('sbase-uname -n; echo $?', 'mx-smoke\n0\n')
-        expect('sbase-hostname minixel; echo $?', '0\n')
+        expect('sbase-hostname kinix; echo $?', '0\n')
         expect('mkdir /tmp/jail; echo $?', '0\n')
         expect('sbase-cp /bin/true /tmp/jail/true; echo $?', '0\n')
         expect('sbase-chroot /tmp/jail /true; echo $?', '0\n')
-        # Check the real priority utilities and shell redirection, not only APIs.
+
         contains('sbase-nice -n 10 cat /proc/self/stat; echo $?',
                  'nice_encoded 30\n', '0\n')
         contains('sbase-nice -n -1 cat /proc/self/stat; echo $?',
                  'nice_encoded 19\n', '0\n')
-        # PID 1 is stable in this disposable test guest. Restore its priority.
+
         contains('cat /proc/1/stat', 'nice_encoded 20\n')
         expect('sbase-renice -n 10 -p 1; echo $?', '0\n')
         contains('cat /proc/1/stat', 'nice_encoded 30\n')
@@ -153,7 +153,7 @@ def main():
         expect('cat /tmp/out', error)
         expect('sbase-chmod 640 /tmp/missing 2>&1 >/tmp/out; echo $?', error+'1\n')
         expect('cat /tmp/out', '')
-        # Fresh fixtures for the remaining non-default utilities. No host disk.
+
         expect('cd /tmp; echo abc > /tmp/abc', '')
         expect('sbase-printf abc > /tmp/raw; echo $?', '0\n')
         expect('sbase-cksum /tmp/raw; echo $?', '1219131554 3 /tmp/raw\n0\n')
@@ -222,7 +222,7 @@ def main():
         contains('sbase-ls -l /tmp/installed; echo $?', '-rw-r-----', '0\n')
         got=cmd('sbase-cron -Z; echo $?')
         assert 'usage:' in got and got.endswith('1\n'),got
-        # A real minute boundary in a disposable guest, fixed March RTC.
+
         expect("echo '* * * 3 * echo cron-ok > /tmp/cron.marker' > /tmp/crontab", '')
         expect("echo '1,,2 * * * * true' > /tmp/cron.bad", '')
         got=cmd('sbase-cron -n -f /tmp/cron.bad; echo $?')

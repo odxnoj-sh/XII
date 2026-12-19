@@ -177,7 +177,7 @@ CMD(cp)
         return report("cp",av[1]);
     int exists=stat(dst,&b)==0;
     if(exists&&(b.type!=REG||a.ino==b.ino||!(b.mode&0200)))return report("cp",dst);
-    /* Copy to a unique sibling first; retain old destination on ENOSPC. */
+
     int n=len(dst);while(n&&dst[n-1]!='/')n--;
     if(n+20>=(int)sizeof(tmp))return report("cp",dst);
     for(int i=0;i<n;i++)tmp[i]=dst[i];
@@ -362,7 +362,7 @@ CMD(uname)
 	}
 	if (ac != 1)
 		return 2;
-	put(1, "MINIXEL\n");
+	put(1, "KINIX\n");
 	return 0;
 }
 
@@ -976,7 +976,7 @@ static char *value(char *s, const char *key)
 	return 0;
 }
 
-#ifdef MINIXEL_AMD64
+#ifdef KINIX_AMD64
 typedef unsigned long long memval;
 #define MEMVAL_MAX (~0ULL)
 #else
@@ -1069,11 +1069,11 @@ too_many:
 	put(2,"catsay: too many wrapped lines\n");return 1;
 }
 
-/* Terminal-cell width of the UTF-8 sequence at s, with the byte count
- * consumed reported in *len. Wide/fullwidth code points take two cells,
- * combining marks none, everything else one byte or character is one
- * cell. Invalid or truncated sequences count as one cell per byte, so
- * alignment never drops or alters the bytes that are printed. */
+
+
+
+
+
 static int artwidth(const char *s, int *len)
 {
 	unsigned char c0 = (unsigned char)*s;
@@ -1168,7 +1168,7 @@ CMD(fetch)
 			p++;
 	}
 	if (vertical && *art) {
-		/* Preserve the mascot exactly, then print the fields below it. */
+
 		for (char *q = art; *q;) {
 			char *start = q;
 			while (*q && *q != '\n')
@@ -1213,7 +1213,7 @@ CMD(fetch)
  else put(1, v[i]);
 			if (i == 5)
 				put(1, " s");
-			
+
 		}
 		nl();
 	}
@@ -1234,7 +1234,7 @@ CMD(help)
 		put(2, "usage: help [topic]\n");
 		return 2;
 	}
-	put(1, "MINIXEL installed commands (* = manual):\n");
+	put(1, "KINIX installed commands (* = manual):\n");
 	int f = open("/bin", RD), col = 0;
 	struct dirent60 d;
 	char path[96];

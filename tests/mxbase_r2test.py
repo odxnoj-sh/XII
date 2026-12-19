@@ -64,8 +64,8 @@ def extended(out):
     test('pwd',['-P'],env=['PWD=/alias'],want=b'/tmp\n')
     test('pwd',['-L'],env=['PWD=/alias'],want=b'/alias\n')
     test('pwd',[],env=['PWD=/bad'],want=b'/tmp\n')
-    # Upstream pwd.c has no operand check at this pinned commit and ignores
-    # extra arguments; the former adapted copy rejected them.
+
+
     test('pwd',['extra'],want=b'/tmp\n')
     test('printenv',[],env=['X=1','Y=2'],want=b'X=1\nY=2\n')
     test('printenv',['Y','X'],env=['X=1','Y=2'],want=b'2\n1\n')
@@ -84,8 +84,8 @@ def extended(out):
     test('rmdir',['/tmp'],rc=1,verify=lambda k:'/tmp/sub' in k.dirs)
     test('rmdir',['/missing'],rc=1)
     test('rmdir',['/'],rc=1)
-    # Upstream yes intentionally never exits and does not stop on a failed
-    # write.  The model halts at the write boundary to inspect the prefix.
+
+
     test('yes',[],infinite=True,stop=10,want=b'y\n'*5,rc=None)
     test('yes',['abc'],infinite=True,stop=16,want=b'abc\n'*4,rc=None)
     test('yes',['a','b'],infinite=True,stop=6,want=b'a\n'*3,rc=None)

@@ -96,8 +96,8 @@ static int flush(void)
 	return ready(0);
 }
 
-/* Dirty flag is in the MINIXEL MBR, not in the MINIX on-disk format.
- * On interrupted writes, the next boot is read-only until offline repair. */
+
+
 static int minixmark(int dirty)
 {
     if(!minixinstalled)return -1;
@@ -213,12 +213,12 @@ int storageinit(void)
         minixbase=start;minixsectors=size;
         return mountminix(1,dirty);
     }
-    const char ident[] = "MINIXEL HOME SNAPSHOT 1";
-	for (uint i = 0; i < sizeof(ident); i++)
-		if (sector.b[i] != ident[i]) {
+    const char ident[] = "KINIX HOME SNAPSHOT 1";
+    const char oldident[] = "MINIXEL HOME SNAPSHOT 1";
+    if(memcmp(sector.b,ident,sizeof(ident))&&memcmp(sector.b,oldident,sizeof(oldident))){
             if(rawblock(2,0)<0||sector.b[24]!=0x5a||sector.b[25]!=0x4d)return 0;
             minixbase=0;minixsectors=capacity>0x10000000u?0x10000000u:capacity;
-            return mountminix(0,0); /* snapshot writer must never be enabled for this disk */
+            return mountminix(0,0);
         }
     if(capacity<4099u||capacity>1u+2u*MAX_BANK)return 0;
 	uint bank=sector.w[9];
@@ -288,7 +288,7 @@ void storageinfo(struct buf *b)
 	word(b, eq(state,"minix-v3-readwrite")&&!minixwriteable()?"minix-v3-write-error":state);
 	word(b, "\n");
 	if(eq(state,"minix-v3-readonly")||eq(state,"minix-v3-dirty")||eq(state,"minix-v3-readwrite")){
-        word(b,rootdisk?"subtree /\nreadonly ":"subtree /minixel\nreadonly ");num(b,!minixwriteable());word(b,"\n");
+        word(b,rootdisk?"subtree /\nreadonly ":"subtree /kinix\nreadonly ");num(b,!minixwriteable());word(b,"\n");
     }
 	if (mounted) {
 		word(b, "subtree /home\n");

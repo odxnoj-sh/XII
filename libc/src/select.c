@@ -12,7 +12,7 @@ int select(int nfds,fd_set*r,fd_set*w,fd_set*x,struct timeval*t){
  for(int i=0;i<nfds;i++){unsigned int bit=1U<<i;if(!((rb|wb|xb)&bit))continue;p[n].fd=i;p[n].events=((rb&bit)?POLLIN:0)|((wb&bit)?POLLOUT:0);p[n].revents=0;n++;}
  int rc=poll(p,n,timeout);if(rc<0)return -1;
  for(int i=0;i<n;i++)if(p[i].revents&POLLNVAL){errno=EBADF;return -1;}
- /* No out-of-band data backend yet; exceptfds is always empty. */
+
  unsigned int rout=0,wout=0;int count=0;
  for(int i=0;i<n;i++){unsigned int bit=1U<<p[i].fd;int ev=p[i].revents;
  if((rb&bit)&&(ev&(POLLIN|POLLHUP|POLLERR))){rout|=bit;count++;}

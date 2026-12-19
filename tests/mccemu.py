@@ -1,5 +1,5 @@
 """Small bounded interpreter for MCC-emitted i386 instructions.
-Not a general x86 emulator and not a MINIXEL guest. Rejects unknown opcodes.
+Not a general x86 emulator and not a KINIX guest. Rejects unknown opcodes.
 Checks actual ELF permissions and instruction/memory bounds.
 """
 import struct, math

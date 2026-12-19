@@ -1,14 +1,13 @@
-# MINIXEL
+# Kinix
 
-MINIXEL is a small Unix-like operating system for x86 that I've been building
-from scratch. The i686 port is the main target. There's also an experimental
-x86_64 port that boots on BIOS and UEFI and is still missing a bunch of
-things. It is not Linux or BSD.
+Kinix is a small hobby operating system I've been building from scratch.
+It's mostly C and assembly, and it's not Linux or BSD. I named it after
+kitty's MINIX, just to have a name that felt like a thing.
 
 | i686 | x86_64 |
 | --- | --- |
-| ![i686](screenshots/fetch-i686.png) | ![x86_64](screenshots/fetch-amd64.png) |
-| ![i686 shell](screenshots/console-i686.png) | ![x86_64 shell](screenshots/console-amd64.png) |
+| ![boot](screenshots/boot-i686.png) | ![boot](screenshots/boot-amd64.png) |
+| ![fetch](screenshots/fetch-i686.png) | ![fetch](screenshots/fetch-amd64.png) |
 
 ## Window manager
 
@@ -85,23 +84,11 @@ bind.super+e = launch:/bin/ed
 `Page Up`/`Page Down` scroll the focused terminal, and `Ctrl-C` cancels the
 current line (it is not job control in wm).
 
-## Download
-
-**MINIXEL 0.4** — [release notes](https://github.com/odxnoj-sh/minixel/releases/tag/v0.4) · [checksums](https://github.com/odxnoj-sh/minixel/releases/download/v0.4/SHA256SUMS)
-
-| target | ISO | disk image |
-| --- | --- | --- |
-| i686 | [minixel.iso](https://github.com/odxnoj-sh/minixel/releases/download/v0.4/minixel.iso) | [minixel.img](https://github.com/odxnoj-sh/minixel/releases/download/v0.4/minixel.img) |
-| x86_64 (experimental) | [minixel-amd64-dev.iso](https://github.com/odxnoj-sh/minixel/releases/download/v0.4/minixel-amd64-dev.iso) | [minixel-amd64-dev.img](https://github.com/odxnoj-sh/minixel/releases/download/v0.4/minixel-amd64-dev.img) |
-
-`minixel.img` is the blank `/home` snapshot disk used by `make run`; it is not
-a bootable system image. `minixel-amd64-dev.img` is a hybrid disk image.
-
 ## What works
 
 The i686 build has a protected-mode kernel, paging, ring-3 processes,
 preemptive scheduling, fork/exec/wait, signals, pipes, PTYs, a RAM-backed VFS,
-an optional writable MINIX V3 root, a native shell, MCC, a static libc SDK,
+an optional writable Kinix V3 root, a native shell, MCC, a static libc SDK,
 sbase utilities, RTL8139 networking, lwIP and a BearSSL HTTPS client. There's
 also a window manager and a UTF-8 console. PS/2 keycodes only produce ASCII;
 UTF-8 text is entered by pasting it over the serial console.
@@ -109,7 +96,7 @@ UTF-8 text is entered by pasting it over the serial console.
 The x86_64 build is a separate kernel and userland. It has BIOS/UEFI boot,
 four-level paging, NX, a preemptive scheduler, fork/exec/wait, pipes, blocking
 console input, Ctrl-C job control, a VGA/GOP framebuffer console, PS/2 input,
-a writable RAM-backed MINIX V3 root, disk-root support on AHCI and NVMe, and
+a writable RAM-backed Kinix V3 root, disk-root support on AHCI and NVMe, and
 an ELF64 userland with MCC backed by TinyCC and Picolibc. Networking, SMP and
 ELF32 are not implemented there yet.
 
@@ -122,8 +109,8 @@ i686 build does not need a 32-bit host libc.
 make -j$(nproc) all
 ```
 
-This gives you `dist/minixel.iso`, `dist/minixel.img` and
-`dist/minixel-source.tar.gz`. If you change `libc/` or `user/mcc.c`, restage
+This gives you `dist/kinix.iso`, `dist/kinix.img` and
+`dist/kinix-source.tar.gz`. If you change `libc/` or `user/mcc.c`, restage
 the guest SDK with `python3 tools/mxlibc.py --stage --replace-sdk`.
 
 For x86_64:
@@ -132,8 +119,8 @@ For x86_64:
 make -j$(nproc) amd64
 ```
 
-This gives you `dist/minixel-amd64-dev.iso` and
-`dist/minixel-amd64-dev.img`. The first build downloads pinned Picolibc and
+This gives you `dist/kinix-amd64-dev.iso` and
+`dist/kinix-amd64-dev.img`. The first build downloads pinned Picolibc and
 TinyCC sources and needs CMake, curl, patch, GRUB, xorriso and mtools. UEFI
 tests also need OVMF.
 
@@ -142,14 +129,14 @@ tests also need OVMF.
 i686:
 
 ```sh
-qemu-system-i386 -m 32M -cdrom dist/minixel.iso -boot d \
+qemu-system-i386 -m 32M -cdrom dist/kinix.iso -boot d \
     -serial stdio -monitor none -nic none
 ```
 
 x86_64:
 
 ```sh
-qemu-system-x86_64 -m 256M -cdrom dist/minixel-amd64-dev.iso -boot d \
+qemu-system-x86_64 -m 256M -cdrom dist/kinix-amd64-dev.iso -boot d \
     -serial stdio -monitor none -nic none
 ```
 
@@ -157,41 +144,16 @@ qemu-system-x86_64 -m 256M -cdrom dist/minixel-amd64-dev.iso -boot d \
 `-nic user,model=rtl8139` and run `dhclient ether0` in the guest. `wm` starts
 the graphical environment on i686 and x86_64.
 
-## Status
+## Project structure
 
-0.4 is the current release and uses syscall ABI 84. i686 is the supported
-target. x86_64 is experimental and under active development.
-
-Known limitations:
-
-- The consoles are 1-bit bitmap renderers. Wide glyphs are split across VGA
-  cells on i686. The window manager draws Unicode through the same atlas and
-  wraps terminal lines by display cells.
-- x86_64 has no networking, SMP or ELF32 support. Its `/kern` directory
-  listing is incomplete, and `date` prints an epoch value. Dirty-volume
-  recovery is not a general journal.
-- Threads, dynamic linking, IPv6, USB, Wi-Fi, TLS 1.3 and arbitrary hardware
-  device nodes are not implemented. Chroot is pathname confinement, not a
-  security sandbox.
-- Physical-hardware testing is still pending. Don't put valuable data on the
-  development disk images.
-- See [KERNEL-CAPACITY](KERNEL-CAPACITY) for the i686 memory and filesystem
-  limits.
-
-## Release notes
-
-### 0.4
-
-Yes, we changed the logo. For the third time :d The cat stays.
-
-- Added the experimental x86_64 port: BIOS/UEFI boot, framebuffer console,
-  PS/2 input, ELF64 userland and a bunch of VFS, process and signal fixes.
-- New console font with the mascot, UTF-8 input and wide glyph support on both
-  targets. i686 also got `free` and `catsay`.
-- Both ISOs build and boot in QEMU. `make test` and `make amd64-test` pass.
-
-Older notes: [v0.3](https://github.com/odxnoj-sh/minixel/releases/tag/v0.3),
-[v0.2.1](https://github.com/odxnoj-sh/minixel/releases/tag/v0.2.1).
+- `kernel/` — i686 kernel (fs, VFS, scheduler, display, storage)
+- `kernel/amd64/` — x86_64 kernel
+- `user/` — i686 userland (shell, WM, tools)
+- `user/amd64/` — x86_64 userland
+- `libc/` — host-side MCC SDK sources
+- `tools/` — build, ISO, installer and screenshot tooling
+- `root/` — files installed into the disk root
+- `tests/` — host and QEMU test suites
 
 ## Tests
 
@@ -205,7 +167,7 @@ for the rest.
 
 ## Credits
 
-MINIXEL uses sbase, Picolibc, TinyCC, miniz, lwIP and BearSSL. Font and
+KINIX uses sbase, Picolibc, TinyCC, miniz, lwIP and BearSSL. Font and
 third-party notices are in [font/NOTICE](font/NOTICE), [ports/](ports) and
 [vendor/lwip/COPYING](vendor/lwip/COPYING). Keep them if you redistribute
 this thing.

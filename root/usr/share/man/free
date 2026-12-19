@@ -1,7 +1,7 @@
 FREE(1)
 
 NAME
-     free - show MINIXEL memory counters
+     free - show KINIX memory counters
 
 SYNOPSIS
      free

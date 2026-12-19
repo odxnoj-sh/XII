@@ -252,9 +252,9 @@ static void die(struct proc *p, int rc)
 	wakeio();
 }
 
-/* Each interactive terminal has a session leader. A foreground command
- * and every descendant inherit the session, including orphaned children.
- * Cancel only the selected session, never init or another terminal. */
+
+
+
 static int live(struct proc *p){return p->state==RUN||p->state==BLOCK||p->state==STOPPED;}
 static int canceljob(struct proc *leader,int closing){
  if(!closing&&!leader->jobactive)return 0;
@@ -286,8 +286,8 @@ static int jobctl(uint action,uint pid){
  }
  return -1;
 }
-/* Run only at a user trap boundary or in the scheduler, never from
- * a nested IRQ while another kernel operation uses the address space. */
+
+
 int consolejobactive(void){
  if(graphics)return 0;
  for(int i=0;i<NP;i++)if(live(procs+i)&&procs[i].consolejob&&procs[i].jobactive)return 1;
@@ -345,8 +345,8 @@ void procinit(void)
 	enter(cur->f);
 }
 
-/* Signal contexts stay in kernel memory: user code cannot forge CS, EFLAGS,
- * or privileged registers on sigreturn. Signals 1..31; stop/continue events tracked separately. */
+
+
 #define SIGBIT(n) (1u << ((n)-1))
 #define UNMASKABLE (SIGBIT(9)|SIGBIT(19))
 static int signal_default_ignored(int sig){return sig==17||sig==MX_SIGWINCH;}
@@ -371,7 +371,7 @@ static void signal_queue(struct proc *p,int sig)
     if(sig==18){
         p->sigpending&=~STOPBITS;
         if(p->state==STOPPED){p->state=p->stopped_from;
-            /* I/O may have become ready while stopped; retry it once. */
+
             if(p->state==BLOCK && p->retrying)p->state=RUN;
             p->stopped_from=0;p->jobevent=0xffff;jobnotify(p);}
         if(!p->sigaction[sig].handler)return;
@@ -384,7 +384,7 @@ static void signal_queue(struct proc *p,int sig)
     p->sigpending|=SIGBIT(sig);
     if (p->state!=STOPPED && !(p->sigmask&SIGBIT(sig)) && (p->state==BLOCK || p->retrying)) {
         p->state=RUN;
-        /* retry() saved the original syscall and rewound INT 80. */
+
         int restart=0;
         if (p->retrying && p->sigaction[sig].handler>1 && (p->sigflags[sig]&SA_RESTART_K)) {
             uint op=p->f->eax;
@@ -453,7 +453,7 @@ static int signal_return(void)
     fprestore(cur);
     return cur->f->eax;
 }
-/* Called only with cur's address space and FPU active, before ring-3 return. */
+
 static void signal_deliver(void)
 {
     uint ready=cur->sigpending&~cur->sigmask;
@@ -482,12 +482,12 @@ static void signal_deliver(void)
         if(flags&SA_RESETHAND_K){cur->sigaction[sig]=(struct sigaction_k){0,0,0};cur->sigflags[sig]=0;}
         uint *stack=(uint *)sp;stack[0]=0;stack[1]=sig;stack[2]=a.handler;
         cur->f->esp=sp;cur->f->eip=a.restorer;
-        cur->f->flags&=~0x500u; /* clear DF and TF for C handler */
+        cur->f->flags&=~0x500u;
         return;
     }
 }
-/* Sessions are identifiers only: no controlling-tty or job control yet. */
-char hostname[65]="minixel";
+
+char hostname[65]="kinix";
 static int hostop(uint a,uint b,uint c)
 {
     if(c>1)return -22;
@@ -525,7 +525,7 @@ static int sessionop(int op, int pid, int group)
     if (!p) return -1;
     if (op==GETPGID) return p->pgid;
     if (op==GETSID) return p->sid;
-    /* A parent may set a direct child's group before the child execs. */
+
     if (group<0 || p->sid==p->pid || p->sid!=cur->sid) return -1;
     if (p!=cur && (p->parent!=cur->pid || p->didexec)) return -1;
     if (!group || group==p->pid) { p->pgid=p->pid; return 0; }
@@ -550,14 +550,14 @@ static int sigsend(int pid, int sig)
         if (cur->uid && cur->uid!=p->ruid && cur->uid!=p->suid && cur->ruid!=p->ruid && cur->ruid!=p->suid && !(sig==18 && cur->sid==p->sid)) {denied=1;continue;}
         found=1;
         if (!sig) continue;
-        /* Kill self last: die(cur) drops the active address space. */
+
         if (p==cur) { self=1; continue; }
         signal_queue(p,sig);
     }
     if (self) signal_queue(cur,sig);
     return found?0:denied?-1:-3;
 }
-/* No set-ID executable semantics; effective changes are explicitly requested. */
+
 static int credential(int op,uint which,uint id)
 {
     if(op==GETCRED){switch(which){case 0:return cur->uid;case 1:return cur->gid;case 2:return cur->ruid;case 3:return cur->rgid;case 4:return cur->suid;case 5:return cur->sgid;default:return -22;}}
@@ -584,8 +584,8 @@ static int groupop(int op,uint n,uint addr)
     if(n)memcpy(cur->groups,ids,n*4);
     cur->ngroups=n;return 0;
 }
-/* Nice values are bounded. Every runnable process still gets a turn.
- * Timer quantum 1..5 ticks, with default 3. Other IRQs may rotate earlier. */
+
+
 static int quantum(int nice)
 {
     return 1 + (19 - nice) / 8;
@@ -603,7 +603,7 @@ static int priority_op(int op,uint which,uint who,int value)
     if (value < -20) value=-20;
     if (value > 19) value=19;
     int found=0,best=20;
-    /* Validate all selected processes before making group changes. */
+
     for (int i=0;i<NP;i++) {
         struct proc *p=procs+i;
         if (!priority_match(p,which,who)) continue;
@@ -615,7 +615,7 @@ static int priority_op(int op,uint which,uint who,int value)
         }
     }
     if (!found) return -3;
-    if (op==GETPRIO) return best+20; /* no collision with negative errno */
+    if (op==GETPRIO) return best+20;
     for (int i=0;i<NP;i++) {
         struct proc *p=procs+i;
         if (!priority_match(p,which,who)) continue;
@@ -692,7 +692,7 @@ static int dispatch(int op, uint a, uint b, uint c)
 		if (a > 0x7fffffff || b > 1)
 			return -1;
 		cur->wake = ticks + a;
-        /* Optional interruptible idle: wake on pipe/input IRQ or timeout. */
+
         cur->wakeio = b==1 ? 3 : 0;
         cur->state = a && !(b==1&&(inputready(3)||inputready(7))) ? BLOCK : RUN;
 		return 0;
@@ -719,7 +719,7 @@ extern void keyirq(void);
 struct frame *trap(struct frame *f)
 {
 	uint v = f->vector;
-    /* IRQ callbacks may inspect the current user frame. Never publish a kernel frame. */
+
     if((f->cs&3)==3 && cur && cur->state==RUN)cur->f=f;
 	if (v >= 32 && v < 48) {
 		irqs[v - 32]++;
@@ -739,7 +739,7 @@ struct frame *trap(struct frame *f)
 				second_ticks = 0;
 				uptime_seconds++;
 			}
-            /* Recover pending controller bytes even if an IRQ edge was lost. */
+
             if(kbd_available&&(in(0x64)&1)){keyirq();wakeio();}
 			if ((f->cs & 3) == 3 && cur) {
 				if (++cur->ticks==0) cur->ticks_hi++;
@@ -760,7 +760,7 @@ struct frame *trap(struct frame *f)
 		if ((f->cs & 3) == 0)
 			return f;
 	}
-	/* A supervisor exception must never replace the saved user frame. */
+
 	if ((f->cs & 3) != 3)
 		panictrap(f);
 	if (!cur || cur->state != RUN)

@@ -1,7 +1,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include <signal.h>
-#include <minixel.h>
+#include <kinix.h>
 #include <mxabi.h>
 #include <errno.h>
 #define result mx_result

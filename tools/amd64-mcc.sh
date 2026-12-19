@@ -11,7 +11,7 @@ echo "2f79bd82c93b3c5f6423ccc8f5865ca3c9f5068b1b72c378245cbf23644d7313  $archive
 src=$out/mcc-source
 mkdir -p "$src" "$out/sdk"
 tar xzf "$archive" --strip-components=1 -C "$src"
-patch -d "$src" -p1 <ports/tinycc/minixel.patch
+patch -d "$src" -p1 <ports/tinycc/kinix.patch
 cp ports/tinycc/config.h "$src/"
 cc=${CC:-gcc}
 headers=$($cc -print-file-name=include)

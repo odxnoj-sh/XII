@@ -2,7 +2,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
-/* Proleptic Gregorian calendar, UTC only. No external timezone database. */
+
 static const char *wd[]={"Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"};
 static const char *mo[]={"January","February","March","April","May","June","July","August","September","October","November","December"};
 static long long fdiv(long long a,long long b){long long q=a/b;if(a%b<0)q--;return q;}

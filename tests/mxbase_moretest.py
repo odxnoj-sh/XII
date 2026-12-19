@@ -18,8 +18,8 @@ def extended_more(out):
         assert got[0]==rc and (want is None or got[1]==want),(name,args,got,want,rc)
         if files:
             for p,v in files.items():assert k.files[p]==v,(name,p,k.files[p],v)
-        # tee, like upstream sponge, relies on process-exit descriptor
-        # reclamation; the SYS_EXIT boundary in the model keeps them.
+
+
         if not rc and name!='tee':assert not [fd for fd in k.fds if fd>=3],k.fds
         count+=1
     case('tty',[],b'/dev/cons\n',tty=True)

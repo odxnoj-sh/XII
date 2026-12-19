@@ -8,8 +8,8 @@ static void w(ushort p,ushort v){asm volatile("outw %0,%1"::"a"(v),"d"(p));}
 static ushort r(ushort p){ushort v;asm volatile("inw %1,%0":"=a"(v):"d"(p));return v;}
 static void vbe(int i,int v){w(0x1ce,i);w(0x1cf,v);}
 static ushort vberead(int i){w(0x1ce,i);return r(0x1cf);}
-/* QEMU Standard VGA exposes VRAM through PCI BAR0. Map only four MiB,
- * enough for two 1920x1080 indexed frames; never expose it to ring 3. */
+
+
 static uint pci_read(uint cfg){uint v;asm volatile("outl %0,%1"::"a"(cfg),"d"((ushort)0xcf8));asm volatile("inl %1,%0":"=a"(v):"d"((ushort)0xcfc));return v;}
 static void pci_write(uint cfg,uint v){asm volatile("outl %0,%1"::"a"(cfg),"d"((ushort)0xcf8));asm volatile("outl %0,%1"::"a"(v),"d"((ushort)0xcfc));}
 static int probe_lfb(void){
@@ -18,8 +18,8 @@ static int probe_lfb(void){
   if(pci_read(cfg)!=0x11111234u)continue;
   uint bar=pci_read(cfg+16),command=pci_read(cfg+4);
   if((bar&7)||!(command&2)||!(bar&~15u))return 0;
-  /* Disable memory decode during BAR sizing; write command low word only
-   * (upper status bits are write-one-to-clear). */
+
+
   pci_read(cfg+4);w(0xcfc,(ushort)(command&~2u));
   pci_write(cfg+16,~0u);uint mask=pci_read(cfg+16)&~15u;
   pci_write(cfg+16,bar);pci_read(cfg+4);w(0xcfc,(ushort)command);
@@ -35,8 +35,8 @@ static void attributes(int save){
  in(0x3da);out(0x3c0,32);
 }
 void displayprobe(void){w(0x1ce,0);ushort id=r(0x1cf);hasfb=id>=0xb0c0&&id<=0xb0c5;if(hasfb)lfb_available=probe_lfb();}
-/* Restrict requests to modes supported by the native WM. A rejected mode
- * never changes the user buffer size or leaves text mode unrestorable. */
+
+
 static int allowed(uint x,uint y){
  return (x==640&&y==480)||(x==1024&&y==768)||
         (x==1280&&y==720)||(x==1920&&y==1080);
@@ -49,7 +49,7 @@ static int setmode(uint x,uint y){
  if(vberead(1)!=x||vberead(2)!=y||vberead(3)!=8||
     !(vberead(4)&1)||vberead(6)!=x||vberead(7)<y||
     vberead(8)||vberead(9))return -1;
- /* Both scanout pages must fit the supervisor LFB mapping. */
+
  flip=vberead(7)>=2*y && (!linear || x*y<=0x400000u/2);
  front=0;width=x;height=y;framebytes=x*y;
  static const uchar colors[][3]={
@@ -75,13 +75,13 @@ static int changemode(uint x,uint y,uint flags){
  if(x==width&&y==height&&forcebank==(int)flags)return 0;
  forcebank=flags;
  if(setmode(x,y)==0)return 0;
- /* Reprogramming a mode destroys its pixels and palette. On hardware
-  * failure restore the text console, not a half-restored graphics mode. */
+
+
  displayclose();
  return -1;
 }
-/* The syscall runs with IRQs masked. Drain pending i8042 bytes between
- * bounded VRAM transfers instead of leaving input waiting for a full frame. */
+
+
 static void displayinput(void){if(in(0x64)&1){keyirq();wakeio();}}
 static void copyspan(const char*s,uint off,uint left,int *bank){
  if(linear){while(left){uint n=left>32768u?32768u:left;
@@ -100,9 +100,9 @@ static void copyrect(const char*s,uint pageoff,struct fbrect r,int *bank){
  for(uint y=0;y<r.h;y++,at+=width){copyspan(s+at,pageoff+at,r.w,bank);if((y&31)==31)displayinput();}
 }
 static int present(const char*s,const struct fbrect *rect,uint count){
- /* Changing the VBE display start on every pointer update can make QEMU
-  * invalidate the entire display. Keep the scanout fixed for partial
-  * updates; flip only when a complete new image is ready. */
+
+
+
  int complete=count==1&&rect[0].x==0&&rect[0].y==0&&rect[0].w==width&&rect[0].h==height;
  int back=flip&&complete?1-front:front,bank=-1;
  for(uint i=0;i<count;i++){copyrect(s,(uint)back*framebytes,rect[i],&bank);displayinput();}
@@ -110,7 +110,7 @@ static int present(const char*s,const struct fbrect *rect,uint count){
   vbe(9,back*height);uint y=vberead(9);
   if(y==(uint)back*height)front=back;
   else {
-   /* A failed flip must not leave scanout pointing at an unknown page. */
+
    if(y!=0&&y!=height){vbe(9,0);y=vberead(9);}
    if(y!=0&&y!=height)return -1;
    flip=0;front=y/height;copyrect(s,(uint)front*framebytes,rect[0],&bank);

@@ -1,4 +1,4 @@
-/* BIOS first stage: load four sectors at LBA 1 to 0000:8000. */
+
 .code16
 .global _start
 _start:
@@ -42,10 +42,10 @@ packet: .byte 16,0
 .word 4,0x8000,0
 .long 1,0
 drive: .byte 0
-message: .asciz "MINIXEL: disk boot read failed"
+message: .asciz "KINIX: disk boot read failed"
 .org 432
 .ascii "MXDISK1"
-.byte 0 /* dirty flag; maintained by kernel */
+.byte 0
 .org 446
-.space 64 /* partition table filled by installer */
+.space 64
 .word 0xaa55

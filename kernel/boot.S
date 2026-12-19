@@ -1,4 +1,4 @@
-/* El Torito CD or HDD second stage. Each BIOS transfer supplies 2 KiB. */
+
 #ifdef DISK_BOOT
 #define BIOS_COUNT 4
 #define KERNEL_LBA 5
@@ -76,8 +76,8 @@ done:
 #endif
  test %bp,%bp
  jz fail
- /* Require a contiguous usable interval covering the image AND BSS.
-  * Any overlapping non-usable interval wins. Ignore empty ranges. */
+
+
  mov %bp,%cx
  xor %bp,%bp
  mov $0x5000,%si
@@ -115,7 +115,7 @@ nextregion:
  loop memcheck
  test %bp,%bp
  jz memfail
- /* Ask BIOS to enable A20; the fast gate and alias check below verify it. */
+
  mov $0x2401,%ax
  int $0x15
  xor %ax,%ax
@@ -140,7 +140,7 @@ read:
  and $0xfe,%al
  or $2,%al
  out %al,$0x92
- /* A20 alias test. Restore both bytes, including an already loaded byte. */
+
  push %es
  mov $0xffff,%ax
  mov %ax,%es
@@ -158,7 +158,7 @@ read:
  or $1,%eax
  mov %eax,%cr0
  ljmpl $8,$pmcopy
-/* Return from the 16-bit protected-mode trampoline. */
+
 resume:
  xor %ax,%ax
  mov %ax,%ds
@@ -244,9 +244,9 @@ gdt: .quad 0,0x00cf9a000000ffff,0x00cf92000000ffff
      .quad 0x00009a000000ffff,0x000092000000ffff
 gd: .word 39
 .long gdt
-errmsg: .asciz "MINIXEL: BIOS read or E820 failure"
-memmsg: .asciz "MINIXEL: insufficient contiguous kernel RAM"
-a20msg: .asciz "MINIXEL: A20 gate failure"
+errmsg: .asciz "KINIX: BIOS read or E820 failure"
+memmsg: .asciz "KINIX: insufficient contiguous kernel RAM"
+a20msg: .asciz "KINIX: A20 gate failure"
 drive: .byte 0
 blocks: .word KBLOCKS
 .align 4

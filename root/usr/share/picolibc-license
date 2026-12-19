@@ -1,10 +1,10 @@
-MINIXEL partial Picolibc integration
+KINIX partial Picolibc integration
 Upstream: https://github.com/picolibc/picolibc (libc/string)
 Source originally developed at Cygnus Support, Inc.; strnlen by Jeff Johnston.
 Licenses reproduced in libc/src/pico_string.c and pico_strnlen.c; retain these
 notices in source AND binary distribution documentation. No claim of a full
 Picolibc port. The OS glue, startup, allocator, stdio and other library routines
-remain MINIXEL implementations. The native MCC ABI and MXA archive are retained.
+remain KINIX implementations. The native MCC ABI and MXA archive are retained.
 
 Upstream Git blob IDs (before adaptation):
 memcpy  aa3c48f27d79af75f5dcd560c10edf19cc4fd000

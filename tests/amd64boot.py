@@ -27,7 +27,7 @@ def check_display(directory):
     w,h=map(int,dims.split())
     assert fmt==b'P6' and maxval==b'255' and w>=640 and h>=480
     glyphs=bytes.fromhex(Path('font/sony-fixed.hex').read_text())
-    for i,c in enumerate('MINIXEL'):
+    for i,c in enumerate('KINIX'):
         for y in range(16):
             row=glyphs[(ord(c)-32)*16+y]
             for x in range(8):
@@ -41,10 +41,10 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
     cmd += ["-object", f"memory-backend-ram,id=ram,size={memory}M,reserve=off",
             "-machine", "memory-backend=ram"]
     if installed:
-        cmd += ['-M','q35','-drive',f"if=none,id=root,file={disk_image or 'dist/minixel-amd64-dev.img'},format=raw,snapshot={'off' if disk_image else 'on'}",
-                '-device',('nvme,serial=minixel' if installed=='nvme' else 'ide-hd,bus=ide.0')+',drive=root,bootindex=1']
+        cmd += ['-M','q35','-drive',f"if=none,id=root,file={disk_image or 'dist/kinix-amd64-dev.img'},format=raw,snapshot={'off' if disk_image else 'on'}",
+                '-device',('nvme,serial=kinix' if installed=='nvme' else 'ide-hd,bus=ide.0')+',drive=root,bootindex=1']
     else:
-        cmd += ['-cdrom','dist/minixel-amd64-dev.iso','-boot','d']
+        cmd += ['-cdrom','dist/kinix-amd64-dev.iso','-boot','d']
     if hardware:
         disk=hardware/'nvme.img'
         with disk.open('wb') as f: f.truncate(16*1024*1024)
@@ -60,7 +60,7 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
         shutil.copyfile(sata,disk)
         cmd += ['-M','q35','-smp','2','-device','qemu-xhci',
                 '-drive',f'if=none,id=ns,file={disk},format=raw',
-                '-device','nvme,drive=ns,serial=minixel',
+                '-device','nvme,drive=ns,serial=kinix',
                 '-drive',f'if=none,id=sata,file={sata},format=raw',
                 '-device','ide-hd,bus=ide.1,drive=sata',
                 '-qmp',f'unix:{hardware}/qmp,server=on,wait=off']
@@ -78,8 +78,8 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                     if not chunk:
                         break
                     output += chunk.replace(b"\r", b"")
-                    match = re.search(rb"MINIXEL amd64 PASS frame=([0-9a-f]{16}) pages=([0-9a-f]{16})\n", output)
-                    if not sent and b'MINIXEL amd64 USER PASS\n' in output and output.endswith(b'# '):
+                    match = re.search(rb"KINIX amd64 PASS frame=([0-9a-f]{16}) pages=([0-9a-f]{16})\n", output)
+                    if not sent and b'KINIX amd64 USER PASS\n' in output and output.endswith(b'# '):
                         if hardware:
                             check_display(hardware)
                         if os.environ.get('MX_TEST_MCC'):
@@ -112,19 +112,19 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                     if match and sent and b'missing-command: cannot execute\n127\n# ' in output:
                         fetch = output.split(b'\n# fetch\n',1)[1].split(b'\n# ps\n',1)[0].splitlines()
                         logo = Path('root/usr/share/misc/mascot-default').read_bytes().splitlines()
-                        # CMD(fetch) in user/tools.c prefixes art rows (from
-                        # the third row on) with one space and pads every
-                        # field label to terminal column width+4, i.e. the
-                        # widest rendered art row (" "+line) plus a
-                        # three-space gap. The logo is UTF-8: width is in
-                        # display cells (wide/fullwidth characters take
-                        # two), not bytes or code points. Rows before the
-                        # art and after it is exhausted pad from column 0
-                        # to the same column, and labels are padded to
-                        # eight columns so values align too. Derive the
-                        # column from the installed logo and check every
-                        # row against that contract instead of assuming an
-                        # offset for arch: alone.
+
+
+
+
+
+
+
+
+
+
+
+
+
                         def cells(text):
                             return sum(2 if unicodedata.east_asian_width(c) in 'WF' else 0 if unicodedata.combining(c) else 1 for c in text)
                         logo_text = [line.decode('utf-8') for line in logo]
@@ -193,7 +193,7 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                             assert output.count(b"GPT MINIX V3 root lba=0000000000000800")==2, output[-1024:]
                         print(f"PASS {memory} MiB {cpu} {'UEFI' if firmware else 'BIOS'} {installed or 'ISO'} frame={frame:#x}")
                         return
-                    if b"MINIXEL amd64 FAIL" in output:
+                    if b"KINIX amd64 FAIL" in output:
                         break
             raise RuntimeError(output[-1024:].decode(errors="replace") or "no boot marker")
         finally:
@@ -207,5 +207,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         disk=Path(tmp)/'installed.img'
         for controller,firmware in [('ahci',None),('nvme',os.environ.get('OVMF_CODE','/usr/share/OVMF/OVMF_CODE_4M.fd'))]:
-            shutil.copyfile('dist/minixel-amd64-dev.img',disk)
+            shutil.copyfile('dist/kinix-amd64-dev.img',disk)
             for reboot in (False,True): boot(256,'max',firmware,installed=controller,disk_image=disk,reboot=reboot)

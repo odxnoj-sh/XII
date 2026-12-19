@@ -1,4 +1,4 @@
-#include <minixel.h>
+#include <kinix.h>
 #include <mxabi.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -15,8 +15,8 @@ ssize_t read(int f,void*p,size_t n){if(n>2147483647U){errno=EINVAL;return -1;}re
 ssize_t write(int f,const void*p,size_t n){if(n>2147483647U){errno=EINVAL;return -1;}return result(mx_call(MX_SYS_WRITE,f,(unsigned)p,n));}
 int open(const char*p,int flags,...){
  if(flags&(O_NOFOLLOW|O_DIRECTORY)){if(flags&O_CREAT){va_list ap;va_start(ap,flags);int m=va_arg(ap,int);va_end(ap);return openat(AT_FDCWD,p,flags,m);}return openat(AT_FDCWD,p,flags);}
- if(flags&O_CREAT){va_list ap;va_start(ap,flags);int m=va_arg(ap,int);va_end(ap);/* POSIX callers such as sbase cp pass st_mode, which includes
-	 * S_IFREG; real kernels mask the permission bits. */return result(mx_call(MX_SYS_OPENMODE,(unsigned)p,flags,m&0777));}
+ if(flags&O_CREAT){va_list ap;va_start(ap,flags);int m=va_arg(ap,int);va_end(ap);
+                                                      return result(mx_call(MX_SYS_OPENMODE,(unsigned)p,flags,m&0777));}
  return result(mx_call(MX_SYS_OPEN,(unsigned)p,flags,0));
 }
 int creat(const char*p,int m){return open(p,O_WRONLY|O_CREAT|O_TRUNC,m);}
@@ -51,11 +51,11 @@ int getgroups(int n,gid_t*g){if(n<0){errno=EINVAL;return -1;}return result(mx_ca
 int setgroups(size_t n,const gid_t*g){if(n>16){errno=EINVAL;return -1;}return result(mx_call(MX_SYS_SETGROUPS,n,(unsigned)g,0));}
 int setuid(uid_t id){return result(mx_call(MX_SYS_SETCRED,0,id,0));}
 int setgid(gid_t id){return result(mx_call(MX_SYS_SETCRED,1,id,0));}
-int mkdir(const char*p,int mode){/* sbase cp passes st_mode, including S_IFDIR. */return result(mx_call(MX_SYS_MKDIRMODE,(unsigned)p,mode&01777,0));}
+int mkdir(const char*p,int mode){                                                 return result(mx_call(MX_SYS_MKDIRMODE,(unsigned)p,mode&01777,0));}
 int unlink(const char*p){return result(mx_call(MX_SYS_UNLINK,(unsigned)p,0,0));}
 unsigned int sleep(unsigned int n){while(n){unsigned int s=n>21474836U?21474836U:n;if(result(mx_call(MX_SYS_SLEEP,s*100U,0,0))<0)return n;n-=s;}return 0;}
-/* stat returns a file type as well as permissions; chmod consumes only
- * permissions. MINIXEL supports the sticky bit on directories, not set-id. */
+
+
 int mx_chmodmode(int m){m&=~S_IFMT;if(m<0||m>01777){errno=EINVAL;return -1;}return m;}
 int chmod(const char*p,int m){m=mx_chmodmode(m);if(m<0)return -1;return result(mx_call(MX_SYS_CHMOD,(unsigned)p,m,0));}
 int rmdir(const char*p){return result(mx_call(MX_SYS_RMDIR,(unsigned)p,0,0));}

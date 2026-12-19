@@ -13,7 +13,7 @@ memory = between('kernel/memory.c','static uint findfree(', 'uint *page(void)')
 space = between('kernel/memory.c','int space(', 'void drop(')
 rtc = between('kernel/hw.c','static int rtcdecode(', 'void rtcinfo(')
 fb = between('kernel/display.c','static int present(', 'int displaywrite(')
-# The tests below use the actual source, not a reimplementation of the helpers.
+
 source = r"""
 #include <assert.h>
 #include <stdio.h>

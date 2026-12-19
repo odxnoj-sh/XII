@@ -14,7 +14,7 @@ SRC=r'''#include <assert.h>
 static uint8_t media[NS][512];static int fail_after=-1,nwrites;static uint64_t log_lba[8];
 static int rd(uint64_t lba,void *p){if(lba>=NS)return -1;memcpy(p,media[lba],512);return 0;}
 static int wr(uint64_t lba,const void *p){if(lba>=NS|| (fail_after>=0&&nwrites>=fail_after))return -1;memcpy(media[lba],p,512);if(nwrites<8)log_lba[nwrites]=lba;nwrites++;return 0;}
-static void init(void){memset(media,0,sizeof(media));memcpy(media[10],"MINIXEL-AMD64FS1",16);media[10][16]=0;
+static void init(void){memset(media,0,sizeof(media));memcpy(media[10],"KINIX-AMD64FS1\0\0",16);media[10][16]=0;
  mounted=(struct minixfs){.sectors=64,.sector=mounted_sector};mounted_reader=rd;mounted_writer=wr;mounted_offset=10;
  changes=0;orphan_count=0;recovering=0;hold_dirty=0;nwrites=0;fail_after=-1;}
 static void staged(void){uint8_t d[512];memset(d,0x5a,sizeof(d));assert(stage(3,d)==0);}

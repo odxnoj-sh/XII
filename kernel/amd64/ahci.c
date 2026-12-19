@@ -1,6 +1,6 @@
 #include "platform.h"
 
-/* AHCI 1.3.1, sections 3, 4 and 5. One polling slot with coherent x86 DMA. */
+
 struct command {
 	uint16_t flags, prdtl;
 	volatile uint32_t transferred;
@@ -75,7 +75,7 @@ void ahci_probe(uint64_t config)
 {
 	if (claimed) return;
 	volatile uint32_t *cfg=physical_window(config,1);
-	uint32_t bar=cfg[9]; /* ABAR is the 32-bit memory BAR at offset 24h. */
+	uint32_t bar=cfg[9];
 	if (!bar || (bar&7) || !(cfg[1]&2)) return;
 	uint64_t base=bar&~15u;
 	if (!physical_window(base+0x10ff,1)) return;
@@ -95,7 +95,7 @@ void ahci_probe(uint64_t config)
 		if (!wait_clear(port+0x18,1u<<15)) return;
 		write32(port+0x18,reg(port+0x18)&~16u);
 		if (!wait_clear(port+0x18,1u<<14)) return;
-		/* Static DMA buffers remain pinned even on a command timeout. */
+
 		claimed=1;
 		volatile uint16_t *command=physical_window(config+4,1);
 		*command|=4;

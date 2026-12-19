@@ -55,7 +55,7 @@ def generate():
 
 def main():
  rows=generate()
- # Keep MCC translation units and stack frames bounded.
+
  with tempfile.TemporaryDirectory() as tmp:
   p=Path(tmp);mcc,crt,lib=build(p)
   for off in range(0,len(rows),48):

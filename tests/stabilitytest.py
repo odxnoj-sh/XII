@@ -20,7 +20,7 @@ void *k_memcpy(void *d,const void *s,uint n){uchar *p=d;const uchar *q=s;for(uin
 void panic(const char*s){fprintf(stderr,"unexpected panic: %s\n",s);abort();}
 struct proc process,*cur=&process;
 '''
-# Extract actual algorithm bodies; leave privileged boot/CR3 and TLB operations out.
+
 memcode = header + r'''
 #define memset k_memset
 #define memcpy k_memcpy
@@ -68,7 +68,7 @@ int main(void){
 }
 '''
 fs = (root/'kernel/fs.c').read_text()
-# Compile actual namespace and ROM reading logic with fake allocator functions.
+
 fscode = header + r'''
 #define memset k_memset
 #define memcpy k_memcpy
@@ -97,8 +97,8 @@ int main(void){
  puts("filesystem: path traversal, inode and hardlink lifecycle, detached cwd, ROM boundary and EOF PASS");
 }
 '''
-# FXSAVE/FNSAVE instructions themselves are legal in host userspace. Privileged
-# CR0/CR4 setup is intentionally excluded; guest check stable covers switching.
+
+
 fp = (root/'kernel/fpu.c').read_text()
 fpc = header + r"""
 #define memcpy k_memcpy

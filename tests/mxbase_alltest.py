@@ -2,7 +2,7 @@
 """Behavioural host-model checks for non-default upstream sbase commands.
 
 The binaries are MCC i386 machine code executed by the project's interpreter
-with a modelled MINIXEL filesystem.  This is not QEMU and not a conformance
+with a modelled KINIX filesystem.  This is not QEMU and not a conformance
 suite; it exercises representative paths of commands that are not part of the
 curated default set.  Run tools/mxports.py --only sbase --all --output-dir
 build/sbase-all first.
@@ -33,8 +33,8 @@ class Fs(Kernel):
         self.now = (1709210096, 0)
         self.umask = 0o022
         self.cwd = '/'
-        self.addfile('/kern/version', b'MINIXEL 0.4\n')
-        self.addfile('/kern/hostname', b'minixel\n')
+        self.addfile('/kern/version', b'KINIX 0.4\n')
+        self.addfile('/kern/hostname', b'kinix\n')
         self.addfile('/kern/arch', b'i686\n')
         self.addfile('/kern/rtc', b'2024-02-29 12:34:56\n')
         self.addfile('/proc/self/stat', b'pid 2\ncpu_ticks 42\n')
@@ -167,8 +167,8 @@ class Fs(Kernel):
         mode = d & 0o777 if d else 0o666
         dirfd = None
         if relative:
-            # ATOP OPENMODE carries the dirfd in the request structure; the
-            # caller resolves it before reaching here.
+
+
             path = self.absolute(path)
         if n == ABI.get('OPENMODE') or (n == 3 and flags & 4):
             if path in self.links:
@@ -189,7 +189,7 @@ class Fs(Kernel):
                 self.files[path].clear()
             self.fds[next((i for i in range(3, 32) if i not in self.fds), -1)] = [path, 0, flags]
             return next((i for i in range(3, 32) if i in self.fds and self.fds[i][0] == path and self.fds[i][2] == flags), -1)
-        # Plain open: read-only directories are allowed, files must exist.
+
         if path in self.dirs:
             if flags & 3:
                 return -21
@@ -455,7 +455,7 @@ class Fs(Kernel):
         return super().call(c, n, a, b, d)
 
     def atop(self, c, addr):
-        # The wire structure is 28 bytes: op, dirfd, dirfd2, path, b, c, flags.
+
         raw = bytes(c.read(addr + i, 1) for i in range(28))
         op = int.from_bytes(raw[0:4], 'little', signed=True)
         dirfd = int.from_bytes(raw[4:8], 'little', signed=True)
@@ -489,7 +489,7 @@ class Fs(Kernel):
             self.modes[q] = b & ~self.umask
             return 0
         if op == ABI.get('OPENMODE'):
-            # b holds the open flags, d the create mode.
+
             if b & 4:
                 if p in self.links:
                     p = self.real(p)
@@ -613,9 +613,9 @@ def main():
         cpu = CPU(exe.read_bytes(), argv=[name.encode()] + [x.encode() for x in args],
                   env=[x.encode() for x in env])
         k = Fs(cpu)
-        # Real regular-file read/write calls normally transfer the whole
-        # request.  The short-transfer fault injection used by the libc tests
-        # is not the behaviour these command tests are checking.
+
+
+
         k.short = 65536
         for d, mode in dirs:
             k.adddir(d, mode)
@@ -661,7 +661,7 @@ def main():
     case('cal', ['-3', '1', '2024'], want=None)
     case('chmod', ['640', '/a'], want=b'', data=b'x',
          setup=lambda k: k.modes.__setitem__('/a', 0o644))
-    # verify through a second command in dedicated checks below
+
     k, _ = case('chmod', ['g+w,o-r', '/a'], want=b'', setup=lambda k: k.modes.__setitem__('/a', 0o644))
     assert k.modes['/a'] == 0o660, oct(k.modes['/a'])
     k, _ = case('chmod', ['-R', '700', '/d'], dirs=[('/d', 0o755), ('/d/e', 0o755)],
@@ -690,23 +690,23 @@ def main():
     case('find', ['/d', '-name', 'f', '-type', 'f'], want=b'/d/f\n',
          dirs=[('/d', 0o755)], files={'/d/f': b'x'})
     case('fold', ['-w', '4', '/a'], want=b'abcd\nef\n', data=b'abcdef\n')
-    case('hostname', [], want=b'minixel\n')
+    case('hostname', [], want=b'kinix\n')
     case('join', ['/a', '/b'], want=b'1 a b\n2 c d\n',
          data=b'1 a\n2 c\n', other=b'1 b\n2 d\n')
     case('ls', ['-1', '/d'], want=b'alpha\nbeta\n', dirs=[('/d', 0o755)],
          files={'/d/alpha': b'1', '/d/beta': b'2'})
     case('nl', ['-ba', '/a'], want=b'     1\ta\n     2\ta\n     3\tb\n',
          data=b'a\na\nb\n')
-    # The glue copy consumes the width digit after -t; the pinned
-    # upstream parser rejects -t x1 with a usage diagnostic.
+
+
     case('od', ['-An', '-tx1', '/a'], want=b'   61  0a\n \n', data=b'a\n')
     case('od', ['-An', '-txC', '/a'], want=b'   00  ff\n \n', data=b'\x00\xff')
     case('od', ['-An', '-td1', '/a'], want=b'   -1\n \n', data=b'\xff')
     case('od', ['-An', '-tx9', '/a'], rc=1, want=None)
     case('paste', ['/a', '/b'], want=b'1\ta\n2\tb\n', data=b'1\n2\n', other=b'a\nb\n')
     case('printf', ['%s %d\\n', 'hello', '42'], want=b'hello 42\n')
-    # The glue copy restores the intended UTF-8 predicate (upstream at
-    # this commit emitted ASCII lines unchanged).
+
+
     case('rev', ['/a'], want=b'cba\n', data=b'abc\n')
     case('sed', ['-n', '2p', '/a'], want=b'b\n', data=b'a\nb\nc\n')
     case('sed', ['s/a/A/g', '/a'], want=b'A A\nb\n', data=b'a a\nb\n')
@@ -779,7 +779,7 @@ def main():
     enc = b'begin-base64 644 name\naGVsbG8K\n====\n'
     case('uudecode', ['/a'], want=b'', data=enc,
          verify=lambda k: bytes(k.files.get('name', b'')) == b'hello\n')
-    case('uname', ['-s'], want=b'MINIXEL\n')
+    case('uname', ['-s'], want=b'KINIX\n')
     case('uname', ['-m'], want=b'i686\n')
     case('unexpand', ['-a', '/a'], want=b'\tx\n', data=b'        x\n')
     case('uuencode', ['-m', '/a', 'name'],

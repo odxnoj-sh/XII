@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a new BIOS-bootable MINIXEL image; never write a physical device."""
+"""Create a new BIOS-bootable KINIX image; never write a physical device."""
 import argparse
 import os
 from pathlib import Path
@@ -21,13 +21,13 @@ def bitmap(bits, used):
 
 
 def format_minix(f, start, blocks, packed=None):
-    # Build a genuine MINIX V3 root from the same manifest as the Live ISO.
-    # All on-disk objects are constructed before the image is published.
+
+
     entries = {'/': (0o40755, b'')}
-    for name in ('bin', 'etc', 'home', 'usr', 'var', 'tmp', 'minixel',
+    for name in ('bin', 'etc', 'home', 'usr', 'var', 'tmp', 'kinix',
                  'dev', 'kern', 'proc', 'var/log', 'var/run', 'etc/mxp', 'etc/mxp/keys', 'var/db', 'var/db/mxp', 'var/cache', 'var/cache/mxp', 'usr/share', 'usr/share/misc', 'usr/share/man', 'usr/local', 'usr/local/bin', 'usr/local/lib', 'usr/local/share'):
         entries['/' + name] = (0o41777 if name == 'tmp' else 0o40755, b'')
-    entries['/.minixel-root'] = (0o100444, b'MINIXEL root v1\n')
+    entries['/.kinix-root'] = (0o100444, b'KINIX root v1\n')
     if packed is None:
         packed = (ROOT / 'build/root').read_bytes()
     pos = 0
@@ -128,14 +128,14 @@ def main():
     start = (5 + len(payload) // 512 + 2047) // 2048 * 2048
     blocks = args.fs_mib * 1024
     sectors = blocks * 2
-    # First partition: MINIX type 0x81, LBA addressing. CHS fields saturated.
+
     struct.pack_into('<B3sB3sII', mbr, 446, 0x80, b'\xfe\xff\xff',
                      0x81, b'\xfe\xff\xff', start, sectors)
-    # Build in the same directory and publish with an exclusive hardlink.
-    # A failed format cannot leave a partially installed destination.
+
+
     if args.image.exists() or args.image.is_symlink():
         raise FileExistsError(args.image)
-    with tempfile.NamedTemporaryFile(dir=args.image.parent, prefix='.minixel-', delete=True) as f:
+    with tempfile.NamedTemporaryFile(dir=args.image.parent, prefix='.kinix-', delete=True) as f:
         f.truncate((start + sectors) * 512)
         f.write(mbr)
         f.write(boot.ljust(2048, b'\0'))

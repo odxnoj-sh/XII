@@ -1,5 +1,5 @@
 .text
-/* Single bootstrap task. Each task will need these slots when scheduling starts. */
+
 .global enter_user, syscall_entry, leave_user
 enter_user:
 	push %rbp
@@ -49,7 +49,7 @@ spurious_entry:
 timer_entry:
 	testb $3,8(%rsp)
 	jnz user_tick
-	/* Kernel IF is enabled only in the scheduler idle loop. */
+
 	push %rax
 	push %rcx
 	push %rdx
@@ -76,7 +76,7 @@ timer_entry:
 	pop %rax
 	iretq
 user_tick:
-	/* Save real user r11 before using it as the interrupt discriminator. */
+
 	push %r11
 	pushq $1
 	jmp save_common

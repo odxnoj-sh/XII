@@ -73,7 +73,7 @@ int main(void){
  return 42;
 }
 '''
-# Fix argument types in test: %n writes int, %u writes unsigned; independent targets.
+
 SCAN=SCAN.replace('unsigned u;long long ll;', 'unsigned u,v;long long ll;unsigned long long ull;').replace('&a,&b,&u,&n,&ll)', '&a,&b,&u,&v,&n)').replace('u!=63||n!=12','u!=63||v!=12||n!=17').replace('&ll,&ll)!=2||ll', '&ull,&ll)!=2||ull!=4294967296ULL||ll')
 CALENDAR=r'''#include <time.h>
 #include <stdio.h>

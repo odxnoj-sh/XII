@@ -1,5 +1,5 @@
 #include <pty.h>
-#include <minixel.h>
+#include <kinix.h>
 #include <mxabi.h>
 #include <stdarg.h>
 #include <errno.h>

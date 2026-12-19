@@ -26,7 +26,7 @@ size_t mbrtowc(wchar_t *out,const char *s,size_t n,mbstate_t *p){
  size_t i=0;while(i<n){unsigned int c=(unsigned char)s[i++];
  if(!p->need){if(c<128){if(out)*out=c;return c?i:0;}if(c>=0xc2&&c<=0xdf){p->code=c&31;p->minimum=0x80;p->need=1;}else if(c>=0xe0&&c<=0xef){p->code=c&15;p->minimum=0x800;p->need=2;}else if(c>=0xf0&&c<=0xf4){p->code=c&7;p->minimum=0x10000;p->need=3;}else return bad(p);}
  else {if((c&0xc0)!=0x80)return bad(p);
- /* Reject impossible prefixes immediately rather than report incomplete. */
+
  if((p->minimum==0x800&&p->need==2&&((p->code==0&&c<0xa0)||(p->code==13&&c>=0xa0)))||(p->minimum==0x10000&&p->need==3&&((p->code==0&&c<0x90)||(p->code==4&&c>=0x90))))return bad(p);
  p->code=(p->code<<6)|(c&63);p->need--;if(!p->need){unsigned int v=p->code;if(v<p->minimum||v>0x10ffff||(v>=0xd800&&v<=0xdfff))return bad(p);reset(p);if(out)*out=v;return i;}}
  }return (size_t)-2;

@@ -50,7 +50,7 @@ def main():
                 if '"'+path+'"' not in fs:raise RuntimeError('missing boot directory '+path)
             for p in (ROOT/'libc/include').rglob('*.h'):files[ROOT/'root/usr/include'/p.relative_to(ROOT/'libc/include')]=p
             files[ROOT/'root/usr/lib/crt0.o']=crt;files[ROOT/'root/usr/lib/libc.mxa']=lib
-        # Reject foreign stage files; allow updating only byte-identical installed files or previously built SDK files.
+
         for p,s in files.items():
             if p.is_symlink() or any(q.is_symlink() for q in p.parents if q!=ROOT):raise RuntimeError('symlink '+str(p))
             if s.stat().st_size>2*1024*1024:raise RuntimeError('native file size limit '+str(s))

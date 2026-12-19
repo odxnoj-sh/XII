@@ -6,7 +6,7 @@ class AMD64Guest:
         self.qpath=Path(temp)/'qmp'
         self.first_prompt=True
         self.timeout=timeout
-        self.p=subprocess.Popen(['qemu-system-x86_64','-accel','tcg','-cpu','qemu64','-m','256','-display','none','-monitor','none','-serial','stdio','-no-reboot','-object','memory-backend-ram,id=ram,size=256M,reserve=off','-machine','memory-backend=ram','-cdrom',str(Path('dist/minixel-amd64-dev.iso').resolve()),'-boot','d','-qmp',f'unix:{self.qpath},server=on,wait=off']+(['-nic','none'] if not network else ['-netdev','user,id=lan','-device','rtl8139,netdev=lan,id=ether0']),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        self.p=subprocess.Popen(['qemu-system-x86_64','-accel','tcg','-cpu','qemu64','-m','256','-display','none','-monitor','none','-serial','stdio','-no-reboot','-object','memory-backend-ram,id=ram,size=256M,reserve=off','-machine','memory-backend=ram','-cdrom',str(Path('dist/kinix-amd64-dev.iso').resolve()),'-boot','d','-qmp',f'unix:{self.qpath},server=on,wait=off']+(['-nic','none'] if not network else ['-netdev','user,id=lan','-device','rtl8139,netdev=lan,id=ether0']),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
         self.sock=socket.socket(socket.AF_UNIX)
         for _ in range(100):
             try:self.sock.connect(str(self.qpath));break
@@ -33,7 +33,7 @@ class AMD64Guest:
         text=out[:-2].replace(b'\r',b'').decode('utf-8','surrogateescape')
         if self.first_prompt:
             self.first_prompt=False
-            if b'Welcome to MINIXEL!' not in out:
+            if b'Welcome to KINIX!' not in out:
                 raise AssertionError(f'boot greeting missing: {text!r}')
             return ''
         return text
@@ -65,8 +65,8 @@ def graphical(Guest,tmp,ram,save=None):
         assert vm.prompt()==''
         def resources():
             return vm.cmd('mem'), vm.cmd('df'), len(vm.cmd('ls /proc').splitlines())
-        # Raw CSI A/B input for the terminal, written through head(1): the
-        # shell line editor would drop ESC if it were typed.
+
+
         vm.p.stdin.write(b'head -n 1 > /tmp/csi\n');vm.p.stdin.flush();time.sleep(.7)
         vm.p.stdin.write(b'\x1b[3AUP\x1b[3B\x1b[1GDN\n');vm.p.stdin.flush()
         vm.prompt()
@@ -158,7 +158,7 @@ def graphical(Guest,tmp,ram,save=None):
             for _ in range(n):button(which,True);button(which,False)
         def click(x,y,which='left'):
             move(x,y);button(which,True);button(which,False)
-        # The master occupies x=2..350, stack begins at x=353.
+
         root=bytes(3)
         def near(rgb,v):return all(abs(c-v)<=3 for c in rgb) and len(set(rgb))==1
         def focused(img,x,y):return near(pixel(img,x+100,y+5),136)
@@ -171,8 +171,8 @@ def graphical(Guest,tmp,ram,save=None):
                 time.sleep(.04)
             if dims==(640,480):capture('debug-failure',img)
             raise AssertionError(message)
-        # VGA can remain in text mode briefly while the process starts.
-        # Wait for the same initial title assertion, then report serial diagnostics.
+
+
         deadline=time.monotonic()+4
         while True:
             dims,img=shot()
@@ -218,8 +218,8 @@ def graphical(Guest,tmp,ram,save=None):
         settle(lambda im:any(tphrase(im,6,17+j*18,'40') for j in range(24)),'output before clear')
         command('clear')
         settle(lambda im:tphrase(im,6,17,'#') and not any(tphrase(im,6,17+j*18,'40') for j in range(24)),'clear after scrolling')
-        # CSI A/B move the cursor and must return to the original row without
-        # truncating the rows in between.
+
+
         command('seq 1 30')
         settle(lambda im:any(tphrase(im,6,17+j*18,'30') for j in range(24)),'seq before CSI navigation')
         command('cat /tmp/csi')
@@ -237,7 +237,7 @@ def graphical(Guest,tmp,ram,save=None):
         settle(lambda im:any(tphrase(im,6,17+j*18,'64') for j in range(25)),'scrollback page up')
         key('pgdn')
         settle(lambda im:any(tphrase(im,6,17+j*18,'90') for j in range(25)),'scrollback page down')
-        # Wheel/trackpad scrolling over the terminal drives the same scrollback.
+
         move(120,120)
         wheel('wheel-up',4)
         settle(lambda im:not any(tphrase(im,6,17+j*18,'90') for j in range(25)),'wheel scrolls back')
@@ -263,8 +263,8 @@ def graphical(Guest,tmp,ram,save=None):
         settle(lambda im:focused(im,2,2),'mouse focus')
         click(370,7)
         settle(lambda im:focused(im,353,2),'mouse focus stack')
-        # The hardware cursor overlay can cover title glyphs after a swap.
-        # Park it outside both title bars before checking exact pixels.
+
+
         move(370,40)
         key('meta_l-left')
         settle(lambda im:focused(im,2,2) and inactive(im,353,2) and phrase(im,6,5,'msh 2',0) and phrase(im,357,5,'msh 1'),'Super+Left swaps actual shell identities')
@@ -283,7 +283,7 @@ def graphical(Guest,tmp,ram,save=None):
             command('sleep 30');time.sleep(.3)
         key('meta_r-q')
         settle(lambda im:focused(im,2,2) and near(pixel(im,637,200),168),'right Super close and retile')
-        # Menu creation remains available; repeat open/close to detect leaks.
+
         click(320,240,'right')
         img=settle(lambda im:all(near(pixel(im,x,240),80) for x in (340,355,370)) and near(pixel(im,320,255),80),'root menu')
         capture('root-menu',img)
@@ -302,7 +302,7 @@ def graphical(Guest,tmp,ram,save=None):
                 height=460;usable=height-(n-2)*2
                 y=2+usable*(n-2)//(n-1)+(n-2)*2
                 settle(lambda im:focused(im,353,y),f'{n} tiled windows')
-            # Check all four windows survive in non-overlapping slots.
+
             img=screen()
             assert inactive(img,2,2) and inactive(img,353,2) and inactive(img,353,156)
             capture('four-msh',img)
@@ -332,7 +332,7 @@ def graphical(Guest,tmp,ram,save=None):
         assert vm.cmd('rm /home/.wmrc')==''
         after=resources()
         assert after==before,f'WM reload resource leak: {before} -> {after}'
-        # orbit/beacon startup and animation (mirrors the i686 suite).
+
         for tool in ('orbit','beacon'):
             launch='wm --defaults -a '+tool
             vm.p.stdin.write((launch+'\n').encode());vm.p.stdin.flush()

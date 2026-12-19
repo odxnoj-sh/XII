@@ -8,7 +8,7 @@
 struct inode {
 	int type, mode, links, refs, aux, pid, size;
     uint uid, gid, diskino, disklinks;
-    struct mxtime time[3]; /* access, modification, status change */
+    struct mxtime time[3];
 	const uchar *rom;
 	uint romsize;
 	uchar *pages[DIRECT];
@@ -35,9 +35,9 @@ static int (*disklink)(int,int,const char *);
 static int (*diskmove)(int,int,int,int,const char *,const char *);
 static void (*diskcollect)(int);
 static int (*diskmeta)(int,uint,uint,uint,const struct mxtime *);
-/* RTC sampled at boot; PIT advances at nominal 100 Hz. Explicit setters
- * preserve nanoseconds, automatic stamps have nominal 10 ms granularity.
- * Zero denotes unknown initial time if the RTC is unavailable. */
+
+
+
 static struct mxtime wall;
 static int wall_valid, loading_times;
 void fsclocktick(void)
@@ -113,9 +113,9 @@ static int create(int dir, const char *s, int typ, int mode, int aux, int pid)
 }
 
 
-/* 32 direct pages preserve small-file/pipe cost. Indirect pages are allocated
- * only when needed; holes have no backing frame. A 32 MiB file needs at most
- * eight 4 KiB indirect tables. */
+
+
+
 static uchar *filepage(struct inode *n, uint j)
 {
     if (j >= PAGES) return 0;
@@ -149,8 +149,8 @@ static void clearpages(struct inode *n)
         release(t); n->indirect[i]=0;
     }
 }
-/* Truncate without allocating; discard ROM tail and resident pages so a
- * later extension cannot expose old data. Descriptor offsets are untouched. */
+
+
 static int resizefile(struct inode *n, uint length)
 {
     if(n->type!=REG || length>PAGES*PAGE)return -22;
@@ -208,8 +208,8 @@ static void detach(int e)
 	collect(i);
 }
 
-/* Preserve historical owner-bit policy for UID 0; other identities use
- * the owner/group/other class, never their union. */
+
+
 static int permitted(const struct inode *n,uint mask)
 {
     uint shift=6;
@@ -219,15 +219,15 @@ static int permitted(const struct inode *n,uint mask)
     }
     return (((uint)n->mode>>shift)&mask)==mask;
 }
-/* Sticky directories: deletion/replacement requires directory or inode ownership. */
+
 static int mayremove(int dir,int ino)
 {
     return !(nodes[dir].mode&01000)||!cur||!cur->uid||cur->uid==nodes[dir].uid||cur->uid==nodes[ino].uid;
 }
-/* Bounded, iterative symlink resolution. A relative target is resolved
- * from the containing directory, not the caller's working directory.
- * mode: 0 follow, 1 parent of named entry, 2 nofollow final, 3 parent
- * after following existing final symlinks (for O_CREAT). */
+
+
+
+
 static int pathroot(void){return cur&&cur->root?cur->root:1;}
 static int under(int node,int root)
 {
@@ -531,8 +531,8 @@ static int fifo_open(int node,int flags)
     if(!n->pages[0]){n->pages[0]=(void*)page();if(!n->pages[0])return -12;}
     int fd=opened(node,flags);
     if(fd<0){if(!n->refs){clear(node);n->aux=0;}return fd;}
-    /* A successfully installed endpoint satisfies pending complementary opens,
-     * even if this endpoint closes before their next scheduled instruction. */
+
+
     for(int j=0;j<NP;j++)if(procs[j].fifo_pending){
         struct proc*p=procs+j;int k=p->fd[p->fifo_pending-1];
         if(k>=0&&files[k].node==node){int m=files[k].flags&3;
@@ -633,8 +633,8 @@ static int pipefd(uint a)
 	return 0;
 }
 
-/* One physical controlling console, initially legacy raw mode. WM keyboard
- * and serial devices are deliberately separate from this line discipline. */
+
+
 #define TCANON 1u
 #define TECHO 2u
 #define TSIG 4u
@@ -689,8 +689,8 @@ static int ttyop(int op,uint fd,uint a,uint b)
     term=next;wakeio();return 0;
 }
 
-/* Anonymous master and named slave. Bounded duplex rings; canonical input
- * commits one record at a time. Session attachment is explicit. */
+
+
 static int ptypeer(struct file *f)
 {
     for(int j=0;j<NOPEN;j++)if(files[j].refs&&files[j].node==f->node&&files[j].slot!=f->slot)return 1;
@@ -703,7 +703,7 @@ static int ptybg(struct pty*p,int sig)
     if(cur->sigaction[sig].handler==1||(cur->sigmask&(1u<<(sig-1))))return sig==22?0:-5;
     ttysignal_session(p->sid,cur->pgid,sig);return -4;
 }
-/* Transform input before line editing. -1 means discard CR. */
+
 static int ptymapinput(struct mxtermios *t,int c)
 {
     if(c=='\r'){if(t->iflag&MX_IGNCR)return -1;if(t->iflag&MX_ICRNL)return '\n';}
@@ -714,8 +714,8 @@ static int ptyoutputlen(struct mxtermios*t,int c)
 {return c=='\n'&&(t->oflag&(MX_OPOST|MX_ONLCR))==(MX_OPOST|MX_ONLCR)?2:1;}
 static void ptyoutput(struct mxtermios*t,struct ptyqueue*q,char*ring,int c)
 {if(ptyoutputlen(t,c)==2)ptyput(q,ring,'\r');ptyput(q,ring,c);}
-/* Return 1 to complete the read, 0 to block without a timer, 2 to
- * block until a deadline. VTIME is in tenths of a second (10 PIT ticks). */
+
+
 static int ptyreadready(struct file*f,struct pty*p,uint count,uint size)
 {
     uint min=p->term.cc[5],time=p->term.cc[6];int file=f-files;
@@ -746,7 +746,7 @@ static int ptyinput(struct file*f,struct pty*p,char*buf,uint size)
         if(erase){if(q->count)q->count--;if(need){ptyput(out,echo,8);ptyput(out,echo,' ');ptyput(out,echo,8);}continue;}
         if(kill){q->count=0;if(need)ptyoutput(&p->term,out,echo,'\n');continue;}
         if(eof){if(q->count)p->ready=q->count;else p->eof=1;continue;}
-        if(canon&&q->count==PAGE-1&&c!='\n')continue; /* reserve terminator */
+        if(canon&&q->count==PAGE-1&&c!='\n')continue;
         if(q->count==PAGE)break;
         ptyput(q,ring,c);if(need)ptyoutput(&p->term,out,echo,c);
         if(canon&&c=='\n')p->ready=q->count;
@@ -803,7 +803,7 @@ static int ptyevents(struct file *f,int events)
 static int ptyopen(uint addr,uint name,uint cap)
 {
     if(!valid(addr,8,1)||(name&&(cap<11||!valid(name,11,1))))return -22;
-    /* Avoid output aliasing; never modify user buffers until all allocation succeeds. */
+
     if(name&&addr<name+11&&name<addr+8)return -22;
     int j;for(j=0;j<NPTY&&ptys[j].node;j++);if(j==NPTY)return -24;
     char tag[2]={'0'+j,0};
@@ -842,7 +842,7 @@ static int ptyctl(int op,uint fd,uint addr,uint arg)
             if(addr!=0)p->q[0]=(struct ptyqueue){0,0};
             wakeio();return 0;
         }
-        if(arg==2){ /* TIOCSCTTY: no stealing, session leader only */
+        if(arg==2){
             if(f->slot||!p->master||cur->pid!=cur->sid||cur->sid==1)return -13;
             if(p->sid&&p->sid!=cur->sid)return -13;
             for(int i=0;i<NPTY;i++)if(ptys+i!=p&&ptys[i].sid==cur->sid)return -13;
@@ -866,7 +866,7 @@ static int ptyctl(int op,uint fd,uint addr,uint arg)
     if(arg&&p->q[0].count&&p->master)return retry();
     if(arg==2||((p->term.lflag^t.lflag)&TCANON)){p->q[1]=(struct ptyqueue){0,0};p->ready=p->eof=0;}
     p->term=t;
-    /* Termios changes invalidate any inter-byte deadline for this slave. */
+
     for(int i=0;i<NP;i++)if(procs[i].tty_read_active){int k=procs[i].tty_read_file;
         if(k>=0&&k<NOPEN&&files[k].refs&&files[k].node==f->node)procs[i].tty_read_active=0;}
     wakeio();return 0;
@@ -904,7 +904,7 @@ static int transfer(struct file *f, int wr, char *d, uint size)
             return peers ? ((f->flags&NONBLOCK)?-11:retry()) : 0;
 		if (size > m)
 			size = m;
-        /* Ring transfer needs at most two contiguous copies. */
+
         uint pos=wr?(n->aux+n->size)%PAGE:(uint)n->aux;
         uint first=PAGE-pos;if(first>size)first=size;
         char *buf=(char*)n->pages[0];
@@ -930,8 +930,8 @@ static int transfer(struct file *f, int wr, char *d, uint size)
 			if (id == 3)
 				return -1;
 			if (id == 0 || id == 4) {
-				/* At 115200 baud, 64 bytes take under one nominal PIT tick.
-				 * Let long writes return to ring 3 between chunks. */
+
+
 				if (size > 64)
 					size = 64;
 				for (uint j = 0; j < size; j++) {
@@ -970,7 +970,7 @@ static int transfer(struct file *f, int wr, char *d, uint size)
 	if (n->type == INFO) {
 		if (wr && cur->uid)return -1;
         if (wr && n->aux == 21 && !n->pid) {
-#ifdef MINIXEL_PANIC_TEST
+#ifdef KINIX_PANIC_TEST
             if (size == 5 && !memcmp(d, "panic", 5))
                 panic("Manual kernel panic requested");
 #endif
@@ -1077,7 +1077,7 @@ static int seekfile(struct file *f, int off, uint whence)
     return f->pos;
 }
 
-/* Extended VFS ABI. Legacy STAT and READDIR keep their existing layout. */
+
 static int fdmetadata(int op, uint fd, uint dst, uint wide)
 {
     if (fd >= NF || cur->fd[fd] < 0) return -9;
@@ -1114,7 +1114,7 @@ static int fdmetadata(int op, uint fd, uint dst, uint wide)
     return 0;
 }
 
-/* Never move a kernel namespace or its descendants. */
+
 static int reserved_tree(int dir)
 {
     int dev = anchor("dev"), kern = anchor("kern"), net = anchor("net");
@@ -1127,8 +1127,8 @@ static int reserved_tree(int dir)
     return 1;
 }
 
-/* All checks precede mutation. Moving a dent requires no allocation;
- * open descriptors remain bound to their original inode. */
+
+
 static int moveentryat(int base,int base2,const char *from,const char *to)
 {
     char a[61], b[61];
@@ -1140,7 +1140,7 @@ static int moveentryat(int base,int base2,const char *from,const char *to)
     int old = entry(src, a), new = entry(dst, b);
     if (old < 0) return -2;
     int ino = names[old].ino;
-    if(nodes[1].diskino&&((src==1&&eq(a,".minixel-root"))||(dst==1&&eq(b,".minixel-root"))))return -16;
+    if(nodes[1].diskino&&((src==1&&(eq(a,".kinix-root")||eq(a,".minixel-root")))||(dst==1&&(eq(b,".kinix-root")||eq(b,".minixel-root")))))return -16;
     if(new>=0&&names[new].ino==ino)return 0;
     if(nodes[ino].diskino||(new>=0&&nodes[names[new].ino].diskino)||nodes[src].diskino||nodes[dst].diskino){
         if(!diskwritable)return -30;
@@ -1168,7 +1168,7 @@ static int moveentryat(int base,int base2,const char *from,const char *to)
     struct inode *n = nodes + ino;
     if (n->type != REG && n->type != DIR && n->type != LNK && n->type != FIFO) return -1;
     if (n->type == DIR) {
-        /* Keep root-level namespace anchors (especially /home) stable. */
+
         if (src == 1 || dst == 1) return -1;
         int d = dst, depth;
         for (depth = 0; depth < ND && d != 1; depth++) {
@@ -1197,9 +1197,9 @@ static int moveentryat(int base,int base2,const char *from,const char *to)
     return 0;
 }
 
-/* Advisory locks belong to the open description, not the fd or PID.
- * A shared/exclusive conversion relinquishes the previous lock before
- * waiting, as on BSD. No global lock table or extra inode references. */
+
+
+
 static int lockfile(int fd, uint flags)
 {
     if (fd<0 || fd>=NF || cur->fd[fd]<0 || (flags&~15u)) return -22;
@@ -1219,7 +1219,7 @@ static int lockfile(int fd, uint flags)
     return 0;
 }
 
-/* Called with interrupts disabled; no user pointer or file reference survives retry. */
+
 static int pollevents(int fd,int events)
 {
     if (fd<0) return 0;
@@ -1238,7 +1238,7 @@ static int pollevents(int fd,int events)
     }
     if(n->type==SOCK)return sockevents(f->slot,events);
     if(n->type==PTY)return ptyevents(f,events);
-    /* Legacy control files have no socket readiness contract. */
+
     if (n->type==NET) return MPOLLERR;
     if (n->type==DEV && n->aux==4 && !serial_available) return MPOLLERR;
     if (rd && (events&MPOLLIN)) {
@@ -1274,9 +1274,9 @@ static int filectl(uint fd,uint cmd,uint value)
     default:return -22;
     }
 }
-/* All input validation precedes mutation; no partial update on EFAULT or
- * invalid nanoseconds. Explicit times require ownership; NOW/NOW also
- * permits writers. Two OMITs are a no-op even without write permission. */
+
+
+
 static int setfiletimes(int ino,uint ptr)
 {
     struct inode *n=nodes+ino;
@@ -1576,7 +1576,7 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
         if(cur->uid)return -1;
         if(n->type!=DIR)return -20;
         if(!permitted(n,1))return -13;
-        /* Confine relative paths immediately, even when the old cwd was outside. */
+
         int old=cur->cwd,oldroot=cur->root;
         n->refs+=2;cur->root=cur->cwd=i;
         nodes[old].refs--;collect(old);
@@ -1631,7 +1631,7 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 		if (d < 1 || !permitted(nodes+d,3) || (e = entry(d, last)) < 0 || names[e].ino != i)
 			return -1;
 		if(!mayremove(d,i))return -13;
-        if(d==1&&nodes[1].diskino&&(n->type==DIR||eq(last,".minixel-root")))return -16;
+        if(d==1&&nodes[1].diskino&&(n->type==DIR||eq(last,".kinix-root")||eq(last,".minixel-root")))return -16;
 		if (op == RMDIR) {
 			if (n->type != DIR)return -20;
             if(n->refs)return -16;
@@ -1641,7 +1641,7 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 		} else if (n->type == DIR)
 			return -21;
         if(n->diskino){
-            if(!nodes[d].diskino)return -16; /* mount root */
+            if(!nodes[d].diskino)return -16;
             return diskremove(d,i,e,last);
         }
         detach(e);
@@ -1787,8 +1787,8 @@ void storedevice(void)
 		panic("storage device");
 }
 
-/* MINIX V3 read-only mount. Only namespace metadata is indexed in RAM;
- * regular file and symbolic link data is read on demand from the disk. */
+
+
 static struct minixfs minixvolume;
 static int minixcontents(uint id,uint off,void *dst,uint n)
 {
@@ -1818,12 +1818,12 @@ static int minixnode(int dir,const char *name,uint id,const struct minixino *ino
 }
 int minixmount(uint sectors,int (*readsector)(uint,void *))
 {
-    if(diskcontents||entry(1,"minixel")>=0)return -16;
+    if(diskcontents||entry(1,"kinix")>=0)return -16;
     int r=minixopen(&minixvolume,sectors,readsector);if(r<0)return r;
     struct minixino ino;
     if(minixinode(&minixvolume,1,&ino)<0)return -5;
-    int root=minixnode(1,"minixel",1,&ino);if(root<0)return root;
-    /* aux marks scanned directories only during mount. */
+    int root=minixnode(1,"kinix",1,&ino);if(root<0)return root;
+
     for(;;){
         int d=0;
         for(int i=2;i<NN;i++)if(nodes[i].diskino&&nodes[i].type==DIR&&!nodes[i].aux){d=i;break;}
@@ -1860,15 +1860,15 @@ int minixmount(uint sectors,int (*readsector)(uint,void *))
     }
     diskcontents=minixcontents;return 0;
 fail:
-    /* No user can observe a partial mount (boot-time only). */
+
     for(int i=0;i<ND;i++)if(names[i].ino&&nodes[names[i].ino].diskino)detach(i);
     memset(&minixvolume,0,sizeof(minixvolume));return r;
 }
 
-/* Promote an installer-populated volume before PID 1 starts. Keep the
- * synthetic device, kernel and process trees; they are never disk objects.
- * All validation precedes namespace changes. Older data-only disks retain
- * their /minixel mount. */
+
+
+
+
 static void discardtree(int id)
 {
     for(int j=0;j<ND;j++)if(names[j].ino&&names[j].dir==id){
@@ -1878,14 +1878,15 @@ static void discardtree(int id)
 }
 int minixroot(void)
 {
-    int e=entry(1,"minixel");if(e<0)return 0;
+    int e=entry(1,"kinix");if(e<0)return 0;
     int root=names[e].ino;
-    if(nodes[root].diskino!=1||entry(root,".minixel-root")<0)return 0;
-    const char *dirs[]={"bin","etc","home","usr","var","tmp","minixel",0};
+    if(nodes[root].diskino!=1||(entry(root,".kinix-root")<0&&entry(root,".minixel-root")<0))return 0;
+    const char *dirs[]={"bin","etc","home","usr","var","tmp",0};
     const char *pseudo[]={"dev","kern","proc",0};
     for(int j=0;dirs[j];j++){
         int x=entry(root,dirs[j]);if(x<0||nodes[names[x].ino].type!=DIR)return -5;
     }
+    {int x=entry(root,"kinix");if(x<0)x=entry(root,"minixel");if(x<0||nodes[names[x].ino].type!=DIR)return -5;}
     int bin=names[entry(root,"bin")].ino;
     const char *programs[]={"init","sh",0};
     for(int j=0;programs[j];j++){
@@ -1908,8 +1909,8 @@ int minixroot(void)
     return 1;
 }
 
-/* Writable volumes are explicitly enabled by storage after checking the
- * installer marker. RAM namespace changes become visible after disk commit. */
+
+
 static int (*diskmark)(int);
 static uint diskorphans;
 static int minixstart(void)
@@ -1987,8 +1988,8 @@ static int minixvcreate(int dir,const char *name,int type,int mode,const char *t
     r=minixfinish(r);if(r<0){detach(entry(dir,name));return r;}
     nodes[v].diskino=id;minixrefresh(v,&ino);minixrefresh(dir,&parent);return v;
 }
-/* A zero-link open inode is retained on disk. The volume remains dirty
- * until its last descriptor closes, so a crash requires offline fsck. */
+
+
 static int minixunlinkino(int id,struct minixino *ino)
 {
     if(ino->links){minixstamp(ino,0);return minixsave(&minixvolume,nodes[id].diskino,ino);}
@@ -1997,8 +1998,8 @@ static int minixunlinkino(int id,struct minixino *ino)
         if(!r)diskorphans++;
         return r;
     }
-    /* The journaled drop re-reads the inode and requires its on-disk link
-     * count to be zero, so persist the unlink before reclaiming it. */
+
+
     int r=minixsave(&minixvolume,nodes[id].diskino,ino);
     if(r<0)return r;
     return minixdropino(&minixvolume,nodes[id].diskino,ino);
@@ -2027,7 +2028,7 @@ static int minixvremove(int dir,int id,int ent,const char *name)
     if(!r){minixstamp(&parent,1);r=minixsave(&minixvolume,nodes[dir].diskino,&parent);}
     r=minixfinish(r);if(r<0)return r;
     minixrefresh(dir,&parent);minixrefresh(id,&ino);
-    if(!nodes[id].refs&&!ino.links)nodes[id].diskino=0; /* already freed */
+    if(!nodes[id].refs&&!ino.links)nodes[id].diskino=0;
     detach(ent);return 0;
 }
 static int minixvlink(int dir,int id,const char *name)

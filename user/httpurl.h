@@ -1,4 +1,4 @@
-/* Resolve an HTTP Location into a separate output buffer. */
+
 static int urlappend(char **out,char *end,const char *first,const char *last)
 {
     if(last-first>end-*out)return -1;
@@ -42,7 +42,7 @@ static int httpredirect(char *dst,int cap,const char *base,const char *ref)
         ref=stop;
     }
     if(out==root){if(out==end)return -1;*out++='/';}
-    /* Remove literal dot segments before appending the query. */
+
     char *read=root,*write=root;
     while(read<out){
         char *segment=++read;

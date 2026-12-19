@@ -6,9 +6,9 @@ mcc --archive file.o ... -o library.mxa
 mcc --version
 
 MCC 0.6-experimental is a bounded native C subset compiler, preprocessor,
-static linker and archive writer for MINIXEL i386. No external cpp,
+static linker and archive writer for KINIX i386. No external cpp,
 assembler, linker, libc or libgcc is used by generated programs. The
-compiler itself uses MINIXEL's existing native runtime. Output files are
+compiler itself uses KINIX's existing native runtime. Output files are
 not overwritten. Default executable output is a.out. -E writes to stdout
 or a new file. -c emits MXO3; --link emits ELF32 with RX text and RW data.
 
@@ -36,7 +36,7 @@ Object/function/variadic macros, recursion protection, stringification,
 token paste, nested macro expansion, #include, #define, #undef, #if,
 #ifdef, #ifndef, #elif, #else, #endif, #error, #line, #pragma once,
 64-bit conditional arithmetic, trigraphs, line splicing, comments,
-__FILE__, __LINE__, __MINIXEL__, __MCC__, -I, -D, -U and -E.
+__FILE__, __LINE__, __KINIX__, __MCC__, -I, -D, -U and -E.
 Quoted includes search the physical including directory first, then -I,
 then /usr/include. Angle includes search -I then /usr/include.
 Standard headers are not supplied. Expanded compiler diagnostics refer

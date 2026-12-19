@@ -22,7 +22,7 @@ static int expand(struct walk*w,const char*prefix,const char*p,int depth){
  if(!*p){struct stat st;if(stat(*prefix?prefix:".",&st))return 0;return save(w,*prefix?prefix:".",S_ISDIR(st.st_mode));}
  char pat[PATH_MAX];size_t n=strcspn(p,"/");if(n>=sizeof(pat))return GLOB_NOSPACE;memcpy(pat,p,n);pat[n]=0;
  const char*next=p+n;int trailing=*next!=0;while(*next=='/')next++;
- /* Literal components, including . and .., are resolved by the kernel. */
+
  char literal[PATH_MAX];int meta=0,k=0;for(size_t i=0;i<n;i++){char c=pat[i];if(c=='\\'&&!(w->flags&GLOB_NOESCAPE)&&i+1<n)c=pat[++i];else if(c=='*'||c=='?'||c=='[')meta=1;literal[k++]=c;}literal[k]=0;
  char path[PATH_MAX];struct stat st;
  if(!meta){if(join(path,prefix,literal))return GLOB_NOSPACE;if(stat(path,&st))return 0;if(trailing&&!S_ISDIR(st.st_mode))return 0;if(*next)return expand(w,path,next,depth+1);if(trailing&&path[strlen(path)-1]!='/'){if(strlen(path)+1>=PATH_MAX)return GLOB_NOSPACE;strcat(path,"/");}return save(w,path,S_ISDIR(st.st_mode));}

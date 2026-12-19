@@ -1,7 +1,7 @@
-MINIXEL libc ABI 84 SDK
+KINIX libc ABI 84 SDK
 
 Static, single-threaded library for MCC and its private ABI. Original
-MINIXEL OS glue, stdio, allocator, libm and startup, with selected pinned
+KINIX OS glue, stdio, allocator, libm and startup, with selected pinned
 Picolibc portable implementations. Target ports do not link the host libc.
 
 Build: python3 tools/mxlibc.py --stage --replace-sdk

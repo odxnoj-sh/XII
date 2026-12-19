@@ -8,5 +8,5 @@ def measure():
                 kernel_loadable_bytes=sum(int(v[4],16) for v in load),kernel_static_memory=sum(int(v[5],16) for v in load),
                 allocator_bitmaps=symbols['avail']+symbols['busy'],trace_ring=symbols['ring'],
                 userspace=sum(p.stat().st_size for p in Path('build/bin').iterdir()),root_archive=Path('build/root').stat().st_size,
-                iso=Path('dist/minixel.iso').stat().st_size,virtual_disk=Path('dist/minixel.img').stat().st_size)
+                iso=Path('dist/kinix.iso').stat().st_size,virtual_disk=Path('dist/kinix.img').stat().st_size)
 if __name__=='__main__': print(json.dumps(measure(),indent=2))

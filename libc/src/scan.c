@@ -5,8 +5,8 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdint.h>
-/* Byte-oriented C-locale scanf. A single lookahead is returned to the stream.
- * No long double or wide conversions: MCC has no long double ABI yet. */
+
+
 struct input {FILE*f;const unsigned char*s;int look,have,count;};
 static int peek(struct input*i){if(!i->have){i->look=i->f?fgetc(i->f):*i->s?*i->s:EOF;i->have=1;}return i->look;}
 static int take(struct input*i){int c=peek(i);if(c!=EOF){if(!i->f)i->s++;i->count++;i->have=0;}return c;}

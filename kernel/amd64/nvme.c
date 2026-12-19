@@ -1,7 +1,7 @@
 #include "platform.h"
 
-/* NVM Express Base 2.x controller registers, queue entries and Admin commands.
- * One outstanding command per queue, one page per transfer, polling only. */
+
+
 #define DEPTH 4
 struct sqe {
 	uint8_t opcode,flags;
@@ -62,7 +62,7 @@ static int nvme_sector(uint64_t lba,void *dst)
 {
 	if (lba>=sectors || !submit(&io,(struct sqe){.opcode=2,.nsid=nsid,.prp1=(uintptr_t)buffer,
 		.cdw={(uint32_t)lba,(uint32_t)(lba>>32),0}})) {
-		sectors=0; /* No slot or DMA-buffer reuse after a timeout. */
+		sectors=0;
 		return -1;
 	}
 	for (size_t i=0;i<512;i++) ((uint8_t *)dst)[i]=buffer[i];
@@ -93,14 +93,14 @@ void nvme_probe(uint64_t config)
 	if (!ready(0)) return;
 	volatile uint16_t *command=physical_window(config+4,1);
 	*command|=4;
-	wr(0x0c,UINT32_MAX); /* No MSI or INTx delivery needed. */
+	wr(0x0c,UINT32_MAX);
 	admin.phase=io.phase=1; io.id=1;
 	wr(0x24,((DEPTH-1)<<16)|(DEPTH-1));
 	wr(0x28,(uintptr_t)admin.sq); wr(0x2c,0);
 	wr(0x30,(uintptr_t)admin.cq); wr(0x34,0);
 	wr(0x14,(4u<<20)|(6u<<16)|1);
 	if (!ready(1)) return;
-	/* Request one queue pair, then create contiguous CQ1 and SQ1. */
+
 	if (!submit(&admin,(struct sqe){.opcode=9,.cdw={7,0}}) ||
 	    !submit(&admin,(struct sqe){.opcode=5,.prp1=(uintptr_t)io.cq,.cdw={((DEPTH-1)<<16)|1,1}}) ||
 	    !submit(&admin,(struct sqe){.opcode=1,.prp1=(uintptr_t)io.sq,.cdw={((DEPTH-1)<<16)|1,0x10001}})) return;

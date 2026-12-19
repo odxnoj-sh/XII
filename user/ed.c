@@ -65,7 +65,7 @@ static int address(char **s)
 	return n;
 }
 
-/* Save through a unique sibling, preserving the previous file on failure. */
+
 static int save(const char *name){
  struct stat st;int exists=stat(name,&st)==0;
  if(exists&&(st.type!=REG||!(st.mode&0200)))return -1;

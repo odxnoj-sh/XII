@@ -39,7 +39,7 @@ int timer_start(void)
 	__cpuid(1,a,b,c,d);
 	if (!(d&(1u<<9))) return 0;
 	asm volatile("rdmsr":"=a"(a),"=d"(d):"c"(0x1b));
-	if ((a&0xc00)!=0x800) return 0; /* xAPIC enabled in MMIO mode */
+	if ((a&0xc00)!=0x800) return 0;
 	lapic=(((uint64_t)d<<32)|a)&0x000ffffffffff000ULL;
 	volatile uint32_t *local=physical_window(lapic,1);
 	if (!local) return 0;
@@ -56,7 +56,7 @@ int timer_start(void)
 		uint32_t route=32;
 		if ((timer_flags&3)==3) route|=1u<<13;
 		if (((timer_flags>>2)&3)==3) route|=1u<<15;
-		/* PIT channel 0, same 100 Hz divisor as the i686 scheduler. */
+
 		out(0x21,255); out(0xa1,255);
 		io_write(io,index,route|(1u<<16)); io_write(io,index+1,dest);
 		out(0x43,0x36); out(0x40,11932&255); out(0x40,11932>>8);
@@ -71,14 +71,14 @@ void timer_ack(void)
 	local[0xb0/4]=0;
 }
 
-/* PS/2 keyboard (i8042), polled. The AMD64 IDT/IOAPIC path routes only
- * the PIT timer (vector 32 above); there is no IRQ1 gate and the legacy
- * PICs stay masked. Stdin reads for fd 0 already retry on every timer
- * tick while blocked in IO_WAIT, so polling the controller there -- as
- * the i686 scheduler also does in proc.c -- delivers keys without IRQ
- * routing. The IRQ1/IRQ12 enable bits are therefore left clear in the
- * controller configuration; only Set 1 translation is requested, which
- * matches the keybyte tables shared with the i686 kernel in hw.c. */
+
+
+
+
+
+
+
+
 static int kbd_ok;
 int graphics;
 static uint8_t inb(uint16_t port)

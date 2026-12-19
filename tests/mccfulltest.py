@@ -157,8 +157,8 @@ def run(sanitize=False):
             print(group,len(cases),'generated ELF32 programs: PASS',flush=True)
         result(compile('staticstr','int f(int i){static const char *s[]={"abc","xyz"};static const char *p="hello";return s[i][0]+p[0]-182;}int main(void){return f(1);}'))
         print('Block-scope static string pointer initializers: PASS',flush=True)
-        # Shared 64-bit helper must remain reachable after dead-function removal,
-        # including when its first use was in an unused static function.
+
+
         for i, source in enumerate((
             'static unsigned long long dead(unsigned long long x){return x*3ULL;}'
             'unsigned long long keep(unsigned long long x){return x+2ULL;}'
@@ -201,7 +201,7 @@ def run(sanitize=False):
                 checks.append(f'if(({a}ULL {op} {b}ULL)!={want}ULL)return {j+1};')
             result(compile('rand'+str(i),'int main(void){'+''.join(checks)+'return 42;}'))
         print('64 seeded wide arithmetic comparisons: PASS',flush=True)
-        # Compare initialized object bytes against GCC i386 (no 32-bit libc needed).
+
         for typ,suffix,limits in [('float','f',(-40,35)),('double','',(-300,300))]:
             values=['0.0','-0.0','1.0','0.1','0x1.8p-10','0x1.fffffep10']
             values += [f'{rng.randrange(1,10**12)}.{rng.randrange(10**8):08d}e{rng.randint(*limits)-12}' for _ in range(48)]

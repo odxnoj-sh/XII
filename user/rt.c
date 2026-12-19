@@ -1,5 +1,5 @@
 #include "u.h"
-#ifndef MINIXEL_AMD64
+#ifndef KINIX_AMD64
 char **env;
 int sys(int n, uint a, uint b, uint c)
 {
@@ -104,7 +104,7 @@ int show(const char *s)
 	return r;
 }
 
-#ifndef MINIXEL_AMD64
+#ifndef KINIX_AMD64
 char *getenv(const char *n)
 {
 	for (char **p = env; *p; p++) {
@@ -158,7 +158,7 @@ int run(char **av, char **ev)
 	}
 	return -1;
 }
-#ifndef MINIXEL_AMD64
+#ifndef KINIX_AMD64
 struct chunk {uint bytes;int free;struct chunk*next;} __attribute__((aligned(8)));
 static struct chunk*heap;
 void *sbrk(int delta){return (void*)S(SBRK,delta,0,0);}

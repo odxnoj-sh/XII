@@ -1,4 +1,4 @@
-"""Native compiler integration checks, executed in a MINIXEL guest."""
+"""Native compiler integration checks, executed in a KINIX guest."""
 
 def compiler(g, expect, includes):
     includes(g.cmd('mcc --version'), 'mcc 0.6-experimental')
@@ -27,7 +27,7 @@ def compiler(g, expect, includes):
         "if(s==8&&(a[63]^0xf)==0&&('A'|1)==65&&~0==-1)return 43;return 99;}",
     ]
     for i,line in enumerate(source):
-        # printf-free shell quoting; character literal represented in double quotes.
+
         expect(g.cmd('echo "'+line+'" '+('>>' if i else '>')+'/tmp/mcc-array.c'),'')
     expect(g.cmd('mcc /tmp/mcc-array.c -o /tmp/mcc-array; echo $?'),'0\n')
     expect(g.cmd('/tmp/mcc-array; echo $?'),'43\n')

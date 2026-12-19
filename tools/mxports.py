@@ -8,9 +8,9 @@ from mxlibc import ROOT, build, invoke
 from mxlibctest import Kernel
 from mccemu import CPU
 SBASE_DEFAULT=('cat','cmp','head','uniq','echo','true','false','basename','dirname','sleep')+('pwd','printenv','unlink','link','rmdir','yes','tty','env','tee','comm','grep','wc','split','sponge','seq')
-# Pinned michaelforney/sbase c546c3a5724c81cee9a11d816a38ccdf17472129.
-# bc is excluded because the pinned tree ships only bc.y and no yacc is
-# available in the build environment; tftp is networking and excluded.
+
+
+
 SBASE_ALL=('basename','cal','cat','chgrp','chmod','chown','chroot','cksum',
  'cmp','cols','comm','cp','cron','cut','date','dc','dd','dirname','du',
  'echo','ed','env','expand','expr','false','find','flock','fold','getconf',
@@ -24,8 +24,8 @@ SBASE_ALL=('basename','cal','cat','chgrp','chmod','chown','chroot','cksum',
  'unlink','uudecode','uuencode','wc','which','whoami','xargs','xinstall','yes')
 MINIZ_REV='293d4db1b7d0ffee9756d035b9ac6f7431ef8492'
 MINIZ=('miniz.c','miniz_tdef.c','miniz_tinfl.c','miniz.h','miniz_common.h','miniz_tdef.h','miniz_tinfl.h','miniz_zip.h')
-# Keep comments, literals and include names untouched. Rewrite long identifier
-# tokens consistently in the isolated copy, including macro identifiers.
+
+
 TOK=re.compile(r'/\*[\s\S]*?\*/|//[^\n]*|"(?:\\[\s\S]|[^"\\])*"|\'(?:\\[\s\S]|[^\'\\])*\'|[A-Za-z_]\w*',re.ASCII)
 def shorten(sources):
     ids={t.group() for s in sources.values() for t in TOK.finditer(s) if re.fullmatch(r'[A-Za-z_]\w*',t.group(),re.ASCII)}
@@ -40,8 +40,8 @@ def shorten(sources):
 def sbase(mcc,crt,lib,d,names=None):
     s=ROOT/'ports/sbase'; out={}
     inc=('-I',ROOT/'libc/include','-I',s,'-I',d)
-    # The pinned tree contains only bc.y. There is no yacc in the build
-    # environment, so bc is not built and is not silently replaced.
+
+
     generated=d/'getconf.h'
     if not generated.exists():
         script=s/'scripts/getconf.sh'
@@ -51,7 +51,7 @@ def sbase(mcc,crt,lib,d,names=None):
         generated.write_text(p.stdout)
     def compile_one(src,objpath):
         invoke(mcc,'-c',*inc,src,'-o',objpath);return objpath
-    # libutf and libutil are built once from the pinned upstream sources.
+
     utf=[]
     for src in sorted((s/'libutf').glob('*.c')):
         utf.append(compile_one(src,d/('utf-'+src.stem+'.o')))
@@ -61,10 +61,10 @@ def sbase(mcc,crt,lib,d,names=None):
     util=[]
     for src in sorted((s/'libutil').glob('*.c')):
         if src.name=='reallocarray.c':
-            # MINIXEL libc already provides POSIX reallocarray. Build the
-            # identically licensed glue copy so the sbase helpers (and only
-            # their public BSD spelling) remain available without a
-            # duplicate definition when the static libc archive is linked.
+
+
+
+
             src=s/'glue/reallocarray.c'
         util.append(compile_one(src,d/('util-'+src.stem+'.o')))
     utilab=d/'libutil.mxa'
@@ -91,7 +91,7 @@ def sbase(mcc,crt,lib,d,names=None):
         p=d/name
         if p.exists():p.unlink()
         invoke(mcc,'--link',*objs,utfab,utilab,crt,lib,'-o',p)
-        # Keep the historical mapping key while allowing plain staged names.
+
         out['sbase-'+name]=p
         print(name,'MCC compile/link PASS',p.stat().st_size,'bytes',flush=True)
     return out
@@ -171,12 +171,12 @@ def miniz(mcc,crt,lib,d,upstream):
         if data!=committed:raise RuntimeError('miniz worktree differs from pinned blob: '+n)
         original[n]=data
     sources={n:original[n].decode('utf-8') for n in MINIZ}
-    # The CMake-generated export header is not in the upstream source tree.
+
     sources['miniz_export.h']='#ifndef MINIZ_EXPORT_H\n#define MINIZ_EXPORT_H\n#define MINIZ_EXPORT\n#endif\n'
     sources['mz.c']=(ROOT/'ports/miniz/mz.c').read_text()
     sourcehash={n:hashlib.sha256(v.encode()).hexdigest() for n,v in sources.items()}
-    # Force configuration via a header before all source includes; -D accepts
-    # only short names in this MCC version, hence configure before renaming.
+
+
     cfg='''#define MINIZ_NO_ARCHIVE_APIS 1
 #define MINIZ_NO_STDIO 1
 #define MINIZ_NO_TIME 1
@@ -185,9 +185,9 @@ def miniz(mcc,crt,lib,d,upstream):
 #define MINIZ_USE_UNALIGNED_LOADS_AND_STORES 0
 '''
     sources['mx_config.h']=cfg
-    # MCC's current 4KiB local frame limit cannot fit tinfl_decompressor.
-    # The three optional whole-buffer/callback convenience routines are not
-    # used by mz_compress2/mz_uncompress2. Keep the actual core inflater.
+
+
+
     infl=sources['miniz_tinfl.c'];start=infl.find('void *tinfl_decompress_mem_to_heap(')
     end=infl.find('#ifndef MINIZ_NO_MALLOC',start)
     if start<0 or end<0 or 'tinfl_decompress_mem_to_mem(' not in infl[start:end] or 'tinfl_decompress_mem_to_callback(' not in infl[start:end]:
@@ -222,7 +222,7 @@ def miniz(mcc,crt,lib,d,upstream):
         objects.append(o)
     exe=d/'mz';invoke(mcc,'--link',*objects,crt,lib,'-o',exe)
     print('miniz frontend MCC compile/link PASS',flush=True)
-    # Same frontend and library, with bounded buffers for interpreter execution.
+
     testobj=d/'mztest.o';testexe=d/'mztest'
     invoke(mcc,'-c','-DMAX_RAW=4096','-DMAX_INPUT=8192','-I',ROOT/'libc/include','-I',s,s/'mz.c','-o',testobj)
     invoke(mcc,'--link',*objects[:3],testobj,crt,lib,'-o',testexe)
@@ -232,7 +232,7 @@ def miniz(mcc,crt,lib,d,upstream):
 def mztest(exe):
     def run(mode,data,existing=None,expected=0):
         c=CPU(exe.read_bytes(),argv=[b'mz',mode.encode(),b'/a',b'/b']);k=Kernel(c)
-        # miniz's compressor state can exceed the ordinary 64KiB model heap.
+
         k.cap=2*1024*1024;k.heap.extend(bytes(k.cap-len(k.heap)))
         for i,(lo,hi,buf,flags) in enumerate(c.mem):
             if buf is k.heap:c.mem[i]=(lo,lo+k.cap,buf,flags);break
@@ -246,7 +246,7 @@ def mztest(exe):
             else:assert bytes(k.files['/b'])==existing
             return b''
         return bytes(k.files['/b'])
-    payload=b'MINIXEL\x00'*20+bytes(range(64))
+    payload=b'KINIX\x00'*20+bytes(range(64))
     compressed=run('c',payload);assert zlib.decompress(compressed)==payload
     assert run('d',zlib.compress(payload,6))==payload
     assert zlib.decompress(run('c',b''))==b''
@@ -269,7 +269,7 @@ def bearssl(mcc,crt,lib,d,archive):
     source=d/'bearssl-0.6'
     objects=[]
     flags=['-I',ROOT/'libc/include','-I',source/'inc','-I',source/'src']
-    # Use MCC's lazy archive linking. Each shard fits its 2 MiB object limit.
+
     for f in sorted((source/'src').rglob('*.c')):
         o=d/('br-'+f.stem+'.o')
         invoke(mcc,'-c',*flags,f,'-o',o)
@@ -334,7 +334,7 @@ def main():
     if a.output_dir and not (ROOT/a.output_dir).resolve().is_relative_to(ROOT/'build'):ap.error('--output-dir must be within build/')
     if a.only=='bearssl' and not a.bearssl_archive:ap.error('--bearssl-archive is required')
     if a.only=='miniz' and a.miniz_source is None:ap.error('--miniz-source is required for miniz')
-    # Keep build directories (including miniz's adapted source) for debugging.
+
     parent=ROOT/'build/ports';parent.mkdir(parents=True,exist_ok=True);d=Path(tempfile.mkdtemp(prefix=a.only+'-',dir=parent)).resolve();print('build directory:',d,flush=True)
     mcc,crt,lib=build(d,a.sanitize)
     if a.only=='sbase':out=sbase(mcc,crt,lib,d,SBASE_ALL if a.all else SBASE_DEFAULT);sbtest(out)
@@ -355,7 +355,7 @@ def main():
     if a.output_dir:
         dest=(ROOT/a.output_dir).resolve()
         publish(out,dest,replace=True,strip_prefix=True)
-        # Make grouped output targets must advance even when bytes are unchanged.
+
         for name in out:
             (dest/name.removeprefix("sbase-")).touch()
     print('QEMU execution not performed by this tool.',flush=True)

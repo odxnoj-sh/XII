@@ -6,9 +6,9 @@ from pathlib import Path
 from size import measure
 if not shutil.which("qemu-system-i386"):
     raise SystemExit("QEMU unavailable: guest acceptance tests NOT RUN")
-iso=Path('dist/minixel.iso')
+iso=Path('dist/kinix.iso')
 results=[]
-GREETING="Welcome to MINIXEL!\nType help for available commands.\n"
+GREETING="Welcome to KINIX!\nType help for available commands.\n"
 def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 class Guest:
@@ -102,17 +102,17 @@ def foreground_interrupt():
         out=g.prompt()
         includes(out,line+'\n','^C\n')
         expect(g.cmd('echo $?'),'130\n')
-        expect(g.cmd('sleep 1'),'') # allow init to reap orphaned descendants
+        expect(g.cmd('sleep 1'),'')
         listing=g.cmd('ps');assert 'sleep' not in listing, listing
         expect(g.cmd('echo alive'),'alive\n')
-    # Idle Ctrl-C must not terminate the shell.
+
     g.p.stdin.write(b'\x03');g.p.stdin.flush()
     expect(g.prompt(),'^C\n')
     expect(g.cmd('echo $?'),'130\n')
 
 def installed_bin_names():
-    # Ask make for the explicit manifest used by the root-image recipe,
-    # rather than enumerating potentially stale build/bin artifacts.
+
+
     args = ['make', '-s', '--no-print-directory']
     config = Path('build/mxbase-config')
     if config.is_file():
@@ -140,7 +140,7 @@ def inspect():
     assert int(vals['free'])+int(vals['allocated'])==int(vals['usable'])
     assert int(vals['usable'])+int(vals['reserved'])==int(vals['total'])
 def fetch():
-    out=g.cmd('fetch -n');includes(out,'root@minixel','os:','kernel:','arch:','cpu:','uptime:','memory:','shell:','procs:')
+    out=g.cmd('fetch -n');includes(out,'root@kinix','os:','kernel:','arch:','cpu:','uptime:','memory:','shell:','procs:')
     assert '/\\__' not in out
     art=Path('root/usr/share/misc/mascot')
     if not art.exists():art=Path('root/usr/share/misc/mascot-default')
@@ -163,19 +163,19 @@ def fetch():
         row=full[row_idx];label=labels[row_idx-1]
         assert row.startswith(" "+line),row
         assert row[1+len(line):row.index(label)]==' '*(label_col-1-cells(line)),row
-    includes('\n'.join(full),'root@minixel','i686','/bin/sh')
+    includes('\n'.join(full),'root@kinix','i686','/bin/sh')
     vertical=g.cmd('fetch -v').splitlines()
     expect(vertical[:len(logo_lines)],logo_lines)
-    includes('\n'.join(vertical[len(logo_lines):]),'root@minixel','i686','/bin/sh')
-    # The msh environment must not silently change the default layout.
-    env_rows=g.cmd('export MINIXEL_MSH=1; fetch').splitlines()
+    includes('\n'.join(vertical[len(logo_lines):]),'root@kinix','i686','/bin/sh')
+
+    env_rows=g.cmd('export KINIX_MSH=1; fetch').splitlines()
     assert len(env_rows)>=2+len(logo_lines)
     for row,line in zip(env_rows[2:],logo_lines):assert row.startswith(" "+line)
-    # Framebuffer (VGA text) pixels: decode screendump cells (9x16 pitch,
-    # 8x16 glyphs) into code points and verify the mascot, alignment,
-    # mixed/invalid UTF-8, wrapping and scrolling on the actual screen.
-    # Data lines go through head(1) reading raw stdin into a file and
-    # cat(1) back out, because the shell line editor filters typed bytes.
+
+
+
+
+
     blob=bytes.fromhex(Path('font/unicode.hex').read_text())
     acount=struct.unpack('<I',blob[:4])[0]
     consolefont=Path('build/consolefont').read_bytes()
@@ -240,7 +240,7 @@ def fetch():
     assert findin(screen,wantfor('AFTERCLEAR'))==[1],findin(screen,wantfor('AFTERCLEAR'))
     assert not findin(screen,wantfor('BEFORECLEAR'))
     assert not findin(screen,wantfor('[2J[H'))
-    expect(g.cmd('export MINIXEL_MSH='),'')
+    expect(g.cmd('export KINIX_MSH='),'')
 
 def core_stress():
     expect(g.cmd('mkdir /tmp/clean; mkdir /tmp/clean/a; mkdir /tmp/clean/a/b; echo payload >/tmp/clean/a/b/f; cp /tmp/clean/a/b/f /tmp/clean/a; mv /tmp/clean/a/b /tmp/clean/b; cat /tmp/clean/a/f /tmp/clean/b/f'),'payload\npayload\n')
@@ -248,7 +248,7 @@ def core_stress():
     expect(g.cmd('rm -rf /tmp/clean; echo $?; test -e /tmp/clean; echo $?; rm -f /tmp/absent; echo $?'),'0\n1\n0\n')
     expect(g.cmd('echo first >/tmp/src; echo second >/tmp/dst; cp /tmp/src /tmp/dst; cat /tmp/dst; rm /tmp/src /tmp/dst'),'first\n')
     includes(g.cmd('rm -rf /; echo $?; test -d /bin; echo $?'),'1\n0\n')
-    # Use the kernel's own counters: each command has returned and its child was reaped.
+
     def pages():
         return int(dict(line.split() for line in g.cmd('cat /kern/files').splitlines())['regular_ram_pages'])
     before=pages()
@@ -271,10 +271,10 @@ def text():
     expect(g.cmd('cat /tmp/output | od'),'7a 0a \n')
     files=' '.join(f'/tmp/tee-{i}' for i in range(21))
     expect(g.cmd(f"printf 'payload\\n' | tee {files}; echo $?; cat /tmp/tee-0 /tmp/tee-20"),'payload\n0\npayload\npayload\n')
-    # Upstream tee opens every destination until the kernel's NF limit is
-    # reached, reports failures, keeps writing to the descriptors it did
-    # open, and exits 1.  Use 40 names so the 32-fd limit is definitely
-    # exceeded instead of assuming a small implementation-specific cap.
+
+
+
+
     files=' '.join(f'/tmp/tee2-{i}' for i in range(40))
     out=g.cmd(f"printf 'payload\\n' | tee {files}; echo $?; cat /tmp/tee2-0")
     includes(out,'tee: open /tmp/tee2-29: Too many open files\n',
@@ -286,7 +286,7 @@ def text():
 def documented():
     out = g.cmd('help')
     includes(out,
-             'MINIXEL installed commands (* = manual):',
+             'KINIX installed commands (* = manual):',
              'Builtins:',
              '* documented;')
 
@@ -323,7 +323,7 @@ def documented():
              'cat [file ...]', 'fetch [-l | -n | -v]',
              'cd [directory]', 'exit [status]', 'export NAME=value')
 def extras():
-    includes(g.cmd('help'),'MINIXEL installed commands (* = manual):','help*','Builtins: cd* exit* export*')
+    includes(g.cmd('help'),'KINIX installed commands (* = manual):','help*','Builtins: cd* exit* export*')
     includes(g.cmd('help ls'),'ls [-al] [path ...]')
     expect(g.cmd('test -e /bin/welcome; echo $?; sh -c true; echo $?'),'1\n0\n')
     expect(g.cmd("printf 'abc\\ndef\\n' | rev"),'cba\nfed\n')
@@ -346,7 +346,7 @@ def basic():
     expect(g.cmd('cat /bin/sh | wc -c'),str(Path('build/bin/sh').stat().st_size)+'\n')
     expect(g.cmd('cat /dev/null | wc -c'),'0\n')
     expect(g.cmd('echo serial >/dev/serial'),'serial\n')
-    t=g.cmd('ps; mem; uptime; uname; uname -m');includes(t,'1 /bin/init','allocated ','seconds ','MINIXEL\ni686\n')
+    t=g.cmd('ps; mem; uptime; uname; uname -m');includes(t,'1 /bin/init','allocated ','seconds ','KINIX\ni686\n')
 def shell():
     expect(g.cmd("echo 'café猫'"),'café猫\n')
     expect(g.cmd('export MINIX=works; echo "$MINIX"\'!\'; false && echo bad; false || true; echo $?'),'works!\n0\n')
@@ -359,10 +359,10 @@ def shell():
     expect(g.cmd('echo hi >/tmp/first >/tmp/second; wc -c /tmp/first; cat /tmp/second'), '0 /tmp/first\nhi\n')
     expect(g.cmd('echo 2 >/tmp/arg; cat /tmp/arg'), '2\n')
     expect(g.cmd('echo "2">/tmp/quoted; cat /tmp/quoted'), '2\n')
-    expect(g.cmd('echo hi 9>/tmp/unsupported; echo $?'), '')  # syntax error aborts this command line
+    expect(g.cmd('echo hi 9>/tmp/unsupported; echo $?'), '')
     expect(g.cmd('echo $?'), '2\n')
 def persist():
-    disk=Path(tmp)/'home.img';shutil.copyfile('dist/minixel.img',disk)
+    disk=Path(tmp)/'home.img';shutil.copyfile('dist/kinix.img',disk)
     with Guest(tmp,8,disk) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('mkdir /home/d; echo first >/home/d/a; ln /home/d/a /home/b; sync; echo second >/home/d/a; sync; echo uncommitted >/home/d/a; cat /kern/storage'),'state ready\nsubtree /home\ngeneration 2\ncapacity_bytes 1048576\n')
@@ -377,7 +377,7 @@ def persist():
         expect(vm.prompt(),'');includes(vm.cmd('cat /kern/storage; sync; echo $?'),'state unrecognized\n1\n')
     expect(sha(disk),before)
 def missing_home():
-    disk=Path(tmp)/'missing.img';shutil.copyfile('dist/minixel.img',disk)
+    disk=Path(tmp)/'missing.img';shutil.copyfile('dist/kinix.img',disk)
     with Guest(tmp,8,disk) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('mkdir /home/d; echo kept >/home/d/f; sync; echo $?; cat /kern/storage'),'0\nstate ready\nsubtree /home\ngeneration 1\ncapacity_bytes 1048576\n')

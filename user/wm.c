@@ -1,7 +1,7 @@
 #include "u.h"
 #include "../font/unicode.h"
 static int W=640,H=480,scale=0,COLS=106;
-/* UI remains Bunix; terminal metrics are independent of the UI. */
+
 static int termfont=1,termw=8,termh=18,inkw=8,inkh=16;
 static uchar imported[95*24*2];
 static int uifont,uiw=6,uih=7,termexplicit,uiexplicit;
@@ -13,7 +13,7 @@ extern uchar _binary_build_unicodefont_start[];
 #define TBAR U(uih+5)
 #define MENU_ROW U(uih+9)
 #define GAP U(gap)
-static int termscale; /* 0 inherits UI scale until startup resolves it. */
+static int termscale;
 #define TS(n) ((n)*(termscale?termscale:scale))
 #define CW TS(termw)
 #define CH TS(termh)
@@ -106,8 +106,8 @@ static int setwall(const char *s){
  return -1;
 }
 static int pnmspace(int c){return c==' '||c=='\t'||c=='\n'||c=='\r';}
-/* Bounded P6 reader: comments and whitespace before tokens, one LF/space separator after
- * maxval, and no trailing raster bytes. */
+
+
 static int ppmword(int fd,char *s,int cap){
  char c;int n=0;
  for(;;){if(read(fd,&c,1)!=1)return -1;
@@ -133,9 +133,9 @@ static void wallgeometry(void){
    (i<walltop||i>=walltop+walldh)?65535:(i-walltop)*wallh/walldh;
  }
 }
-/* MXW1: little-endian width/height, 224 RGB palette entries, LZ packets.
- * Literal: 0..127 => 1..128 indices. Match: 128..255 => 3..130
- * indices, followed by a little-endian nonzero backward distance. */
+
+
+
 struct wallreader {int fd,pos,end;uchar buf[512];};
 static int wallbyte(struct wallreader *r){
  if(r->pos==r->end){r->end=read(r->fd,r->buf,sizeof(r->buf));r->pos=0;if(r->end<=0){r->end=0;return -1;}}
@@ -152,7 +152,7 @@ static int walldecode(struct wallreader *r,uchar *dst,int size){
    while(n--){dst[at]=dst[at-distance];at++;}
   }
  }
- /* A trailing byte is invalid. Distinguish read error from EOF. */
+
  if(r->pos!=r->end)return -1;
  uchar extra;return read(r->fd,&extra,1)==0?0:-1;
 }
@@ -181,7 +181,7 @@ static int loadwall(void){
  wallh=integer(s);
  if(wallw<1||wallw>320||wallh<1||wallh>320||wallw*wallh>43200)goto bad;
  sep=ppmword(f,s,sizeof(s));if(sep<0||!eq(s,"255"))goto bad;
- /* Canonical P6 uses LF. Refuse CR rather than consuming a real pixel. */
+
  if(sep=='\r')goto bad;
  wallimage=sbrk(wallw*wallh);if(wallimage==(void*)-1){wallimage=0;goto bad;}
  for(int y=0;y<wallh;y++){
@@ -291,11 +291,11 @@ static void termglyph(int x,int y,int c,int color){
    bitmaprow(x,y+j*mag,p,inkw,color,mag);
  }
 }
-/* UTF-8 aware terminal rendering (console font mode): decode the byte
- * stream into code points and advance by display cells, drawing wide
- * glyphs from the shared atlas. Other terminal fonts advance cells
- * without drawing the glyph. Line storage stays byte-indexed, so
- * chunk wrapping remains byte-based (see chunks()). */
+
+
+
+
+
 static int term_decode(const char *s,int len,int i,unsigned *cp){
  mxutf8 st;mxutf8_init(&st);*cp=0;
  for(int k=i;k<len&&k<i+4;k++){
@@ -323,7 +323,7 @@ static int term_cells_of(const char *s,int n){
  }
  return cells;
 }
-/* Byte offset covering the first `cells` display cells of b[0..n). */
+
 static int row_cellend(const char *b,int n,int cells){
  int i=0,acc=0;
  while(acc<cells&&i<n){
@@ -360,8 +360,8 @@ static void termrender(int x,int y,const char *row,int bstart,int bend,int c,int
  }
 }
 static int fontselect(const char *s){
- /* bunix is a legacy terminal alias: the terminal no longer has its own
-  * 5x7 font, so it selects the built-in console font like console does. */
+
+
  int n=eq(s,"console")||eq(s,"bunix")?1:eq(s,"terminal")||eq(s,"dos")?2:eq(s,"fixedsys")||eq(s,"notepad")?3:-1;
  if(n<0)return -1;
  termfont=n;termw=8;termh=18;inkw=8;inkh=16;return 0;
@@ -504,7 +504,7 @@ static void fitfloat(struct window*q){
  if(maxy<GAP)maxy=GAP;
  q->fx=clamp(q->fx,GAP,maxx);q->fy=clamp(q->fy,GAP,maxy);
 }
-/* Tile order is independent of floating stacking order. */
+
 static int paintorder(int *ids){
  int n=visible(ids),base=n;
  for(int z=0;z<count;z++){int i=order[z];struct window*q=windows+i;
@@ -513,7 +513,7 @@ static int paintorder(int *ids){
   ids[j]=i;n++;
  }return n;
 }
-/* Each window owns a reserved tile rectangle, even while floating. */
+
 static int overlap(struct rect a,struct rect b){return a.w>0&&b.w>0&&a.h>0&&b.h>0&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;}
 static int fits(struct rect a){return a.w>=minw()&&a.h>=minh()&&a.x>=GAP&&a.y>=GAP&&a.x+a.w<=W-GAP&&a.y+a.h<=H-BAR-GAP;}
 static int clear_slot(int i,struct rect a){
@@ -558,8 +558,8 @@ static void resettiles(void){
  }
  tile();
 }
-/* Prefer empty space when a customized layout is in use; otherwise split
- * the largest reserved slot. Never silently reset a customized layout. */
+
+
 static void place(int i){
  if(!layoutlocked){resettiles();return;}
  int xs[2*WINDOWS+2]={GAP,W-GAP},ys[2*WINDOWS+2]={GAP,H-BAR-GAP},nx=2,ny=2;
@@ -597,8 +597,8 @@ static int move_tile(int i,int dx,int dy){
  if(r.x==windows[i].slot.x&&r.y==windows[i].slot.y)return 0;
  layoutlocked=1;slotgeometry(i,r);return 1;
 }
-/* Resize at the right/bottom shared edge; only directly adjacent tiles
- * are resized, no unrelated tile is repositioned. Reject collisions. */
+
+
 static int resize_edge(int i,int delta,int vertical,int low){
  if(!delta)return 0;
  struct rect next[WINDOWS];for(int j=0;j<WINDOWS;j++)next[j]=windows[j].slot;
@@ -610,7 +610,7 @@ static int resize_edge(int i,int delta,int vertical,int low){
   int near=vertical?(low?b.y+b.h:b.y):(low?b.x+b.w:b.x);
   int cross=vertical?(a.x<b.x+b.w&&b.x<a.x+a.w):(a.y<b.y+b.h&&b.y<a.y+a.h);
   if(near!=edge+(low?-GAP:GAP)||!cross)continue;
-  /* Reserved floating/hidden slots are never moved by resizing a neighbor. */
+
   if(delta>0&&!windows[j].floating&&!windows[j].hidden){
    if(vertical){if(!low)next[j].y+=delta;next[j].h-=delta;}
    else{if(!low)next[j].x+=delta;next[j].w-=delta;}mask|=1<<j;
@@ -653,11 +653,11 @@ static void resizewin(int direction,int dx,int dy){
   q->fw=clamp(q->fw+dx,minw(),maxw);q->fh=clamp(q->fh+dy,minh(),maxh);
   fitfloat(q);floatgeometry(q);return;
  }
- /* Clamp each axis by backing down to the largest legal change. */
+
  while(dx&&!resize_axis(focus,dx,0))dx/=2;
  while(dy&&!resize_axis(focus,dy,1))dy/=2;
 }
-/* Pointer size is independent of the terminal glyph scale. */
+
 #define CURSOR_W 8
 #define CURSOR_H 12
 static void cursor(void){
@@ -687,8 +687,8 @@ static void damage(int x,int y,int w,int h){
  if(update.count==FB_DAMAGE_MAX){update.count=1;update.rect[0]=(struct fbrect){0,0,W,H};return;}
  update.rect[update.count++]=(struct fbrect){x,y,w,h};
 }
-/* A typed character normally changes one logical line, not the entire tile.
- * Repaint just its visible wrapped rows if the viewport has not moved. */
+
+
 static int redrawline(int i){
  struct window*q=windows+i;if(q->kind){struct rect r=toolrect(q);toolpaint(q);damage(r.x,r.y,r.w,r.h);return 1;}
  int nr=rows(q),c=cols(q),total=visualrows(q);
@@ -769,9 +769,9 @@ static void draw(int fb){
   for(int z=0;z<n;z++){
    int i=ids[z];struct window*q=windows+i;
    if(!q->pid||q->hidden||(zoom>=0&&zoom!=i))continue;
-   /* Earlier damage may include the restored cursor or a clipped scene
-    * already in correct z-order. Repainting an intersecting upper float is
-    * conservative; skip unrelated floats rather than redrawing all of them. */
+
+
+
    int above=0;if(q->floating)for(uint j=firstdamage<update.count?firstdamage:(update.count==1&&update.rect[0].w==(uint)W&&update.rect[0].h==(uint)H?0:update.count);j<update.count;j++){
     struct fbrect r=update.rect[j];struct rect a={(int)r.x,(int)r.y,(int)r.w,(int)r.h};
     if(overlap(a,(struct rect){q->x,q->y,q->w,q->h})){above=1;break;}
@@ -820,7 +820,7 @@ static int failterm(const char*s){notice=s;dirty=1;return -1;}
 static int newterm(void){
  if(count==WINDOWS)return failterm("msh: window limit");
  int i=0;while(i<WINDOWS&&windows[i].pid)i++;if(i==WINDOWS)return failterm("msh: window limit");
- /* fork eagerly copies user pages. Release the transient frame first. */
+
  if(pixels){if(sbrk(-FRAME_BYTES)==(void*)-1)return failterm("msh: frame release failed");pixels=0;}
  int a[2],b[2],p=-1;
  if(S(PIPE,a,0,0)<0)goto done;
@@ -885,8 +885,8 @@ static int termcol(struct window*q,int cells){
  }
  return at;
 }
-/* ANSI/CSI subset shared with the kernel console: cursor position, erase
- * display/line, and relative cursor movement. Unknown finals are consumed. */
+
+
 static void termcsi(struct window*q,uchar f){
  if(q->csiprivate)return;
  switch(f){
@@ -1032,8 +1032,8 @@ static void mouse(struct mouse_event e){
   for(int i=0;i<WINDOWS;i++)if(windows[i].pid&&windows[i].kind==2&&!windows[i].hidden&&(zoom<0||zoom==i))changed|=1u<<i;
  }
 }
-/* Swap with the closest visible tile in the requested direction.
-  * Prefer overlapping perpendicular spans, then nearest center. */
+
+
 static void movewin(int direction){
  if(focus<0||zoom>=0)return;
  struct window*a=windows+focus;int best=-1,bestscore=0;
@@ -1047,7 +1047,7 @@ static void movewin(int direction){
   int main=direction==KEY_WM_LEFT?-dx:direction==KEY_WM_RIGHT?dx:direction==KEY_WM_UP?-dy:dy;
   if(main<=0)continue;
   int horizontal=direction==KEY_WM_LEFT||direction==KEY_WM_RIGHT;
-  /* Require a distinct tile on that axis, not just a shifted center. */
+
   if(horizontal){if(direction==KEY_WM_LEFT?b->x+b->w>a->x:b->x<a->x+a->w)continue;}
   else {if(direction==KEY_WM_UP?b->y+b->h>a->y:b->y<a->y+a->h)continue;}
   int side=horizontal?dy:dx;if(side<0)side=-side;
@@ -1082,7 +1082,7 @@ static int shortcut(uchar k){
   int d=KEY_WM_UP+k-KEY_WM_RESIZE_UP,step=U(12);
   resizewin(d,d==KEY_WM_LEFT?-step:d==KEY_WM_RIGHT?step:0,d==KEY_WM_UP?-step:d==KEY_WM_DOWN?step:0);return 1;
  }
- if(k==KEY_WM_SETTINGS)return 1; /* reserved old key code */
+ if(k==KEY_WM_SETTINGS)return 1;
  if(k>=KEY_WM_UP&&k<=KEY_WM_RIGHT){if(menu){menu=0;dirty=1;}movewin(k);return 1;}
  if(k==KEY_WM_NEW){menu=0;newterm();return 1;}
  if(k==KEY_WM_NEXT){if(menu){menu=0;dirty=1;}cycle(1);return 1;}
@@ -1251,7 +1251,7 @@ static int options(int ac,char**av){
   }else return -1;
  }
  if(!scale)scale=W>=1280?2:1;
- /* Keep room for two columns, title controls, and the minimized strip. */
+
  if(W/scale<320||H/scale<200)return -1;
  COLS=W/CW;mx=W/2;my=H/2;return 0;
 }
@@ -1282,14 +1282,14 @@ int main(int ac,char**av){
  }
  if(loadui()<0){put(2,"wm: invalid UI font; import original NT fonts\n");return 2;}
  if(loadfont()<0){put(2,"wm: selected NT font missing or invalid; import original FON files on host\n");return 2;}
- /* Integer magnification, independent of titlebar geometry. */
+
  if(!defaults&&!termscale&&termfont>=2&&W>=1920&&scale==1)termscale=2;
  COLS=W/CW;
  if(!defaults&&!cursorexplicit&&W>=1280)cursorscale=2;
  if(loadwall()<0){put(2,"wm: invalid or unreadable wallpaper (P6/MXW1)\n");return 2;}
  history=sbrk(WINDOWS*HISTORY*COLS);
  if(history==(void*)-1){put(2,"wm: insufficient memory for history\n");return 1;}
- /* Check the frame allocation before switching away from the console. */
+
  if(allocframe()<0){put(2,"wm: insufficient memory for selected resolution\n");return 1;}
  int kb=open("/dev/kbd",RD),ms=open("/dev/mouse",RD),fb=open("/dev/fb",WR);
  if(kb<0||ms<0||fb<0){if(fb>=0)close(fb);put(2,"wm: display or input unavailable\n");return 1;}

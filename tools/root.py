@@ -1,7 +1,7 @@
 from pathlib import Path
 import os, re, struct, sys
 
-# Read the actual kernel filesystem limit, not a stale host constant.
+
 def kernel_constant(path, name):
     values = re.findall(r'^\s*#\s*define[ \t]+' + re.escape(name)
                         + r'[ \t]+(0[xX][0-9a-fA-F]+|[0-9]+)[uUlL]*[ \t]*$',

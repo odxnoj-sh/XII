@@ -32,7 +32,7 @@ _start:
 	jnc 1f
 	or $0x800,%edi
 1:
-	/* Four bootstrap directories identity-map the 32-bit loader address space. */
+
 	mov $directories,%ebx
 	mov $0x83,%eax
 	mov $2048,%ecx

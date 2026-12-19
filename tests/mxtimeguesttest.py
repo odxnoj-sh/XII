@@ -11,7 +11,7 @@ SOURCE=r'''#include <sys/stat.h>
 #include <errno.h>
 #include <stdio.h>
 #include <mxabi.h>
-#include <minixel.h>
+#include <kinix.h>
 static int fixed(struct stat*s){
  return s->st_atim.tv_sec==-1LL && s->st_atim.tv_nsec==123 &&
  s->st_mtim.tv_sec==4294967301LL && s->st_mtim.tv_nsec==456;
@@ -57,7 +57,7 @@ int main(int argc,char**argv){
 }'''
 
 def boot(disk,verify):
- iso=ROOT/'dist/minixel.iso'
+ iso=ROOT/'dist/kinix.iso'
  p=subprocess.Popen(['qemu-system-i386','-accel','tcg','-cpu','pentium3','-m','128M',
    '-cdrom',str(iso),'-boot','d','-display','none','-monitor','none','-serial','stdio',
    '-no-reboot','-nic','none','-drive',f'file={disk},format=raw,if=ide,index=0'],

@@ -23,15 +23,15 @@ struct sigaction_k { uint handler, mask, restorer; };
 struct sigcontext_k { struct frame frame; uint mask; uchar fp[512] __attribute__((aligned(16))); };
 struct proc {
 	int pid, parent, state, status, cwd, fd[NF], wakeio, retrying;
-    int root, fifo_pending, fifo_ready; /* inode root; pending fd plus one */
+    int root, fifo_pending, fifo_ready;
 	int pgid, sid, waitstatus, didexec, stopped_from, jobevent;
-	uint cloexec; /* per-descriptor flags, NF <= 32 */
-    uint umask, uid, gid; /* effective identities */
+	uint cloexec;
+    uint umask, uid, gid;
     uint ruid, rgid, suid, sgid, ngroups, groups[NGROUPS];
     uint sigmask, sigpending, sigdepth, alarm_at;
     int alarm_active, poll_active, poll_timed;
     uint poll_until;
-    /* Per-syscall noncanonical PTY read timer, never inherited by fork. */
+
     int tty_read_active, tty_read_file;
     uint tty_read_count, tty_read_until;
     struct sigaction_k sigaction[SIGCOUNT];
@@ -162,7 +162,7 @@ void fontload(void);void displayprobe(void);int displayopen(void);
 void displayclose(void);int displaywrite(char*,uint);
 int mouseread(void*,uint);int inputready(int);
 
-/* Supervisor-only mapping of the first 4 MiB of the VGA PCI BAR. */
+
 #define VGA_LFB 0xe0000000u
 int mapvga(uint);
 

@@ -6,7 +6,7 @@
 static uint le16(const uchar *p){return (uint)p[0]|(uint)p[1]<<8;}
 static uint le32(const uchar *p){return le16(p)|le16(p+2)<<16;}
 
-/* Read one portion of a filesystem block. Never issue an out-of-range LBA. */
+
 static int bytes(struct minixfs *fs,uint block,uint off,void *dst,uint n)
 {
     uchar buf[512]; uchar *d=dst;
@@ -58,7 +58,7 @@ static int validzone(struct minixfs *fs,uint z)
 {
     return z>=fs->first&&z<fs->zones&&allocated(fs,2+fs->imap,fs->zmap,z-fs->first+1);
 }
-/* 7 direct, single, double and triple indirect. A zero pointer is a hole. */
+
 static int zone(struct minixfs *fs,const struct minixino *ino,uint index,uint *out)
 {
     uint z,depth=0,span=1;
@@ -119,7 +119,7 @@ static int bitset(struct minixfs *fs,uint start,uint count,uint bit,int set)
     if(set)b|=1u<<(bit%8);else b&=~(1u<<(bit%8));
     return putbytes(fs,block,off,&b,1);
 }
-/* Search a bitmap a sector at a time; bit zero is reserved. */
+
 static int freebit(struct minixfs *fs,uint start,uint count,uint limit,uint *out)
 {
     uchar b[512];
@@ -134,8 +134,8 @@ static int freebit(struct minixfs *fs,uint start,uint count,uint limit,uint *out
     }
     return -28;
 }
-/* Space checks are read-only and precede the dirty transaction. Count
- * exactly the data and indirect blocks that a requested write would add. */
+
+
 static int needtree(struct minixfs *fs,uint z,uint depth,uint lo,uint hi,uint *need)
 {
     if(lo>=hi)return 0;
@@ -246,8 +246,8 @@ static int ensurezone(struct minixfs *fs,struct minixino *ino,uint index,uint *o
     if(!validzone(fs,z))return -5;
     *out=z;return 0;
 }
-/* All mutations are enclosed in a caller-owned dirty/flush transaction.
- * A failed mutation must leave the volume dirty and disable further writes. */
+
+
 int minixwrite(struct minixfs *fs,struct minixino *ino,uint off,const void *src,uint n)
 {
     const uchar *s=src;
@@ -266,8 +266,8 @@ int minixwrite(struct minixfs *fs,struct minixino *ino,uint off,const void *src,
     }
     return 0;
 }
-/* Drop a subtree beyond the retained logical block count. Recursion is
- * bounded by the three indirect levels. Caller keeps the disk dirty until all pointers and bitmaps are durable. */
+
+
 static int prune(struct minixfs *fs,uint *z,uint depth,uint keep)
 {
     if(!*z)return 0;
@@ -318,7 +318,7 @@ int minixallocino(struct minixfs *fs,const struct minixino *ino,uint *id)
     return minixsave(fs,*id,ino);
 }
 #if defined(__x86_64__)
-#define MXJ_MAGIC 0x314a584du /* MXJ1, in the reserved MINIX V3 superblock tail. */
+#define MXJ_MAGIC 0x314a584du
 #define MXJ_OFF 32u
 #define MX_CHECK_INODES 131072u
 #define MX_CHECK_ZONES 16777216u
@@ -380,7 +380,7 @@ static int mark_inode_tree(struct minixfs *fs,const struct minixino *ino)
     for(uint i=1;i<=3;i++){int r=mark_tree(fs,ino->zone[6+i],i);if(r<0)return r;}
     return 0;
 }
-/* Return a deepest owned zone and the pointer that names it. */
+
 struct mxleaf { uint zone,parent,index,slot,depth; };
 static int leaf_tree(struct minixfs *fs,uint z,uint depth,uint slot,uint parent,uint index,struct mxleaf *out)
 {
@@ -470,7 +470,7 @@ static int check_tree(struct minixfs *fs,const struct mxjournal *journal,int all
         if(type==0040000){
             if(id==1){if(ino.links!=2+dir_children[id])return -5;}
             else if(inode_refs[id]==1){if(dir_parent[id]==id||ino.links!=2+dir_children[id])return -5;}
-            else if(!inode_refs[id]&&!ino.links&&!dir_children[id]&&!dir_entries[id]){ /* Empty, unlinked directory. */ }
+            else if(!inode_refs[id]&&!ino.links&&!dir_children[id]&&!dir_entries[id]){                                  }
             else return -5;
         }else if(ino.links){if(inode_refs[id]!=ino.links)return -5;}
         else if(inode_refs[id])return -5;
@@ -482,8 +482,8 @@ static int check_tree(struct minixfs *fs,const struct mxjournal *journal,int all
             if(depth==fs->inodes)return -5;
         }
     }
-    /* Every allocated zone must have one owner. During a journaled detach,
-     * the journal's one zone may temporarily be allocated but unreachable. */
+
+
     uint validbits=fs->zones-fs->first;
     for(uint sec=0;sec<fs->zmap*2;sec++){
         if(fs->sector((2+fs->imap)*2+sec,bm)<0)return -5;
@@ -612,7 +612,7 @@ int minixrecover(struct minixfs *fs)
 int minixdropino(struct minixfs *fs,uint id,struct minixino *ino)
 {
     if(id<=1||id>fs->inodes||!allocated(fs,2,fs->imap,id)||ino->links)return -5;
-    /* Build a temporary ownership set before writing the intent record. */
+
     memset(zone_seen,0,sizeof(zone_seen));
     if(mark_inode_tree(fs,ino)<0)return -5;
     struct mxjournal j;int jr=journal_read(fs,&j);if(jr<0)return jr;

@@ -1,5 +1,5 @@
 #include <termios.h>
-#include <minixel.h>
+#include <kinix.h>
 #include <mxabi.h>
 #include <errno.h>
 static int res(int r){if(r<0){errno=r==-25?ENOTTY:r==-22?EINVAL:r==-4?EINTR:EIO;return -1;}return r;}

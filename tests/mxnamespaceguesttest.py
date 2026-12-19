@@ -99,7 +99,7 @@ int main(void){
 def main():
  if not shutil.which('qemu-system-i386'):raise SystemExit('QEMU unavailable; namespace tests NOT RUN')
  p=subprocess.Popen(['qemu-system-i386','-accel','tcg','-cpu','pentium3','-m','128M',
-  '-cdrom',str(ROOT/'dist/minixel.iso'),'-boot','d','-display','none','-monitor','none',
+  '-cdrom',str(ROOT/'dist/kinix.iso'),'-boot','d','-display','none','-monitor','none',
   '-serial','stdio','-no-reboot','-nic','none'],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
  def prompt():
   b=b'';deadline=time.monotonic()+180

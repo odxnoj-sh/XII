@@ -1,9 +1,9 @@
 #include "abi.h"
-#ifdef MINIXEL_AMD64
+#ifdef KINIX_AMD64
 #define env environ
 #endif
 extern char **env;
-#ifdef MINIXEL_AMD64
+#ifdef KINIX_AMD64
 typedef unsigned long syscall_arg;
 long sys(int, syscall_arg, syscall_arg, syscall_arg);
 #else
@@ -35,7 +35,7 @@ char *getenv(const char *);
 int join(char *, int, const char *, const char *);
 int run(char **, char **);
 int main(int, char **);
-#ifdef MINIXEL_AMD64
+#ifdef KINIX_AMD64
 void *sbrk(long);void *malloc(unsigned long);void *calloc(unsigned long,unsigned long);void *realloc(void*,unsigned long);void free(void*);
 #else
 void *sbrk(int);void *malloc(uint);void *calloc(uint,uint);void *realloc(void*,uint);void free(void*);

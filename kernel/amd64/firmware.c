@@ -1,7 +1,7 @@
 #include "platform.h"
 
-/* ACPI 6.6 sections 5.2.5 through 5.2.8 and 5.2.12.
- * PCI Firmware Specification, MCFG configuration-space base allocations. */
+
+
 struct rsdp {
 	char signature[8];
 	uint8_t sum, oem[6], revision;
@@ -100,7 +100,7 @@ static void mcfg(uint64_t addr,uint32_t length)
 	for (size_t off=44;off<length;off+=sizeof(a)) {
 		if (!copy_phys(addr+off,&a,sizeof(a)) || a.last<a.first ||
 		    !a.base || (a.base&0xfffff) || a.base>UINT64_MAX-(1ULL<<28)) continue;
-		/* MCFG base is relative to bus zero, including for nonzero start bus. */
+
 		for (unsigned bus=a.first;bus<=a.last;bus++) {
 			for (unsigned dev=0;dev<32;dev++) {
 				unsigned functions=1;

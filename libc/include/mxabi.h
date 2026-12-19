@@ -1,6 +1,6 @@
 #ifndef MX_ABI_H
 #define MX_ABI_H
-/* Generated from this tree's abi.h; do not edit manually. */
+
 #define MX_SYS_READ 1
 #define MX_SYS_WRITE 2
 #define MX_SYS_OPEN 3

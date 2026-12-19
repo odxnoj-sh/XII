@@ -145,7 +145,7 @@ void netpoll(void)
 	if (!ethernet)
 		return;
 	if((ticks%10)==0){int link=!(in(io+0x58)&4);if(link&&!netif_is_link_up(&nic))netif_set_link_up(&nic);else if(!link&&netif_is_link_up(&nic))netif_set_link_down(&nic);}
-	/* Defer protocol callbacks to the PIT. Recover a missed IRQ every 100 ms. */
+
     if(irqline!=16&&!rxpending&&ticks%10)return;
     rxpending=0;
     for (int packet = 0; packet < 8 && !(in(io + 0x37) & 1); packet++) {

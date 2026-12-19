@@ -122,12 +122,12 @@ static void csi_dispatch(unsigned char f)
 	default: break;
 	}
 }
-/* VGA text console renderer: decode the byte stream as UTF-8 into code
- * points (never bytes as legacy character indices), then emit one or
- * two 80x25 text cells per code point using the font slots loaded by
- * fontload() -- ASCII at its code point, atlas glyph halves sequentially
- * from slot 128, with hollow-box notdef slots after the atlas. Cursor
- * advance, wrapping and scrolling all work in display cells. */
+
+
+
+
+
+
 static void screenput(int c)
 {
 	if (c == 12) {
@@ -226,7 +226,7 @@ void vgaconsole(int c)
 {
 	screenput(c);
 }
-/* A missing or wedged UART must never stall the kernel. */
+
 static void serialput(int c)
 {
 	if (!serial_available)
@@ -260,7 +260,7 @@ static void haltpanic(void)
 }
 static void emergency(const char *s, int video)
 {
-	/* Bounded even if the diagnostic string itself is damaged. */
+
 	for (int i = 0; i < 240 && s[i]; i++) {
 		if (video)
 			screenput((uchar)s[i]);
@@ -313,7 +313,7 @@ static void fatal(const char *s, const struct frame *f)
 		emergency("Recursive kernel panic\n", 0);
 		haltpanic();
 	}
-	/* Serial first: VGA restoration can itself fail on damaged hardware. */
+
 	panicout(s, f, 0);
 	if (graphics)
 		displayclose();
@@ -410,14 +410,14 @@ static void mouseinit(void){
  if(kbdwait()<0)return;out(0x64,0xa8);if(kbdwait()<0)return;out(0x64,0x20);int cfg=kbdbyte();if(cfg<0)return;
  if(kbdwait()<0)return;out(0x64,0x60);if(kbdwait()<0)return;out(0x60,(cfg|2)&~32);
  if(!mousecmd(0xf6))return;
- /* IntelliMouse wheel extension: the 200/100/80 sample-rate signature
-  * switches devices that support it to 4-byte packets with a wheel byte.
-  * Reading the id back confirms the switch; otherwise packets stay 3 bytes. */
+
+
+
  if(mousecmd(0xf3)&&mousecmd(200)&&mousecmd(0xf3)&&mousecmd(100)&&mousecmd(0xf3)&&mousecmd(80)&&mousecmd(0xf2)){
   int id=kbdbyte();
   mousewheel=id==3||id==4;
  }
- /* Optional 200 Hz reporting; unsupported rates retain device defaults. */
+
  if(mousecmd(0xf3))mousecmd(200);
  hasmouse=mousecmd(0xf4);
 }
@@ -427,15 +427,15 @@ static int mergeable(struct mouse_event a,struct mouse_event b){
   &&a.dx+b.dx>=-4096&&a.dx+b.dx<=4096&&a.dy+b.dy>=-4096&&a.dy+b.dy<=4096;
 }
 static void mousepush(struct mouse_event e){
- /* Never add opposing motion: clipping at the screen edge makes that lossy.
-  * Keep transitions distinct, and coalesce only short same-direction bursts. */
+
+
  if(mr!=mw){struct mouse_event *last=&mouseq[(mw-1)%MOUSEQ];
   if(mergeable(*last,e)){last->dx+=e.dx;last->dy+=e.dy;last->wheel+=e.wheel;return;}}
  if(mw-mr==MOUSEQ){
   unsigned i=mr;
   while(i+1!=mw&&mouseq[i%MOUSEQ].buttons!=mouseq[(i+1)%MOUSEQ].buttons)i++;
   if(i+1!=mw){
-   /* Drop stale motion, not the only record of a button transition. */
+
    for(unsigned j=i;j+1!=mw;j++)mouseq[j%MOUSEQ]=mouseq[(j+1)%MOUSEQ];mw--;
   }else mr++;
  }
@@ -594,8 +594,8 @@ static void keybyte(int k)
 		keypush((shift ? shifted : normal)[k]);
 }
 
-/* Drain available bytes from both ports; each IRQ may cover multiple bytes.
- * Bound work so a broken controller cannot monopolize the kernel. */
+
+
 void keyirq(void){
  if(!kbd_available)return;
  for(int i=0;i<32;i++){
@@ -606,8 +606,8 @@ void keyirq(void){
  }
 }
 
-/* Buffered UART input lets Ctrl-C reach a running program without a read.
- * Never remove ordinary serial bytes just to inspect the interrupt key. */
+
+
 static uchar serialq[512];
 static uint sr,sw;
 void serialpoll(void){
@@ -634,7 +634,7 @@ int inputready(int id){
  return sr!=sw||(in(0x3fd)&1);
 }
 
-/* Publish bytes only after every RDRAND sample succeeds. */
+
 int hwentropy(uint addr,uint size)
 {
     if(size>256)return -5;

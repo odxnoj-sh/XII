@@ -8,7 +8,7 @@ from install import format_minix
 dest, program, *apps = map(Path, sys.argv[1:])
 payload = program.read_bytes()
 files = {'/bin/check64': payload,
-         '/usr/share/misc/mascot-default': Path('root/usr/share/misc/mascot-default').read_bytes(), '/etc/version': b'MINIXEL 0.4 AMD64 development\n',
+         '/usr/share/misc/mascot-default': Path('root/usr/share/misc/mascot-default').read_bytes(), '/etc/version': b'KINIX 0.4 x86_64\n',
          '/etc/wm.conf': Path('root/etc/wm.conf').read_bytes()}
 for app in apps:
     name = 'init' if app.stem=='supervisor' else app.stem
@@ -31,5 +31,5 @@ with temp.open('w+b') as out:
     out.truncate(16*1024*1024)
     format_minix(out,0,16384,packed)
     out.seek(0)
-    out.write(b"MINIXEL-AMD64FS1"+bytes(1))
+    out.write(b"KINIX-AMD64FS1\0\0"+bytes(1))
 os.replace(temp,dest)

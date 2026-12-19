@@ -41,14 +41,14 @@ def run(Guest,expect,includes):
         sdk=os.environ['SDK_BUILD']
         tsort=Path(os.environ.get('SBASE_BUILD','build/sbase-all'))/'tsort'
         rows=command('sh','ports/mxp/recipes/build.sh',pub,env=dict(os.environ,SDK_BUILD=sdk,REPO_URL=url))
-        # The testing repository provides a package with a transitive dependency in stable.
+
         third=command('python3','tools/mxp.py','build','--name','fixture','--version','1.2.0','--license','MIT','--description','Dependency fixture','--deps','calweek>=1.0.0','--url',url,'--notice','ports/sbase/LICENSE','--binary',tsort,'--output',pub)
         testing=d/'testing';testing.write_bytes(third)
         command('python3','tools/mxp.py','sign','testing','1',testing,key,pub/'testing')
         records=d/'records';records.write_bytes(rows)
         def sign(seq):command('python3','tools/mxp.py','sign','test',str(seq),records,key,pub/'index')
         sign(1)
-        # Provision trust in the disposable image before its first boot.
+
         build=d/'build';build.mkdir()
         for name in ('kernel.bin','diskboot.bin','mbr.bin'):(build/name).symlink_to(ROOT/'build'/name)
         modulus=bytes.fromhex(command('openssl','rsa','-in',key,'-modulus','-noout').decode().strip().split('=')[1])
@@ -59,7 +59,7 @@ def run(Guest,expect,includes):
         local=(pub/(row[9]+'.mxp')).read_bytes()
         additions['/home/local.mxp']=local
         additions['/home/corrupt.mxp']=local[:-1]+bytes([local[-1]^255])
-        # Preserve the signed hash around a structurally invalid archive.
+
         raw=bytearray(zlib.decompress(local));pos=0
         while raw[pos:pos+6]!=b'usr/lo':
             size=int(raw[pos+124:pos+136].strip(b'\0 '),8)
@@ -194,7 +194,7 @@ int main(int argc,char **argv){
             ok(vm,'touch /var/db/mxp/.journal')
             includes(vm.cmd('mxp clean; echo $?'),'mxp:', '1\n')
             ok(vm,'rm /var/db/mxp/.journal')
-            # Reboot at the state after committing a remove intent and unlinking its binary.
+
             ok(vm,"printf %s -tsort > /var/db/mxp/.journal")
             ok(vm,'rm /usr/local/bin/tsort')
             vm.cmd('sync')

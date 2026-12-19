@@ -3,7 +3,7 @@
 #include <string.h>
 #include <errno.h>
 #include <limits.h>
-/* Kernel EXEC accepts at most 96 strings of at most 127 bytes. */
+
 #define ENV_MAX 96
 static char *owned[ENV_MAX+1];
 static unsigned char allocated[ENV_MAX];

@@ -1,9 +1,9 @@
 #ifndef MX_SYS_STAT_H
 #define MX_SYS_STAT_H
 #include <time.h>
-/* Native MINIXEL stat layout: the first eight words are the kernel wire
- * structure. Timestamp fields use the optional STATX timestamp
- * extension (signed 64-bit seconds, nanoseconds). */
+
+
+
 struct stat {
 	int st_type, st_mode, st_size, st_nlink, st_ino;
 	unsigned int st_uid, st_gid, st_dev;

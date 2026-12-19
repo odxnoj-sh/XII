@@ -1,6 +1,6 @@
 #include <arpa/inet.h>
 #include <mxabi.h>
-#include <minixel.h>
+#include <kinix.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
