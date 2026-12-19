@@ -236,7 +236,7 @@ def guest_test(disk):
             p.stdin.write((line+'\n').encode());p.stdin.flush()
             got=prompt();assert got==line+'\n'+expected,(line,got,expected)
         try:
-            assert prompt()=='Kinix 0.4\nType help for available commands.\n'
+            assert prompt()=='Kinix 0.1\nType help for available commands.\n'
             cmd('cat /kern/storage','state minix-v3-readwrite\nsubtree /\nreadonly 0\n')
             cmd('sh','');cmd('exit','')
             if not verify:

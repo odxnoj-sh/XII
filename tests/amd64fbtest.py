@@ -158,7 +158,7 @@ def main():
     g = Guest()
     try:
         assert g.wait_prompt(60) and b'Kinix amd64 USER PASS' in g.buf, g.buf[-1000:]
-        assert b'Kinix 0.4' in g.buf
+        assert b'Kinix 0.1' in g.buf
         g.send(b'fetch\n')
         w, h, img = g.screendump()
         arch_band = None

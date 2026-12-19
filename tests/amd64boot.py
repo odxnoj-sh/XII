@@ -156,7 +156,7 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                         assert b'1\n2\n1\nfile\n# ' in output, output[-1800:]
                         assert b'uname -m\nx86_64\n# ' in output
                         assert b'echo native-pipe | cat\nnative-pipe\n# ' in output
-                        assert b'Kinix 0.4 x86_64' in output and b'KINIX 0.4' not in output
+                        assert b'Kinix 0.1 x86_64' in output and b'KINIX 0.1' not in output
                         assert b"ELF64 libc PASS\n" in output and b"ELF64 preemption fork wait PASS\n" in output
                         assert b"ELF64 ATOP PASS\n" in output
                         assert b"ELF64 timestamps PASS\n" in output

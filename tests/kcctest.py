@@ -1,7 +1,7 @@
 """Native compiler integration checks, executed in a Kinix guest."""
 
 def compiler(g, expect, includes):
-    includes(g.cmd('kcc --version'), 'kcc 0.6-experimental')
+    includes(g.cmd('kcc --version'), 'kcc 0.1')
     lines = [
         'int fact(int n){if(n<=1)return 1;return n*fact(n-1);}',
         'int sub(int a,int b){return a-b;}',

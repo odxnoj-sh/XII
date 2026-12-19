@@ -12,7 +12,7 @@ HARNESS=r'''
 #include "abi.h"
 static jmp_buf stop;
 static int phase, launches, waits, resets, groups, exits, envok, banners;
-static int put(int fd,const char *s){assert(fd==1&&strstr(s,"Kinix 0.4"));banners++;return 0;}
+static int put(int fd,const char *s){assert(fd==1&&strstr(s,"Kinix 0.1"));banners++;return 0;}
 static uint ticks;
 static struct mxtermios original;
 static int mock(int op,uintptr_t a,uintptr_t b,uintptr_t c){

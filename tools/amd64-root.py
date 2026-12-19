@@ -8,7 +8,7 @@ from install import format_minix
 dest, program, *apps = map(Path, sys.argv[1:])
 payload = program.read_bytes()
 files = {'/bin/check64': payload,
-         '/usr/share/misc/mascot-default': Path('root/usr/share/misc/mascot-default').read_bytes(), '/etc/version': b'Kinix 0.4 x86_64\n',
+         '/usr/share/misc/mascot-default': Path('root/usr/share/misc/mascot-default').read_bytes(), '/etc/version': b'Kinix 0.1 x86_64\n',
          '/etc/wm.conf': Path('root/etc/wm.conf').read_bytes()}
 for app in apps:
     name = 'init' if app.stem=='supervisor' else app.stem

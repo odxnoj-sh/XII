@@ -5,7 +5,7 @@ kcc --link file.o library.mxa ... [-o output]
 kcc --archive file.o ... -o library.mxa
 kcc --version
 
-KCC 0.6-experimental is a bounded native C subset compiler, preprocessor,
+KCC 0.1 is a bounded native C subset compiler, preprocessor,
 static linker and archive writer for Kinix i386. No external cpp,
 assembler, linker, libc or libgcc is used by generated programs. The
 compiler itself uses Kinix's existing native runtime. Output files are

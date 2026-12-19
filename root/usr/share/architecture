@@ -1,4 +1,4 @@
-Kinix 0.4 / ABI 84
+Kinix 0.1 / ABI 84
 
 BIOS CD or MBR disk boot loads the i686 protected-mode kernel. E820
 physical memory discovery, 4 KiB pages, supervisor-only kernel mappings

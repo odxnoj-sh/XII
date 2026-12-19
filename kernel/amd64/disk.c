@@ -269,7 +269,7 @@ static int info_text(const char *path,char *b,size_t cap)
 {
 	char *p=b; uint64_t t=kernel_ticks();
 	const char *s=0;
-	if (!__builtin_strcmp(path,"/kern/version")) s="Kinix 0.4\n";
+	if (!__builtin_strcmp(path,"/kern/version")) s="Kinix 0.1\n";
 	else if (!__builtin_strcmp(path,"/kern/arch")) s="x86_64\n";
 	else if (!__builtin_strcmp(path,"/kern/hostname")) s="kinix\n";
 	else if (!__builtin_strcmp(path,"/kern/cpu")) s="vendor AMD64\n";

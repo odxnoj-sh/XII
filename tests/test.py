@@ -8,7 +8,7 @@ if not shutil.which("qemu-system-i386"):
     raise SystemExit("QEMU unavailable: guest acceptance tests NOT RUN")
 iso=Path('dist/kinix.iso')
 results=[]
-GREETING="Kinix 0.4\nType help for available commands.\n"
+GREETING="Kinix 0.1\nType help for available commands.\n"
 def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 class Guest:
@@ -163,7 +163,7 @@ def fetch():
         row=full[row_idx];label=labels[row_idx-1]
         assert row.startswith(" "+line),row
         assert row[1+len(line):row.index(label)]==' '*(label_col-1-cells(line)),row
-    includes('\n'.join(full),'Kinix 0.4','root@kinix','i686','/bin/sh')
+    includes('\n'.join(full),'Kinix 0.1','root@kinix','i686','/bin/sh')
     assert 'KINIX' not in '\n'.join(full)
     vertical=g.cmd('fetch -v').splitlines()
     expect(vertical[:len(logo_lines)],logo_lines)
@@ -401,7 +401,7 @@ def live_install():
         expect(vm.cmd('test -e /bin/setup-kinix; echo $?'),'1\n')
         expect(vm.cmd('cat /kern/storage'),'state minix-v3-readwrite\nsubtree /\nreadonly 0\n')
         expect(vm.cmd('echo installed > /home/test; sync; echo $?'),'0\n')
-        expect(vm.cmd('kcc --version'),'kcc 0.6-experimental (i386)\n')
+        expect(vm.cmd('kcc --version'),'kcc 0.1 (i386)\n')
     with Guest(tmp,32,disk,diskboot=True,timeout=60) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('cat /home/test'),'installed\n')
