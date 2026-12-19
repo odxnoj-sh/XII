@@ -53,7 +53,7 @@ the config.
 ```ini
 resolution = 640x480
 scale = auto
-font.ui = bunix
+font.ui = sony
 font.terminal = bunix
 bind.super+enter = terminal
 bind.super+q = close
@@ -61,7 +61,7 @@ bind.super+q = close
 
 - `resolution` - `640x480` (default), `1024x768`, `1280x720` or `1920x1080`
 - `scale` - `auto` or `1`-`3`
-- `font.ui` - `bunix` (default), `terminal` or `fixedsys`
+- `font.ui` - `sony` (default, Sony Fixed Bold), `bunix`, `terminal` or `fixedsys`
 - `font.terminal`, `font.terminal.scale` - terminal bitmap font and scale
 - `startup` - absolute path of a program to run in the first window
 - `bind.super+KEY = action` - `terminal`, `close`, `hide`, `menu`,

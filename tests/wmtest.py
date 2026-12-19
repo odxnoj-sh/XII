@@ -6,7 +6,7 @@ WHITE = bytes((255, 255, 255))
 
 class Driver:
     def __init__(self, vm, save=None):
-        self.vm = vm; self.save = save; self.pos = [320, 240]; self.limit = [640, 480]
+        self.vm = vm; self.save = save; self.pos = [320, 240]; self.limit = [640, 480]; self.row = 20
     def events(self, items):
         self.vm.qmp('input-send-event', {'events': items}); time.sleep(.06)
     def btn(self, which, down):
@@ -31,11 +31,11 @@ class Driver:
         for c in s: self.key(c)
     def menu(self, x, y, item):
         self.moveto(x, y); self.btn('right', True); time.sleep(.2)
-        self.moveto(x, y + 1 + item * 11 + 5); time.sleep(.2)
+        self.moveto(x, y + 1 + item * self.row + self.row // 2); time.sleep(.2)
         self.btn('right', False); time.sleep(.3)
     def menu_cancel(self, x, y, item):
         self.moveto(x, y); self.btn('right', True); time.sleep(.2)
-        self.moveto(x, y + 1 + item * 11 + 5); time.sleep(.2)
+        self.moveto(x, y + 1 + item * self.row + self.row // 2); time.sleep(.2)
         self.moveto(x, y + 200); time.sleep(.2)
         self.btn('right', False); time.sleep(.3)
     def drag(self, x0, y0, x1, y1):
@@ -138,23 +138,23 @@ def graphical(Guest, tmp, ram, save=None):
         assert d.region(36, 46, 200, 80) != before_b, 'typing did not reach the newly active window'
         assert d.region(20, 30, 12, 120) == before_a, 'typing leaked into the previous window'
 
-        d.moveto(590, 400)
+        d.moveto(590, 300)
         d.btn('right', True); time.sleep(.4)
         d.capture('wm-menu')
         d.btn('right', False); time.sleep(.3)
 
-        d.menu_cancel(590, 400, 2)
+        d.menu_cancel(590, 300, 2)
         assert title(d, 332, 37, True), 'menu cancel changed focus'
 
         d.sendkey('meta_l-q'); time.sleep(.6)
         d.sendkey('meta_l-q'); time.sleep(.6)
         assert d.pixel(300, 5) == WHITE and d.pixel(316, 21) == WHITE, 'windows not deleted'
 
-        d.menu(590, 400, 0)
+        d.menu(590, 300, 0)
         d.drag(450, 50, 450, 50)
         d.moveto(600, 300)
         assert d.ink(450, 50, 20, 33) == 0, 'tiny rectangle created a window'
-        d.menu(590, 400, 0)
+        d.menu(590, 300, 0)
         d.drag(100, 100, 500, 400)
         time.sleep(.5)
         d.moveto(639, 479)
@@ -173,11 +173,11 @@ def graphical(Guest, tmp, ram, save=None):
         d.capture('wm-resized')
         d.menu(300, 25, 4); time.sleep(.5)
         assert d.pixel(500, 25) == WHITE, 'hidden window still drawn'
-        d.moveto(590, 400)
+        d.moveto(590, 300)
         d.btn('right', True); time.sleep(.4)
         d.capture('wm-hidden-menu')
         d.btn('right', False); time.sleep(.3)
-        d.menu(590, 400, 5); time.sleep(.5)
+        d.menu(590, 300, 5); time.sleep(.5)
         assert title(d, 500, 25, True), 'restored window missing or inactive'
         d.menu(300, 25, 3); time.sleep(.5)
         assert d.pixel(500, 25) == WHITE, 'deleted window still drawn'

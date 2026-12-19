@@ -3,7 +3,7 @@
 static int W=640,H=480,scale=0,COLS=106;
 static int termfont=0,termw=6,termh=10,inkw=5,inkh=7;
 static uchar imported[95*24*2];
-static int uifont,uiw=6,uih=7,termexplicit,uiexplicit;
+static int uifont=3,uiw=8,uih=16,termexplicit,uiexplicit;
 static uchar uiimported[95*24*2];
 extern uchar _binary_build_consolefont_start[];
 extern uchar _binary_build_unicodefont_start[];
@@ -94,6 +94,9 @@ static void bitmaprow(int x,int y,const uchar *p,int w,int color,int mag){
 static void text(int x,int y,const char*s,int color){
 	while(*s){int c=(uchar)*s++;
 		if(!uifont)glyph(x,y,c,color);
+		else if(uifont==3&&c>=32&&c<=126){
+			for(int j=0;j<16;j++)bitmaprow(x,y+j*scale,_binary_build_consolefont_start+(c-32)*16+j,8,color,scale);
+		}
 		else if(c>=32&&c<=126){
 			for(int j=0;j<uih;j++){
 				const uchar *p=uiimported+((c-32)*uih+j)*2;
@@ -185,7 +188,8 @@ static void termrender(int x,int y,const char *row,int bstart,int bend,int c,int
 		if(uc<128){if(cell<c)termglyph(x+cell*CW,y,uc,color);i++;cell++;continue;}
 		unsigned cp;int w=term_decode(row,bend,i,&cp);int used=term_used(row,bend,i);
 		if(used<1)used=1;
-		if(w>0&&cell<c)termglyph_cp(x+cell*CW,y,cp,w,color);
+		int show=w;if(cell+show>c)show=c-cell;
+		if(show>0)termglyph_cp(x+cell*CW,y,cp,show,color);
 		i+=used;cell+=w;
 	}
 }
@@ -202,7 +206,7 @@ static int readexact(int f,void *buf,int n){
 	return used==n?0:-1;
 }
 static int loadui(void){
-	if(!uifont)return 0;
+	if(!uifont||uifont==3)return 0;
 	const char *path=uifont==1?"/usr/share/fonts/terminal.mxf":"/usr/share/fonts/fixedsys.mxf";
 	int f=open(path,RD);if(f<0)return -1;
 	uchar h[6],extra;int rc=-1;
@@ -334,48 +338,44 @@ static int cursorstate(void){
 	}
 	return 0;
 }
-#define CURSOR_W 18
-#define CURSOR_H 18
-#define CURSOR_HOT 8
+#define CURSOR_W 16
+#define CURSOR_H 16
+#define CURSOR_HOT 6
 static const char *paw[CURSOR_H]={
-	".....##..##.......",
-	".##..##..##..##...",
-	".##..##..##..##...",
-	".##..........##...",
-	"..................",
-	"..................",
-	"..................",
-	".......####.......",
-	"......######......",
-	".....########.....",
-	"....##########....",
-	"....##########....",
-	"....##########....",
-	".....########.....",
-	"......######......",
-	"..................",
-	"..................",
-	"..................",
+	"....##.##.......",
+	".##.##.##.##....",
+	".##.......##....",
+	"................",
+	"....####........",
+	"...######.......",
+	"..########......",
+	".##########.....",
+	".##########.....",
+	"..########......",
+	"...######.......",
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
 };
 static const char *cross[CURSOR_H]={
-	"........#.........",
-	"........#.........",
-	"........#.........",
-	"........#.........",
-	"........#.........",
-	"........#.........",
-	"..................",
-	"..................",
-	"######......######",
-	"..................",
-	"..................",
-	"..................",
-	"........#.........",
-	"........#.........",
-	"........#.........",
-	"........#.........",
-	"........#.........",
-	"........#.........",
+	".......#........",
+	".......#........",
+	".......#........",
+	".......#........",
+	".......#........",
+	"................",
+	"................",
+	"#####.....#####.",
+	"................",
+	"................",
+	".......#........",
+	".......#........",
+	".......#........",
+	".......#........",
+	".......#........",
+	"................",
 };
 static const char *moveart[3]={".#.","###",".#."};
 static const char *resizeart[3]={"..#","..#","###"};
@@ -403,8 +403,8 @@ static void cursor(void){
 	int st=cursorstate();
 	if(st==1){artdraw(cx,cy,cross,CURSOR_H,CURSOR_W);return;}
 	artdraw(cx,cy,paw,CURSOR_H,CURSOR_W);
-	if(st==2)artdraw(cx+14,cy+14,moveart,3,3);
-	else if(st==3)artdraw(cx+14,cy+14,resizeart,3,3);
+	if(st==2)artdraw(cx+12,cy+12,moveart,3,3);
+	else if(st==3)artdraw(cx+12,cy+12,resizeart,3,3);
 }
 #define UNDER_W (CURSOR_W+2)
 #define UNDER_H (CURSOR_H+2)
@@ -995,8 +995,8 @@ static int configline(char *p){
 	if(reloading&&!eq(k,"bind"))return 0;
 	if(eq(k,"font")||eq(k,"font.terminal")){if(fontselect(v)<0)return -1;termexplicit=1;}
 	else if(eq(k,"font.ui")){
-		int n=eq(v,"bunix")?0:eq(v,"terminal")?1:eq(v,"fixedsys")?2:-1;
-		if(n<0)return -1;uifont=n;uiexplicit=1;
+		int n=eq(v,"bunix")?0:eq(v,"terminal")?1:eq(v,"fixedsys")?2:(eq(v,"sony")||eq(v,"console"))?3:-1;
+		if(n<0)return -1;uifont=n;uiw=n==3?8:6;uih=n==3?16:7;uiexplicit=1;
 	}
 	else if(eq(k,"font.terminal.scale")){
 		if(eq(v,"auto"))termscale=0;else{int n=integer(v);if(n<1||n>3)return -1;termscale=n;}

@@ -133,6 +133,20 @@ static void bindings_test(void){
  assert(found);
  puts("configurable keybindings, validation and launch actions: PASS");
 }
+static void unicode_test(void){
+ reset();fill(0,0,W,H,WHITE);
+ termglyph_cp(2,2,0xff0f,2,BLACK);
+ int ink=0;for(int j=0;j<10;j++)for(int i=0;i<20;i++)if(pixels[j*W+i]==BLACK)ink++;
+ assert(ink>0);
+ reset();fill(0,0,W,H,WHITE);
+ termglyph_cp(2,2,0xff0f,1,BLACK);
+ for(int j=0;j<16;j++)for(int i=10;i<30;i++)assert(pixels[j*W+i]==WHITE);
+ reset();fill(0,0,W,H,WHITE);
+ termglyph_cp(2,2,0xe9,1,BLACK);
+ ink=0;for(int j=0;j<10;j++)for(int i=0;i<8;i++)if(pixels[j*W+i]==BLACK)ink++;
+ assert(ink>0);
+ puts("unicode wide glyph clipping and compressed bounds: PASS");
+}
 static void history_test(void){
  reset();struct window*q=windows;q->lines=history;q->w=320;q->h=240;
  for(int i=0;i<100;i++){output(q,'x');output(q,'\n');}
@@ -194,7 +208,7 @@ int main(void){
  testmode("1920x1080",1920,1080,"3",3);
  testmode("320x200",0,0,"1",0);
  testmode("640x480",0,0,"9",0);
- geometry_test();stack_test();menu_test();state_test();cursor_test();damage_test();bindings_test();history_test();escape_test();
+ geometry_test();stack_test();menu_test();state_test();cursor_test();damage_test();bindings_test();unicode_test();history_test();escape_test();
  return 0;
 }
 '''
