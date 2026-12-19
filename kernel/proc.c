@@ -640,15 +640,25 @@ static int dispatch(int op, uint a, uint b, uint c)
 	case INSTALL: return installrun();
 	case FORK:
 		return clone();
-	case EXEC:
+	case EXEC: {
 		if (ustr(a, path, PATH) < 0 || vector(b, 0) < 0 || vector(c, 1) < 0)
 			return -1;
+		int id = lookup(path);
+		struct vfsmeta meta;
+		int have = id > 0 && vfsmeta(id, &meta) == 0;
 		{int r=load(cur,path);if(r<0)return r;}
 		closeexec(cur);
-        cur->didexec = 1;cur->suid=cur->uid;cur->sgid=cur->gid;
+        cur->didexec = 1;
+        if (have && (meta.mode & 06000)) {
+            if (meta.mode & 04000) { cur->uid = meta.uid; cur->suid = meta.uid; }
+            else cur->suid = cur->uid;
+            if (meta.mode & 02000) { cur->gid = meta.gid; cur->sgid = meta.gid; }
+            else cur->sgid = cur->gid;
+        } else { cur->suid = cur->uid; cur->sgid = cur->gid; }
         signal_exec(cur);
 		event(TEXEC, 0, 0, 0, 0);
 		return 0;
+	}
 	case SBRK:return grow((int)a);
 	case MONOTICKS:return ticks;
 	case GETPRIO: case SETPRIO:return priority_op(op,a,b,(int)c);

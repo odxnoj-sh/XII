@@ -24,6 +24,16 @@ int main(int ac,char **av)
     uint delay=0;
     struct mxtermios baseline;
     int have_tty=S(TTYGET,0,&baseline,0)==0;
+    char host[65];
+    int hf=open("/etc/hostname",RD);
+    if(hf>=0){
+        int n=read(hf,host,sizeof(host)-1);
+        close(hf);
+        while(n>0&&(host[n-1]=='\n'||host[n-1]=='\r'||host[n-1]==' '))n--;
+        int ok=n>0;
+        for(int i=0;i<n;i++)if((uchar)host[i]<33||(uchar)host[i]>126)ok=0;
+        if(ok)S(HOSTNAME,host,n,1);
+    }
     if(have_tty)put(1,"Kinix 0.1\nType help for available commands.\n");
     for (;;) {
         if(have_tty){S(TTYSETPGRP,0,S(GETPID,0,0,0),0);S(TTYSET,0,&baseline,delay?2:0);}

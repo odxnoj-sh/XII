@@ -385,6 +385,27 @@ def missing_home():
     with Guest(tmp,8,disk) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('cat /home/d/f; cat /kern/storage'),'kept\nstate ready\nsubtree /home\ngeneration 1\ncapacity_bytes 1048576\n')
+def accounts():
+    disk=Path(tmp)/'accounts.img'
+    with disk.open('wb') as f:f.truncate(16*1024*1024)
+    with Guest(tmp,32,disk,timeout=60) as vm:
+        expect(vm.prompt(),'')
+        expect(vm.cmd('setup-kinix --hostname testbox --user alice --user-password secret --root-password rootpw --may'),
+               'Kinix installed to the first IDE disk.\nReboot to start the installed system.\n')
+    with Guest(tmp,32,disk,diskboot=True,timeout=60) as vm:
+        expect(vm.prompt(),'')
+        expect(vm.cmd('cat /etc/hostname'),'testbox\n')
+        expect(vm.cmd('cat /kern/hostname'),'testbox\n')
+        includes(vm.cmd('cat /etc/passwd'),'alice:x:1000:1000:alice:/home/alice:/bin/sh\n')
+        includes(vm.cmd('cat /etc/group'),'alice:x:1000:\n')
+        includes(vm.cmd('cat /etc/may.conf'),'permit alice\n')
+        includes(vm.cmd("su alice -c 'id; whoami'"),'uid 1000\n','user alice\n','alice\n')
+        includes(vm.cmd("su alice -c 'printf \"wrong\\n\" | may id; echo st $?'"),'may: incorrect password\n','st 1\n')
+        includes(vm.cmd("su alice -c 'printf \"secret\\n\" | may id; echo st $?'"),'euid 0\n','egid 0\n','st 0\n')
+        includes(vm.cmd("su alice -c 'printf \"wrong\\n\" | su root -c id; echo st $?'"),'su: incorrect password\n','st 1\n')
+        includes(vm.cmd("su alice -c 'printf \"rootpw\\n\" | su root -c id; echo st $?'"),'uid 0\n','st 0\n')
+        includes(vm.cmd("su alice -c 'printf \"secret\\nbrandnew\\nbrandnew\\n\" | passwd; echo st $?'"),'password updated\n','st 0\n')
+        includes(vm.cmd("su alice -c 'printf \"brandnew\\n\" | may whoami; echo st $?'"),'alice\n','st 0\n')
 def live_install():
     disk=Path(tmp)/'live-install.img'
     with disk.open('wb') as f:f.truncate(16*1024*1024)
@@ -470,6 +491,7 @@ try:
         test('8 MiB boots, explicit commits, hardlink restore, damaged-bank fallback and unrecognized disk protection',persist)
         test('8 MiB snapshot rejects missing /home and keeps the previous generation',missing_home)
         test('live ISO install writes a bootable disk, removes setup-kinix and preserves the installed root',live_install)
+        test('installer accounts, hostname, su, may and passwd on an installed disk',accounts)
 except Exception as e:
     error=e;traceback.print_exc()
 finally:

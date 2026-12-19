@@ -70,7 +70,7 @@ build/installboot.bin: kernel/boot.S | build
 	$(LD) -m elf_i386 -Ttext 0x8000 --oformat binary build/installboot.stage.o -o $@
 build/installboot.o: build/installboot.bin | build
 	$(LD) -m elf_i386 -r -b binary $< -o $@
-PROGRAMS=panic kcc wm help whoami id clear tty man more date time shutdown reboot yes strings ed sync check init setup-kinix sh ls cat echo pwd mkdir rmdir rm cp mv ln uname ps kill sleep uptime env true false test grep wc head tail sort uniq cut tr tee find stat du df od cmp touch chmod mem free catsay trace fetch basename dirname printf
+PROGRAMS=panic kcc wm help whoami id clear tty man more date time shutdown reboot yes strings ed sync check init setup-kinix su passwd may sh ls cat echo pwd mkdir rmdir rm cp mv ln uname ps kill sleep uptime env true false test grep wc head tail sort uniq cut tr tee find stat du df od cmp touch chmod mem free catsay trace fetch basename dirname printf
 SBASE_DEFAULT ?= 1
 SBASE_COMMANDS = cat cmp head uniq echo true false basename dirname sleep pwd printenv unlink link rmdir yes tty env tee comm grep wc split sponge seq
 ifeq ($(SBASE_DEFAULT),1)
@@ -84,11 +84,11 @@ build/root: $(BINS) tools/root.py Makefile $(shell find root -type f -o -type d)
 	python3 tools/root.py $@ $(BINS) $(NETBINS) $(EXTRABINS) $(SBASE_BINS)
 build/bin:
 	mkdir -p $@
-build/u-%.o: user/%.c user/u.h abi.h | build
+build/u-%.o: user/%.c user/u.h abi.h $(wildcard user/*.h) | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/crt.o: user/crt.S | build
 	$(AS) --32 $< -o $@
-build/tool-%.o: user/tools.c user/u.h abi.h | build
+build/tool-%.o: user/tools.c user/u.h abi.h $(wildcard user/*.h) | build
 	$(CC) $(CFLAGS) -DPROGRAM=u_$* -c $< -o $@
 build/u-kcc.o: ports/kcc-version.h
 build/bin/kcc build/bin/ed build/bin/check build/bin/init build/bin/setup-kinix build/bin/sh: build/bin/%: build/u-%.o build/u-rt.o build/crt.o user/link.ld | build/bin

@@ -411,7 +411,7 @@ void fsinit(void)
 		panic("mouse device creation");
 	for (int i = 0; knames[i]; i++)
         if (*knames[i])
-		if (create(kern, knames[i], INFO, (i == 14 || i==15 || i==21) ? 0600 : 0400, i, 0) < 0)
+		if (create(kern, knames[i], INFO, (i == 14 || i==15 || i==21) ? 0600 : i == 18 ? 0444 : 0400, i, 0) < 0)
 			panic("kernel information file creation");
 	NODE(dev).mode = NODE(kern).mode = NODE(procroot).mode = 0555;
 	uchar *p = _binary_build_root_start, *end = _binary_build_root_end;
@@ -1415,7 +1415,7 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
         struct file *f=files+cur->fd[a];struct inode *n=nodeat(f->node);
         if(n->diskino&&!diskwritable)return -30;
         if(op==FTRUNCATE){if((f->flags&3)==RD)return -9;if(n->diskino)return diskresize(f->node,b);int r=resizefile(n,b);if(!r)stamp(n,6);return r;}
-        if(b>(n->type==DIR?01777u:0777u))return -22;
+        if(b>(n->type==DIR?01777u:07777u))return -22;
         if((n->type!=REG&&n->type!=DIR&&n->type!=FIFO)||(cur->uid&&cur->uid!=n->uid)||(n->type==DIR&&reserved_tree(f->node)))return -13;
         if(n->diskino)return diskmeta(f->node,b,n->uid,n->gid,0);
         n->mode=b;stamp(n,4);return 0;
@@ -1647,7 +1647,7 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 	if (op == CHMOD) {
         if(n->diskino&&!diskwritable)return -30;
         if(n->type==LNK)return -38;
-        if(b>(n->type==DIR?01777u:0777u))return -22;
+        if(b>(n->type==DIR?01777u:07777u))return -22;
         if((n->type!=REG&&n->type!=DIR&&n->type!=FIFO)||(cur->uid&&cur->uid!=n->uid)||(n->type==DIR&&reserved_tree(i)))return -13;
 		if(n->diskino)return diskmeta(i,b,n->uid,n->gid,0);
         n->mode = b;stamp(n,4);
@@ -1763,7 +1763,7 @@ int snapshot(int saving)
 			break;
 		}
 		if (rec.id >= NMAX || rec.dir >= next || !rec.dir
-		    || NODE(savedid[rec.dir]).type != DIR || rec.mode > ((rec.type&0x3fff)==DIR?01777:0777)
+		    || NODE(savedid[rec.dir]).type != DIR || rec.mode > ((rec.type&0x3fff)==DIR?01777:07777)
 		    || !*rec.name)
 			break;
 		char fullname[61]={0};memcpy(fullname,rec.name,32);
@@ -1876,7 +1876,7 @@ static int minixnode(int dir,const char *name,uint id,const struct minixino *ino
         if(minixread(&minixvolume,ino,0,target,ino->size)!=(int)ino->size)return -5;
         for(uint i=0;i<ino->size;i++)if(!target[i])return -5;
     }
-    int node=create(dir,name,type,ino->mode&01777,0,0);
+    int node=create(dir,name,type,ino->mode&07777,0,0);
     if(node<0)return -28;
     struct inode *n=nodeat(node);n->diskino=id;n->disklinks=ino->links;
     n->uid=ino->uid;n->gid=ino->gid;n->size=ino->size;
@@ -1996,7 +1996,7 @@ static int minixfinish(int r)
 static void minixrefresh(int id,const struct minixino *ino)
 {
     struct inode *n=nodeat(id);
-    n->mode=ino->mode&01777;if(n->type!=FIFO)n->size=ino->size;n->disklinks=ino->links;
+    n->mode=ino->mode&07777;if(n->type!=FIFO)n->size=ino->size;n->disklinks=ino->links;
     n->uid=ino->uid;n->gid=ino->gid;
     n->time[0]=(struct mxtime){ino->atime,0,0};
     n->time[1]=(struct mxtime){ino->mtime,0,0};

@@ -1,4 +1,6 @@
 #include "u.h"
+#include "password.h"
+#include "account.h"
 #include "../font/unicode.h"
 #define CMD(n) static int __attribute__((unused)) u_##n(int ac __attribute__((unused)),char **av __attribute__((unused)))
 static int copystr(char *d, int cap, const char *s)
@@ -213,7 +215,7 @@ CMD(chmod)
 		return 1;
 	uint m = 0;
 	for (char *s = av[1]; *s; s++) {
-		if (*s < '0' || *s > '7' || m > 077)
+		if (*s < '0' || *s > '7' || m > 0777)
 			return 1;
 		m = m * 8 + *s - '0';
 	}
@@ -1220,8 +1222,28 @@ CMD(fetch)
 	return 0;
 }
 
-CMD(whoami){(void)av;if(ac!=1)return 2;char b[80];if(get("/kern/identity",b,80)<0)return 1;char*s=value(b,"user");if(!s)return 1;put(1,s);nl();return 0;}
-CMD(id){(void)ac;(void)av;return show("/kern/identity");}
+CMD(whoami)
+{
+    (void)av;
+    if (ac != 1) return 2;
+    struct account a;
+    if (acc_find(0, (uint)S(GETCRED, 2, 0, 0), &a) < 0) return 1;
+    put(1, a.name); nl();
+    return 0;
+}
+CMD(id)
+{
+    (void)ac; (void)av;
+    uint uid = (uint)S(GETCRED, 2, 0, 0), gid = (uint)S(GETCRED, 3, 0, 0);
+    uint euid = (uint)S(GETCRED, 0, 0, 0), egid = (uint)S(GETCRED, 1, 0, 0);
+    struct account a;
+    put(1, "uid "); number(1, uid); nl();
+    put(1, "euid "); number(1, euid); nl();
+    put(1, "gid "); number(1, gid); nl();
+    put(1, "egid "); number(1, egid); nl();
+    if (acc_find(0, uid, &a) == 0) { put(1, "user "); put(1, a.name); nl(); }
+    return 0;
+}
 CMD(tty){(void)ac;(void)av;if(!S(ISATTY,0,0,0)){put(1,"not a tty\n");return 1;}put(1,"/dev/cons\n");return 0;}
 CMD(date){(void)av;if(ac!=1)return 2;char b[64];if(get("/kern/rtc",b,sizeof(b))<0)return 1;if(eq(b,"clock unavailable")){put(2,"date: clock unavailable\n");return 1;}put(1,b);nl();return 0;}
 CMD(clear){(void)ac;(void)av;return put(1,"\033[2J\033[H")<0;}
@@ -1372,6 +1394,162 @@ CMD(panic)
 }
 CMD(shutdown){(void)ac;(void)av;int f=open("/kern/power",WR);return f<0||put(f,"halt")<0;}
 CMD(reboot){(void)ac;(void)av;int f=open("/kern/power",WR);return f<0||put(f,"reboot")<0;}
+static int readpass(const char *prompt, char *out, int cap)
+{
+    put(2, prompt);
+    struct mxtermios saved, quiet;
+    int tty = S(TTYGET, 0, &saved, 0) == 0;
+    if (tty) { quiet = saved; quiet.lflag &= ~2u; S(TTYSET, 0, &quiet, 0); }
+    int n = 0;
+    while (n < cap - 1) {
+        char c;
+        if (read(0, &c, 1) != 1) break;
+        if (c == '\n' || c == '\r') break;
+        if (c == 8 || c == 127) { if (n) n--; continue; }
+        out[n++] = c;
+    }
+    out[n] = 0;
+    if (tty) S(TTYSET, 0, &saved, 0);
+    put(2, "\n");
+    return n;
+}
+CMD(passwd)
+{
+    uint ruid = (uint)S(GETCRED, 2, 0, 0);
+    int privileged = ruid == 0;
+    struct account self, target;
+    if (acc_find(0, ruid, &self) < 0) { put(2, "passwd: unknown user\n"); return 1; }
+    const char *name = ac > 1 ? av[1] : self.name;
+    if (ac > 2) { put(2, "usage: passwd [user]\n"); return 2; }
+    if (acc_find(name, ~0u, &target) < 0) { put(2, "passwd: no such user\n"); return 1; }
+    if (!privileged && !eq(name, self.name)) { put(2, "passwd: permission denied\n"); return 1; }
+    if (!privileged) {
+        char old[128];
+        if (target.hash[0] == '*' || !target.hash[0]) { put(2, "passwd: password locked\n"); return 1; }
+        readpass("Current password: ", old, sizeof(old));
+        if (pwcheck(old, target.hash) < 0) { put(2, "passwd: incorrect password\n"); return 1; }
+    }
+    char first[128], second[128], salt[17], hash[160];
+    if (readpass("New password: ", first, sizeof(first)) < 0) return 1;
+    if (!first[0]) { put(2, "passwd: empty password\n"); return 1; }
+    readpass("Repeat password: ", second, sizeof(second));
+    if (!eq(first, second)) { put(2, "passwd: passwords do not match\n"); return 1; }
+    pwsalt(salt);
+    if (pwmkhash(first, salt, hash, sizeof(hash)) < 0 || acc_sethash(name, hash) < 0) {
+        put(2, "passwd: cannot update password\n"); return 1;
+    }
+    put(1, "password updated\n");
+    return 0;
+}
+CMD(su)
+{
+    const char *name = "root", *command = 0;
+    int named = 0;
+    for (int i = 1; i < ac; i++) {
+        if (eq(av[i], "-c") && i + 1 < ac) command = av[++i];
+        else if (!named && av[i][0] != '-') { name = av[i]; named = 1; }
+        else { put(2, "usage: su [-c command] [user]\n"); return 2; }
+    }
+    struct account a;
+    if (acc_find(name, ~0u, &a) < 0) { put(2, "su: no such user\n"); return 1; }
+    if ((uint)S(GETCRED, 2, 0, 0) != 0) {
+        char pass[128];
+        if (a.hash[0] == '*' || !a.hash[0]) { put(2, "su: password locked\n"); return 1; }
+        readpass("Password: ", pass, sizeof(pass));
+        if (pwcheck(pass, a.hash) < 0) { put(2, "su: incorrect password\n"); return 1; }
+    }
+    uint ids[16];
+    int n = acc_groups(a.name, a.gid, ids, 16);
+    if (S(SETCRED, 1, a.gid, 0) < 0) { put(2, "su: cannot set group\n"); return 1; }
+    if (n > 0) S(SETGROUPS, n, ids, 0);
+    if (S(SETCRED, 0, a.uid, 0) < 0) { put(2, "su: cannot set user\n"); return 1; }
+    static char home[128], user[64], shell[96];
+    const char *prefix[] = { "HOME=", "USER=", "SHELL=" };
+    char *dst[] = { home, user, shell };
+    const char *src[] = { a.home, a.name, a.shell[0] ? a.shell : "/bin/sh" };
+    for (int i = 0; i < 3; i++) {
+        int k = 0;
+        while (prefix[i][k]) { dst[i][k] = prefix[i][k]; k++; }
+        for (int j = 0; src[i][j] && k < 95; j++) dst[i][k++] = src[i][j];
+        dst[i][k] = 0;
+    }
+    char *envp[] = { home, user, shell, "PATH=/bin:/usr/local/bin", "TERM=dumb", 0 };
+    char *args[4];
+    int argc = 0;
+    args[argc++] = shell + 6;
+    if (command) { args[argc++] = "-c"; args[argc++] = (char *)command; }
+    args[argc] = 0;
+    exec(args[0], args, envp);
+    put(2, "su: cannot execute shell\n");
+    return 1;
+}
+static int maypermit(const char *user, const char *cmd, int *nopass)
+{
+    char buf[4096];
+    if (acc_read("/etc/may.conf", buf, sizeof(buf)) < 0) return 0;
+    char *p = buf;
+    while (*p) {
+        char *line = acc_line(&p), *w[16];
+        int nw = 0;
+        char *s = line;
+        while (*s && nw < 16) {
+            while (*s == ' ' || *s == '\t') s++;
+            if (!*s) break;
+            w[nw++] = s;
+            while (*s && *s != ' ' && *s != '\t') s++;
+            if (*s) *s++ = 0;
+        }
+        if (nw < 2 || w[0][0] == '#' || !eq(w[0], "permit")) continue;
+        int np = 0, k = 1;
+        for (; k < nw; k++) {
+            if (eq(w[k], "nopass")) { np = 1; continue; }
+            if (eq(w[k], "keepenv") || eq(w[k], "persist") || eq(w[k], "setenv")) continue;
+            break;
+        }
+        if (k >= nw || w[k][0] == ':') continue;
+        if (!eq(w[k], user)) continue;
+        k++;
+        if (k + 1 < nw && eq(w[k], "as")) { if (!eq(w[k+1], "root")) continue; k += 2; }
+        if (k + 1 < nw && eq(w[k], "cmd")) { if (!eq(w[k+1], cmd)) continue; }
+        *nopass = np;
+        return 1;
+    }
+    return 0;
+}
+CMD(may)
+{
+    if (ac < 2) { put(2, "usage: may command [args]\n"); return 2; }
+    uint ruid = (uint)S(GETCRED, 2, 0, 0), euid = (uint)S(GETCRED, 0, 0, 0);
+    struct account a;
+    if (acc_find(0, ruid, &a) < 0) { put(2, "may: unknown user\n"); return 1; }
+    if (euid != 0) { put(2, "may: not setuid root\n"); return 1; }
+    int nopass = 0;
+    if (!maypermit(a.name, av[1], &nopass)) { put(2, "may: not permitted\n"); return 1; }
+    if (!nopass) {
+        char pass[128];
+        if (a.hash[0] == '*' || !a.hash[0]) { put(2, "may: password locked\n"); return 1; }
+        readpass("may: password: ", pass, sizeof(pass));
+        if (pwcheck(pass, a.hash) < 0) { put(2, "may: incorrect password\n"); return 1; }
+    }
+    const char *cmd = av[1];
+    char path[192];
+    if (cmd[0] != '/') {
+        const char *dirs[] = { "/bin/", "/usr/local/bin/", 0 };
+        for (int i = 0; dirs[i]; i++) {
+            int n = 0;
+            for (const char *s = dirs[i]; *s; s++) path[n++] = *s;
+            for (const char *s = cmd; *s && n < 190; s++) path[n++] = *s;
+            path[n] = 0;
+            if (S(STAT, path, &(struct stat){0}, 0) >= 0) { cmd = path; break; }
+        }
+    }
+    if (S(SETCRED, 1, 0, 0) < 0) { put(2, "may: cannot set group\n"); return 1; }
+    uint ids[1] = { 0 };
+    S(SETGROUPS, 1, ids, 0);
+    exec(cmd, av + 1, env);
+    put(2, "may: cannot execute command\n");
+    return 1;
+}
 int main(int ac, char **av)
 {
 	int r = PROGRAM(ac, av);
