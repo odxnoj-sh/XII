@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Exercise the additional sbase commands and Picolibc branches on MCC i386."""
+"""Exercise the additional sbase commands and Picolibc branches on KCC i386."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
 from mxlibctest import Kernel, ABI
-from mccemu import CPU
+from kccemu import CPU
 from mxlibc import ROOT,build,invoke
 from pathlib import Path
 import tempfile
@@ -143,8 +143,8 @@ int main(void){
 }'''
 def main():
     with tempfile.TemporaryDirectory(prefix='mxbase-r2-') as t:
-        d=Path(t);mcc,crt,lib=build(d);p=d/'test.c';p.write_text(SOURCE)
-        invoke(mcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'test.o');invoke(mcc,'--link',d/'test.o',crt,lib,'-o',d/'test')
+        d=Path(t);kcc,crt,lib=build(d);p=d/'test.c';p.write_text(SOURCE)
+        invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'test.o');invoke(kcc,'--link',d/'test.o',crt,lib,'-o',d/'test')
         c=CPU((d/'test').read_bytes());k=Filesystem(c);got=c.run(limit=4000000,syscall=k.call);assert got==(42,b''),got
         print('Picolibc r2: 14 additional functions PASS, 8 copy lengths, 256 byte cases and 18 signed division cases across 3 types',flush=True)
 if __name__=='__main__':main()

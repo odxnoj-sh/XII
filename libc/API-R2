@@ -1,4 +1,4 @@
-KINIX API R2 (experimental)
+Kinix API R2 (experimental)
 
 ABI: append-only GETPPID (32), WAITX, GETPGID, GETSID, SETPGID,
 SETSID, SIGSEND, UMASK, OPENMODE, MKDIRMODE, GETFL (42).
@@ -27,7 +27,7 @@ translation. fnmatch and glob are bytewise, C-locale subsets. glob has a
 512 result and 16 component bound; no GLOB_APPEND, named character classes,
 locale collation, tilde or brace expansion. No UTF-8/regex claim.
 
-Test: tests/mxapi2test.py (host MCC machine code + syscall model and
+Test: tests/mxapi2test.py (host KCC machine code + syscall model and
 actual process helper harness); tests/mxapi2guesttest.py (QEMU, after
 rebuilding SDK and ISO). A model pass is not a native kernel pass.
 Init user program is not replaced. No network or terminal driver changes.

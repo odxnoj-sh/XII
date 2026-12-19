@@ -27,7 +27,7 @@ def check_display(directory):
     w,h=map(int,dims.split())
     assert fmt==b'P6' and maxval==b'255' and w>=640 and h>=480
     glyphs=bytes.fromhex(Path('font/sony-fixed.hex').read_text())
-    for i,c in enumerate('KINIX'):
+    for i,c in enumerate('Kinix'):
         for y in range(16):
             row=glyphs[(ord(c)-32)*16+y]
             for x in range(8):
@@ -78,16 +78,16 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                     if not chunk:
                         break
                     output += chunk.replace(b"\r", b"")
-                    match = re.search(rb"KINIX amd64 PASS frame=([0-9a-f]{16}) pages=([0-9a-f]{16})\n", output)
-                    if not sent and b'KINIX amd64 USER PASS\n' in output and output.endswith(b'# '):
+                    match = re.search(rb"Kinix amd64 PASS frame=([0-9a-f]{16}) pages=([0-9a-f]{16})\n", output)
+                    if not sent and b'Kinix amd64 USER PASS\n' in output and output.endswith(b'# '):
                         if hardware:
                             check_display(hardware)
-                        if os.environ.get('MX_TEST_MCC'):
+                        if os.environ.get('MX_TEST_KCC'):
                             proc.stdin.write(b"cd /tmp; rm -f demo64.o libdemo.a demo64; echo '#include <stdio.h>' > demo64.c\n"
                                              b"echo '#include <math.h>' >> demo64.c\n"
                                              b"echo 'static _Thread_local int x=6; static void __attribute__((constructor)) init(void){x++;}' >> demo64.c\n"
                                              b"echo 'int main(void){ volatile double d=0.5; printf(\"native=%d\\n\",x+(int)(sin(d)*100)); return 42; }' >> demo64.c\n"
-                                             b"mcc -c demo64.c -o demo64.o; mcc --archive demo64.o -o libdemo.a; mcc --link libdemo.a -lm -o demo64; ./demo64; echo native-status=$?\n"
+                                             b"kcc -c demo64.c -o demo64.o; kcc --archive demo64.o -o libdemo.a; kcc --link libdemo.a -lm -o demo64; ./demo64; echo native-status=$?\n"
                                              b"echo 'enum kind{BIAS=37}; struct pair{int value;int *ptr;}; int global=3;' > full-lib.c\n"
                                              b"echo 'static const int table[]={1,2};' >> full-lib.c\n"
                                              b"echo 'static int recur(int n){return n?n+recur(n-1):0;}' >> full-lib.c\n"
@@ -100,13 +100,13 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                                              b"echo 'int nums[2]={2,4};struct pair p={0,&nums[1]};' >> full-main.c\n"
                                              b"echo 'volatile double d=0.5;float f=2.0f;' >> full-main.c\n"
                                              b"echo 'return calculate(*p.ptr)==61&&apply(bump,37)==42&&(int)(d*4+f*20)==42?42:9;}' >> full-main.c\n"
-                                             b"mcc -c full-lib.c -o full-lib.o; mcc -c full-main.c -o full-main.o; mcc --archive full-lib.o -o libfull.a; mcc --link full-main.o libfull.a -lm -o full-native; ./full-native; echo full-status=$?\n"
-                                             b"echo 'int main(void){return @;}' > bad.c; mcc bad.c -o bad; echo diagnostic-status=$?\n")
+                                             b"kcc -c full-lib.c -o full-lib.o; kcc -c full-main.c -o full-main.o; kcc --archive full-lib.o -o libfull.a; kcc --link full-main.o libfull.a -lm -o full-native; ./full-native; echo full-status=$?\n"
+                                             b"echo 'int main(void){return @;}' > bad.c; kcc bad.c -o bad; echo diagnostic-status=$?\n")
                         if installed=='nvme' and reboot:
-                            proc.stdin.write(b"cd /tmp; echo 'int main(void){return 42;}' > demo.c\nmcc-i686 -c demo.c -o demo.o; echo compiler-status=$?\n")
+                            proc.stdin.write(b"cd /tmp; echo 'int main(void){return 42;}' > demo.c\nkcc-i686 -c demo.c -o demo.o; echo compiler-status=$?\n")
                         if not reboot: proc.stdin.write(b'echo durable > /home/probe\n')
                         proc.stdin.write(b'echo abc | grep abc | wc -l; seq 2 | tac; basename /tmp/file\n')
-                        proc.stdin.write(b'cat /home/probe\nfetch\nps\nmcc --help; echo help-status=$?\nuname -m\necho native-pipe | cat\nmissing-command; echo $?\n')
+                        proc.stdin.write(b'cat /home/probe\nfetch\nps\nkcc --help; echo help-status=$?\nuname -m\necho native-pipe | cat\nmissing-command; echo $?\n')
                         proc.stdin.flush()
                         sent=True
                     if match and sent and b'missing-command: cannot execute\n127\n# ' in output:
@@ -150,12 +150,13 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                         assert re.search(rb'^1 init$',processes,re.M)
                         assert re.search(rb'^\d+ /bin/sh$',processes,re.M)
                         assert re.search(rb'^\d+ ps$',processes,re.M)
-                        assert b'usage: mcc source.c [-o output]\n' in output
+                        assert b'usage: kcc source.c [-o output]\n' in output
                         assert b'\nhelp-status=0\n' in output
                         assert b'cat /home/probe\ndurable\n# ' in output, output[-1024:]
                         assert b'1\n2\n1\nfile\n# ' in output, output[-1800:]
                         assert b'uname -m\nx86_64\n# ' in output
                         assert b'echo native-pipe | cat\nnative-pipe\n# ' in output
+                        assert b'Kinix 0.4 x86_64' in output and b'KINIX 0.4' not in output
                         assert b"ELF64 libc PASS\n" in output and b"ELF64 preemption fork wait PASS\n" in output
                         assert b"ELF64 ATOP PASS\n" in output
                         assert b"ELF64 timestamps PASS\n" in output
@@ -178,7 +179,7 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                         assert frame % 4096 == 0
                         assert memory < 4096 or frame >= 2**32
                         assert memory*256*0.85 < pages <= memory*256
-                        if os.environ.get('MX_TEST_MCC'):
+                        if os.environ.get('MX_TEST_KCC'):
                             assert b'native=54\nnative-status=42\n' in output, output[-2500:]
                             assert b'full-status=42\n' in output, output[-2500:]
                             assert b'diagnostic-status=1\n' in output and b'error:' in output, output[-2500:]
@@ -193,7 +194,7 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                             assert output.count(b"GPT MINIX V3 root lba=0000000000000800")==2, output[-1024:]
                         print(f"PASS {memory} MiB {cpu} {'UEFI' if firmware else 'BIOS'} {installed or 'ISO'} frame={frame:#x}")
                         return
-                    if b"KINIX amd64 FAIL" in output:
+                    if b"Kinix amd64 FAIL" in output:
                         break
             raise RuntimeError(output[-1024:].decode(errors="replace") or "no boot marker")
         finally:

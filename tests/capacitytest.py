@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host tests of actual KINIX paging/indirect-file code. No privileged instructions."""
+"""Host tests of actual Kinix paging/indirect-file code. No privileged instructions."""
 from pathlib import Path
 import re,subprocess,tempfile
 root=Path(__file__).resolve().parent.parent

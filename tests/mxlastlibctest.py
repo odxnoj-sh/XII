@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Differential binary64 and wide string checks with MCC machine code."""
+"""Differential binary64 and wide string checks with KCC machine code."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ import math,random,struct,tempfile
 from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxlibctest import Kernel,ABI
-from mccemu import CPU
+from kccemu import CPU
 
 def bits(x):return f'0x{struct.unpack("<Q",struct.pack("<d",x))[0]:016x}ULL'
 SRC=r'''
@@ -56,6 +56,6 @@ def main():
  tests=[('nextafter',x,y,math.nextafter(x,y)) for x,y in pairs]+[('remainder',x,y,math.remainder(x,y)) for x,y in rems]
  src=SRC+'\n'.join(f'if(u({fn}(d({bits(x)}),d({bits(y)})))!={bits(z)}){{printf("math case {i}\\n");return 30;}}' for i,(fn,x,y,z) in enumerate(tests))+'\nreturn 42;}'
  with tempfile.TemporaryDirectory() as t:
-  p=Path(t);mcc,crt,lib=build(p);(p/'t.c').write_text(src);invoke(mcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o');invoke(mcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf');cpu=CPU((p/'t.elf').read_bytes());k=Model(cpu);got=cpu.run(limit=12000000,syscall=k.call);assert got==(42,b''),got
- print(f'MCC: 14 wide-string, 3 errno and {len(tests)} binary64 differential checks PASS')
+  p=Path(t);kcc,crt,lib=build(p);(p/'t.c').write_text(src);invoke(kcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o');invoke(kcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf');cpu=CPU((p/'t.elf').read_bytes());k=Model(cpu);got=cpu.run(limit=12000000,syscall=k.call);assert got==(42,b''),got
+ print(f'KCC: 14 wide-string, 3 errno and {len(tests)} binary64 differential checks PASS')
 if __name__=='__main__':main()

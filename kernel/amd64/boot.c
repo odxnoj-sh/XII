@@ -40,7 +40,7 @@ void hex(uint64_t value)
 
 _Noreturn void fail(const char *why)
 {
-	put("KINIX amd64 FAIL ");
+	put("Kinix amd64 FAIL ");
 	put(why);
 	put("\n");
 	for (;;) asm volatile("cli; hlt");
@@ -201,7 +201,7 @@ void amd64_boot(uintptr_t info)
 	asm volatile("invlpg (%0)" :: "r"(p) : "memory");
 	include(&free_pages, frame, frame+PAGE);
 	if (count_pages() != pages) fail("free count");
-	put("KINIX amd64 PASS frame="); hex(frame); put(" pages="); hex(pages); put("\n");
+	put("Kinix amd64 PASS frame="); hex(frame); put(" pages="); hex(pages); put("\n");
 	discover_firmware();
 	run_userspace();
 }

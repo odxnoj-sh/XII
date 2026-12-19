@@ -98,4 +98,5 @@ struct mx_time_request { unsigned int lo,hi,ns; };
 #define MX_AT_EMPTY 16U
 struct mxat_request { int op,dirfd,dirfd2; unsigned int path,b,c,flags; };
 struct mxat64_request { int op,dirfd,dirfd2,reserved; unsigned long path,b,c,flags; };
+#define MX_SYS_INSTALL 85
 #endif

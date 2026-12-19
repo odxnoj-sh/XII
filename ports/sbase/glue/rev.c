@@ -1,9 +1,9 @@
 /*
- * MINIXEL glue, derived from upstream sbase rev.c at
+ * Kinix glue, derived from upstream sbase rev.c at
  * c546c3a5724c81cee9a11d816a38ccdf17472129.  Upstream applies the
  * UTF8_POINT predicate inverted: ASCII bytes are treated as UTF-8
  * continuation bytes, so lines are emitted unchanged.  Only the predicate
- * below differs; see ports/sbase/MINIXEL.md.
+ * below differs; see ports/sbase/KINIX.md.
  */
 /* See LICENSE file for copyright and license details. */
 #include <stdio.h>

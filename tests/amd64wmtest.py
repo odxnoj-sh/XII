@@ -33,7 +33,7 @@ class AMD64Guest:
         text=out[:-2].replace(b'\r',b'').decode('utf-8','surrogateescape')
         if self.first_prompt:
             self.first_prompt=False
-            if b'Welcome to KINIX!' not in out:
+            if b'Kinix 0.4' not in out:
                 raise AssertionError(f'boot greeting missing: {text!r}')
             return ''
         return text
@@ -207,7 +207,7 @@ def graphical(Guest,tmp,ram,save=None):
             return True
         def tphrase(img,x,y,text,ink=208):
             return all(tvisible(img,x+8*i,y,c,ink) for i,c in enumerate(text))
-        settle(lambda im:tphrase(im,6,17,'#'),'msh startup prompt and Sony Fixed glyphs')
+        settle(lambda im:tphrase(im,6,17,'#'),'xsh startup prompt and Sony Fixed glyphs')
         command('echo oldclearmark')
         settle(lambda im:any(tphrase(im,6,17+j*18,'oldclearmark') for j in range(24)),'clear setup text')
         command('clear')
@@ -230,7 +230,7 @@ def graphical(Guest,tmp,ram,save=None):
         if ram>=8:
             command('sleep 30');time.sleep(.3);key('ctrl-c')
             settle(lambda im:any(tphrase(im,6,17+j*18,'^C') for j in range(25)),
-                   'Ctrl-C interrupts a foreground msh process')
+                   'Ctrl-C interrupts a foreground xsh process')
         command('seq 1 90')
         settle(lambda im:any(tphrase(im,6,17+j*18,'90') for j in range(25)),'scrolled terminal output')
         key('pgup')
@@ -246,7 +246,7 @@ def graphical(Guest,tmp,ram,save=None):
         command('uname -a');command('echo first >/tmp/window1')
         key('meta_l-ret')
         settle(lambda im:focused(im,353,2) and inactive(im,2,2),'Super+Enter and two-window tiling')
-        settle(lambda im:tphrase(im,357,17,'#'),'second msh prompt')
+        settle(lambda im:tphrase(im,357,17,'#'),'second xsh prompt')
         command('mem');command('echo second >/tmp/window2')
         for c in 'echo ac':key(c)
         key('left');key('b');key('end')
@@ -267,9 +267,9 @@ def graphical(Guest,tmp,ram,save=None):
 
         move(370,40)
         key('meta_l-left')
-        settle(lambda im:focused(im,2,2) and inactive(im,353,2) and phrase(im,6,5,'msh 2',0) and phrase(im,357,5,'msh 1'),'Super+Left swaps actual shell identities')
+        settle(lambda im:focused(im,2,2) and inactive(im,353,2) and phrase(im,6,5,'xsh 2',0) and phrase(im,357,5,'xsh 1'),'Super+Left swaps actual shell identities')
         key('meta_l-right')
-        settle(lambda im:focused(im,353,2) and inactive(im,2,2) and phrase(im,357,5,'msh 2',0) and phrase(im,6,5,'msh 1'),'Super+Right swaps actual shell identities back')
+        settle(lambda im:focused(im,353,2) and inactive(im,2,2) and phrase(im,357,5,'xsh 2',0) and phrase(im,6,5,'xsh 1'),'Super+Right swaps actual shell identities back')
         capture('terminals',screen())
         key('meta_l-f')
         settle(lambda im:focused(im,2,2) and near(pixel(im,637,200),168),'maximize stack tile')
@@ -288,14 +288,14 @@ def graphical(Guest,tmp,ram,save=None):
         img=settle(lambda im:all(near(pixel(im,x,240),80) for x in (340,355,370)) and near(pixel(im,320,255),80),'root menu')
         capture('root-menu',img)
         click(335,245)
-        settle(lambda im:focused(im,353,2),'menu new msh')
+        settle(lambda im:focused(im,353,2),'menu new xsh')
         click(629,7)
         settle(lambda im:focused(im,2,2) and near(pixel(im,637,200),168),'mouse close')
         for _ in range(2):
             key('meta_l-ret')
-            settle(lambda im:focused(im,353,2),'reopen msh')
+            settle(lambda im:focused(im,353,2),'reopen xsh')
             key('meta_l-q')
-            settle(lambda im:focused(im,2,2) and near(pixel(im,637,200),168),'close reopened msh')
+            settle(lambda im:focused(im,2,2) and near(pixel(im,637,200),168),'close reopened xsh')
         if ram>=8:
             for n in range(2,5):
                 key('meta_l-ret')
@@ -305,7 +305,7 @@ def graphical(Guest,tmp,ram,save=None):
 
             img=screen()
             assert inactive(img,2,2) and inactive(img,353,2) and inactive(img,353,156)
-            capture('four-msh',img)
+            capture('four-xsh',img)
             for _ in range(3):key('meta_l-q')
             key('meta_l-ret')
             settle(lambda im:focused(im,353,2),'two slots before float')

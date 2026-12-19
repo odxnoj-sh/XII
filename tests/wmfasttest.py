@@ -24,15 +24,15 @@ static void swap_cursor_test(void){
  mx=370;my=7;dirty=1;draw(0);
  assert(shortcut(KEY_WM_LEFT));draw(0);
  assert(focus==1&&windows[1].x==2&&windows[0].x==353);
- assert(titlephrase(6,5,"msh 2",BLACK));
- /* The original guest assertion fails with the cursor over msh 1. */
- assert(!titlephrase(357,5,"msh 1",TEXT));
+ assert(titlephrase(6,5,"xsh 2",BLACK));
+ /* The original guest assertion fails with the cursor over xsh 1. */
+ assert(!titlephrase(357,5,"xsh 1",TEXT));
  mx=370;my=40;pointerdirty=1;draw(0);
- assert(titlephrase(6,5,"msh 2",BLACK)&&titlephrase(357,5,"msh 1",TEXT));
+ assert(titlephrase(6,5,"xsh 2",BLACK)&&titlephrase(357,5,"xsh 1",TEXT));
  comparefull();
  assert(shortcut(KEY_WM_RIGHT));draw(0);
  assert(focus==1&&windows[1].x==353&&windows[0].x==2);
- assert(titlephrase(357,5,"msh 2",BLACK)&&titlephrase(6,5,"msh 1",TEXT));
+ assert(titlephrase(357,5,"xsh 2",BLACK)&&titlephrase(6,5,"xsh 1",TEXT));
  comparefull();
  puts("640x480 tile identity swap, cursor occlusion and restored glyphs: PASS");
 }
@@ -70,7 +70,7 @@ static void float_gap_test(void){
  char g[]="gap=10";assert(configline(g)==0);
  q->fx=-100;q->fy=-100;q->fw=W;q->fh=H;fitfloat(q);
  assert(q->fx==GAP&&q->fy==GAP&&q->fw==W-2*GAP&&q->fh==H-BAR-2*GAP);
- puts("floating msh gap on move and resize: PASS");
+ puts("floating xsh gap on move and resize: PASS");
 }
 int main(void){
 """).replace('damage_test();config_test();resize_test();tools_test();','damage_test();config_test();resize_test();tools_test();float_gap_test();history_test();swap_cursor_test();')

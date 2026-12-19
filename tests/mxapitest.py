@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCC machine-code API tests and host test of actual VFS helper source.
+"""KCC machine-code API tests and host test of actual VFS helper source.
 Not a QEMU or native kernel execution test.
 """
 from pathlib import Path as _Path
@@ -9,7 +9,7 @@ import re, tempfile, subprocess
 from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxlibctest import Kernel,ABI
-from mccemu import CPU
+from kccemu import CPU
 
 class APIKernel(Kernel):
     def __init__(self,cpu):
@@ -145,12 +145,12 @@ writable=0;assert(fdmetadata(READDIRX,4,u,0)<0&&files[1].pos==0);writable=1;stru
 
 def main():
     with tempfile.TemporaryDirectory(prefix='mxapitest-') as td:
-        d=Path(td);mcc,crt,lib=build(d)
+        d=Path(td);kcc,crt,lib=build(d)
         for name,source in CASES.items():
             p=d/('test-'+name+'.c');p.write_text(source);o=d/('test-'+name+'.o');e=d/('test-'+name+'.elf')
-            invoke(mcc,'-c','-I',ROOT/'libc/include',p,'-o',o);invoke(mcc,'--link',o,crt,lib,'-o',e)
+            invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',o);invoke(kcc,'--link',o,crt,lib,'-o',e)
             c=CPU(e.read_bytes());k=APIKernel(c);r=c.run(limit=5000000,syscall=k.call)
-            assert r==(42,b''),(name,r);assert not k.fds,(name,k.fds);print(name,'PASS (MCC + syscall model)',flush=True)
+            assert r==(42,b''),(name,r);assert not k.fds,(name,k.fds);print(name,'PASS (KCC + syscall model)',flush=True)
         fs=(ROOT/'kernel/fs.c').read_text();src=HARNESS.replace('@FUNCTIONS@','\n'.join(function(fs,n) for n in ('permitted','mayremove','fdmetadata','anchor','reserved_tree','moveentryat')))
         p=d/'vfs.c';p.write_text(src);exe=d/'vfs';subprocess.run(['cc','-std=gnu99','-O2','-Wno-int-to-pointer-cast',str(p),'-o',str(exe)],check=True);subprocess.run([str(exe)],check=True)
 if __name__=='__main__':main()

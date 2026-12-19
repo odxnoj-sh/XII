@@ -15,13 +15,13 @@ kitty's MINIX, just to have a name that felt like a thing.
 | --- | --- | --- | --- |
 | ![wm](screenshots/wm-i686.png) | ![orbit](screenshots/wm-orbit-i686.png) | ![wm](screenshots/wm-amd64.png) | ![orbit](screenshots/wm-orbit-amd64.png) |
 
-Run `wm` in the guest to start it. Up to four `msh` windows that tile
+Run `wm` in the guest to start it. Up to four `xsh` windows that tile
 automatically, `Escape` quits back to the text console, and a right-click
 opens a little menu (new terminal, exit, retile, float toggle). Click a title
 button to maximize/minimize/close a window, and click a minimized window's
 label at the bottom to bring it back. Super+left-drag moves a window,
 Super+right-drag resizes it. Pass `-a orbit` or `-a beacon` to start with
-orbit/beacon tools instead of msh windows.
+orbit/beacon tools instead of xsh windows.
 
 ### Config
 
@@ -88,7 +88,7 @@ current line (it is not job control in wm).
 
 The i686 build has a protected-mode kernel, paging, ring-3 processes,
 preemptive scheduling, fork/exec/wait, signals, pipes, PTYs, a RAM-backed VFS,
-an optional writable Kinix V3 root, a native shell, MCC, a static libc SDK,
+an optional writable Kinix V3 root, a native shell, KCC, a static libc SDK,
 sbase utilities, RTL8139 networking, lwIP and a BearSSL HTTPS client. There's
 also a window manager and a UTF-8 console. PS/2 keycodes only produce ASCII;
 UTF-8 text is entered by pasting it over the serial console.
@@ -97,7 +97,7 @@ The x86_64 build is a separate kernel and userland. It has BIOS/UEFI boot,
 four-level paging, NX, a preemptive scheduler, fork/exec/wait, pipes, blocking
 console input, Ctrl-C job control, a VGA/GOP framebuffer console, PS/2 input,
 a writable RAM-backed Kinix V3 root, disk-root support on AHCI and NVMe, and
-an ELF64 userland with MCC backed by TinyCC and Picolibc. Networking, SMP and
+an ELF64 userland with KCC backed by TinyCC and Picolibc. Networking, SMP and
 ELF32 are not implemented there yet.
 
 ## Build
@@ -110,7 +110,7 @@ make -j$(nproc) all
 ```
 
 This gives you `dist/kinix.iso`, `dist/kinix.img` and
-`dist/kinix-source.tar.gz`. If you change `libc/` or `user/mcc.c`, restage
+`dist/kinix-source.tar.gz`. If you change `libc/` or `user/kcc.c`, restage
 the guest SDK with `python3 tools/mxlibc.py --stage --replace-sdk`.
 
 For x86_64:
@@ -144,13 +144,19 @@ qemu-system-x86_64 -m 256M -cdrom dist/kinix-amd64-dev.iso -boot d \
 `-nic user,model=rtl8139` and run `dhclient ether0` in the guest. `wm` starts
 the graphical environment on i686 and x86_64.
 
+To install Kinix from the live ISO, attach a hard disk, run `setup-kinix` at the
+root prompt, and reboot from the disk. The command writes the boot loader,
+kernel and a MINIX V3 root filesystem to the first IDE disk and removes
+`/bin/setup-kinix`; the installed root has no installer. Host-side image creation
+with `tools/install.py` produces the same kind of bootable disk from `build/`.
+
 ## Project structure
 
 - `kernel/` — i686 kernel (fs, VFS, scheduler, display, storage)
 - `kernel/amd64/` — x86_64 kernel
 - `user/` — i686 userland (shell, WM, tools)
 - `user/amd64/` — x86_64 userland
-- `libc/` — host-side MCC SDK sources
+- `libc/` — host-side KCC SDK sources
 - `tools/` — build, ISO, installer and screenshot tooling
 - `root/` — files installed into the disk root
 - `tests/` — host and QEMU test suites
@@ -167,7 +173,7 @@ for the rest.
 
 ## Credits
 
-KINIX uses sbase, Picolibc, TinyCC, miniz, lwIP and BearSSL. Font and
+Kinix uses sbase, Picolibc, TinyCC, miniz, lwIP and BearSSL. Font and
 third-party notices are in [font/NOTICE](font/NOTICE), [ports/](ports) and
 [vendor/lwip/COPYING](vendor/lwip/COPYING). Keep them if you redistribute
 this thing.

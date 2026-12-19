@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kernel ABI 74 native regression: disposable QEMU guest, no disk, guest MCC."""
+"""Kernel ABI 74 native regression: disposable QEMU guest, no disk, guest KCC."""
 import os,select,shutil,subprocess,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
@@ -56,8 +56,8 @@ def main():
   for i,line in enumerate(SOURCE.splitlines()):
    assert "'" not in line and len(line)<120
    expect("echo '"+line+"' "+('>' if i==0 else '>>')+' /tmp/mxkernel73.c','')
-  expect('mcc -I /usr/include -c /tmp/mxkernel73.c -o /tmp/mxkernel73.o; echo $?','0\n')
-  expect('mcc --link /tmp/mxkernel73.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxkernel73; echo $?','0\n')
+  expect('kcc -I /usr/include -c /tmp/mxkernel73.c -o /tmp/mxkernel73.o; echo $?','0\n')
+  expect('kcc --link /tmp/mxkernel73.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxkernel73; echo $?','0\n')
   expect('/tmp/mxkernel73; echo $?','42\n')
   print('Native kernel ABI 74 VFS and PTY timing: PASS')
  finally:

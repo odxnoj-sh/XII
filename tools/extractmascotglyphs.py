@@ -38,7 +38,7 @@ def main():
     logo = MASCOT.read_text(encoding='utf-8')
     codepoints = sorted({ord(c) for c in logo if ord(c) > 126})
     lines = [
-        "# Sony Fixed Unicode extension glyphs for the KINIX mascot.",
+        "# Sony Fixed Unicode extension glyphs for the Kinix mascot.",
         "# Extracted 2026-12-15 from VL-Gothic-Regular.ttf (the fontconfig",
         "# fallback urxvt selects for every code point below; Sony Fixed",
         "# itself has no glyphs for them) rendered with FreeType at 16px,",

@@ -236,7 +236,7 @@ def guest_test(disk):
             p.stdin.write((line+'\n').encode());p.stdin.flush()
             got=prompt();assert got==line+'\n'+expected,(line,got,expected)
         try:
-            assert prompt()=='Welcome to KINIX!\nType help for available commands.\n'
+            assert prompt()=='Kinix 0.4\nType help for available commands.\n'
             cmd('cat /kern/storage','state minix-v3-readwrite\nsubtree /\nreadonly 0\n')
             cmd('sh','');cmd('exit','')
             if not verify:
@@ -245,7 +245,7 @@ def guest_test(disk):
                 cmd('mkdir /kinix/old; mkdir /kinix/old/sub; mv /kinix/old/sub /kinix/new; echo $?','0\n')
                 name='x'*60
                 cmd('echo long > /kinix/'+name+'; echo $?','0\n')
-                cmd("echo 'int main(void){return 42;}' > /home/t.c; mcc /home/t.c -o /home/t; echo $?",'0\n')
+                cmd("echo 'int main(void){return 42;}' > /home/t.c; kcc /home/t.c -o /home/t; echo $?",'0\n')
                 cmd('sync; echo $?','0\n')
             else:
                 cmd('cat /kinix/test; cat /home/test','persistent\nroot\n')
@@ -257,7 +257,7 @@ def guest_test(disk):
             try:p.wait(timeout=3)
             except subprocess.TimeoutExpired:p.kill();p.wait()
     boot(False);boot(True)
-    print('Native BIOS disk boot, single banner, disk root, MCC, 60-byte names and reboot persistence PASS')
+    print('Native BIOS disk boot, single banner, disk root, KCC, 60-byte names and reboot persistence PASS')
     if shutil.which('fsck.minix'):
         with disk.open('rb') as f:
             start,sectors=struct.unpack_from('<II',f.read(512),454)

@@ -99,8 +99,8 @@ int main(int argc,char **argv){
  if(f<0)return errno==ENOSPC?0:5;close(f);}}
  return 6;}
 ''')
-        command(sdk+'/mcc','-I','libc/include','-c',d/'fill.c','-o',d/'fill.o')
-        command(sdk+'/mcc','--link',d/'fill.o',sdk+'/start.o',sdk+'/libc.mxa','-o',d/'fill')
+        command(sdk+'/kcc','-I','libc/include','-c',d/'fill.c','-o',d/'fill.o')
+        command(sdk+'/kcc','--link',d/'fill.o',sdk+'/start.o',sdk+'/libc.mxa','-o',d/'fill')
         additions['/bin/testfill']=(d/'fill').read_bytes()
         additions['/home/test-reserved']=bytes(6*1024*1024)
         for i in range(430):additions[f'/home/reserved/i{i}']=b''

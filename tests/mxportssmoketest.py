@@ -92,7 +92,7 @@ def main():
         expect('sbase-cut -d: -f2 /tmp/sc; echo $?', 'b\n0\n')
         expect('cat /tmp/sm | sbase-tr a-z A-Z; echo $?', 'ONE\nTWO\n0\n')
         expect('sbase-date -u -d 0 +%Y-%m-%d; echo $?', '1970-01-01\n0\n')
-        expect('sbase-uname -s; echo $?', 'KINIX\n0\n')
+        expect('sbase-uname -s; echo $?', 'Kinix\n0\n')
         expect('echo 2 3 + p | sbase-dc; echo $?', '5\n0\n')
         expect("sbase-printf '%s %d\\n' hello 42; echo $?", 'hello 42\n0\n')
         expect('sbase-test -f /tmp/sm; echo $?', '0\n')
@@ -240,8 +240,8 @@ def main():
             'return ok&&st==0?42:4;}']
         for i,line in enumerate(cron_source):
             expect("echo '"+line+"' "+('>' if not i else '>>')+' /tmp/cron-test.c','')
-        expect('mcc -I /usr/include -c /tmp/cron-test.c -o /tmp/cron-test.o; echo $?','0\n')
-        expect('mcc --link /tmp/cron-test.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/cron-test; echo $?','0\n')
+        expect('kcc -I /usr/include -c /tmp/cron-test.c -o /tmp/cron-test.o; echo $?','0\n')
+        expect('kcc --link /tmp/cron-test.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/cron-test; echo $?','0\n')
         got=cmd('/tmp/cron-test >/tmp/cron.log 2>&1; echo $?')
         assert got=='42\n',(got,cmd('cat /tmp/cron.log'))
         expect('cat /tmp/cron.marker','cron-ok\n')

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise actual MCC i386 nonlocal control flow across archive objects."""
+"""Exercise actual KCC i386 nonlocal control flow across archive objects."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxlibctest import Kernel
-from mccemu import CPU
+from kccemu import CPU
 SRC=r'''
 #include <setjmp.h>
 static jmp_buf outer, inner;
@@ -41,8 +41,8 @@ int main(void){
 SRC=SRC.replace('if(setjmp(inner)==0)jumpdeep(inner,8,0);','switch(setjmp(inner)){case 0:jumpdeep(inner,8,0);return 5;case 1:break;default:return 6;}').replace('if(setjmp(inner)==0)jumpdeep(inner,2,-9);','switch(setjmp(inner)){case 0:jumpdeep(inner,2,-9);return 7;case -9:break;default:return 8;}')
 def main():
  with tempfile.TemporaryDirectory() as t:
-  p=Path(t);mcc,crt,lib=build(p);(p/'test.c').write_text(SRC)
-  invoke(mcc,'-c','-I',ROOT/'libc/include',p/'test.c','-o',p/'test.o');invoke(mcc,'--link',p/'test.o',crt,lib,'-o',p/'test.elf')
+  p=Path(t);kcc,crt,lib=build(p);(p/'test.c').write_text(SRC)
+  invoke(kcc,'-c','-I',ROOT/'libc/include',p/'test.c','-o',p/'test.o');invoke(kcc,'--link',p/'test.o',crt,lib,'-o',p/'test.elf')
   cpu=CPU((p/'test.elf').read_bytes());k=Kernel(cpu);got=cpu.run(limit=1000000,syscall=k.call);assert got==(42,b''),got
- print('MCC setjmp/longjmp: nested buffers, recursion, zero normalization, negative return, volatile local PASS')
+ print('KCC setjmp/longjmp: nested buffers, recursion, zero normalization, negative return, volatile local PASS')
 if __name__=='__main__':main()

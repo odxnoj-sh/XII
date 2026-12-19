@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Differential tests of MCC-built binary64 helpers, not a full libm test."""
+"""Differential tests of KCC-built binary64 helpers, not a full libm test."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ import math, random, struct, tempfile
 from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxlibctest import Kernel
-from mccemu import CPU
+from kccemu import CPU
 
 def bits(x):return struct.unpack('<Q',struct.pack('<d',x))[0]
 def lit(x):return f'0x{bits(x):016x}ULL'
@@ -45,6 +45,6 @@ int main(void){int r;
  return 42;}
 '''
  with tempfile.TemporaryDirectory() as tmp:
-  p=Path(tmp);mcc,crt,lib=build(p);(p/'t.c').write_text(src);invoke(mcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o');invoke(mcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf');c=CPU((p/'t.elf').read_bytes());k=Kernel(c);got=c.run(limit=12000000,syscall=k.call);assert got==(42,b''),got
- print(f'MCC libm: {len(tests)} binary64 reference cases and rounding/NaN checks PASS')
+  p=Path(tmp);kcc,crt,lib=build(p);(p/'t.c').write_text(src);invoke(kcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o');invoke(kcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf');c=CPU((p/'t.elf').read_bytes());k=Kernel(c);got=c.run(limit=12000000,syscall=k.call);assert got==(42,b''),got
+ print(f'KCC libm: {len(tests)} binary64 reference cases and rounding/NaN checks PASS')
 if __name__=='__main__':main()

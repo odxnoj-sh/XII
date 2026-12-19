@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""R5 native ABI smoke test: disposable QEMU guest, no disk, guest MCC."""
+"""R5 native ABI smoke test: disposable QEMU guest, no disk, guest KCC."""
 import os,select,shutil,subprocess,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
@@ -58,8 +58,8 @@ def main():
   for i,line in enumerate(SOURCE.splitlines()):
    assert "'" not in line and len(line)<120
    expect("echo '"+line+"' "+('>' if i==0 else '>>')+' /tmp/mx5.c','')
-  expect('mcc -I /usr/include -c /tmp/mx5.c -o /tmp/mx5.o; echo $?','0\n')
-  expect('mcc --link /tmp/mx5.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mx5; echo $?','0\n')
+  expect('kcc -I /usr/include -c /tmp/mx5.c -o /tmp/mx5.o; echo $?','0\n')
+  expect('kcc --link /tmp/mx5.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mx5; echo $?','0\n')
   expect('/tmp/mx5; echo $?','42\n')
   print('Native R5 credentials, VFS, stop/continue, TTY metadata and regex: PASS')
  finally:

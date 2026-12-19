@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native MCC timestamp APIs, automatic updates and disk round trip; disposable disk only."""
+"""Native KCC timestamp APIs, automatic updates and disk round trip; disposable disk only."""
 import os, select, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
@@ -80,8 +80,8 @@ def boot(disk,verify):
   for i,line in enumerate(SOURCE.splitlines()):
    assert "'" not in line and len(line)<120,line
    cmd("echo '"+line+"' "+('>' if i==0 else '>>')+' /tmp/mxtimes.c','')
-  cmd('mcc -I /usr/include -c /tmp/mxtimes.c -o /tmp/mxtimes.o; echo $?','0\n')
-  cmd('mcc --link /tmp/mxtimes.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxtimes; echo $?','0\n')
+  cmd('kcc -I /usr/include -c /tmp/mxtimes.c -o /tmp/mxtimes.o; echo $?','0\n')
+  cmd('kcc --link /tmp/mxtimes.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxtimes; echo $?','0\n')
   cmd('/tmp/mxtimes'+(' verify' if verify else '')+'; echo $?','42\n')
   if not verify:cmd('sync; echo $?','0\n')
  finally:

@@ -8,8 +8,8 @@ output files are not overwritten. The decompression command
 mxp uses 2 MiB.
 
 Long identifier adaptation is performed on an isolated build copy. The
-upstream tree and MINIXEL compiler are not modified. Target objects are
-compiled and linked by MCC; no GCC fallback is permitted.
+upstream tree and Kinix compiler are not modified. Target objects are
+compiled and linked by KCC; no GCC fallback is permitted.
 
 This CLI-only build omits three optional tinfl convenience functions that
 place a large decoder state on the stack. The streaming decoder remains. The

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the native MCC SDK on the host, using MCC's POSIX I/O shim.
+"""Build the native KCC SDK on the host, using KCC's POSIX I/O shim.
 No host libc is linked into the generated MXO3 objects or MXL1 archive.
 """
 import argparse, re, os, runpy, shutil, subprocess, tempfile
@@ -10,14 +10,14 @@ def compiler(d,sanitize=False):
     d=Path(d);d.mkdir(parents=True,exist_ok=True)
     shim=runpy.run_path(str(ROOT/'tests/editorcompilertest.py'))['SHIM']
     (d/'shim.h').write_text(shim)
-    (d/'host.c').write_text((ROOT/'user/mcc.c').read_text().replace('#include "u.h"','#include "shim.h"').replace('#include "../ports/mcc-version.h"',f'#include "{ROOT}/ports/mcc-version.h"').replace('struct stat ','struct mxstat '))
+    (d/'host.c').write_text((ROOT/'user/kcc.c').read_text().replace('#include "u.h"','#include "shim.h"').replace('#include "../ports/kcc-version.h"',f'#include "{ROOT}/ports/kcc-version.h"').replace('struct stat ','struct mxstat '))
     flags=['-O2'] if not sanitize else ['-O1','-g','-fsanitize=address,undefined','-fno-sanitize-recover=all','-fno-omit-frame-pointer','-no-pie']
-    subprocess.run(['cc',*flags,str(d/'host.c'),'-o',str(d/'mcc')],check=True)
-    return d/'mcc'
+    subprocess.run(['cc',*flags,str(d/'host.c'),'-o',str(d/'kcc')],check=True)
+    return d/'kcc'
 
-def invoke(mcc,*args):
+def invoke(kcc,*args):
     e=dict(os.environ,ASAN_OPTIONS='detect_leaks=0:abort_on_error=1',UBSAN_OPTIONS='halt_on_error=1')
-    p=subprocess.run([str(mcc),*map(str,args)],env=e,capture_output=True,timeout=60)
+    p=subprocess.run([str(kcc),*map(str,args)],env=e,capture_output=True,timeout=60)
     if p.returncode:raise RuntimeError(f'{args}: {p.stderr.decode(errors="replace")}')
     return p.stdout
 
@@ -30,12 +30,12 @@ def verify_abi():
 
 def build(d,sanitize=False):
     verify_abi()
-    d=Path(d).resolve();mcc=compiler(d,sanitize);objs=[]
+    d=Path(d).resolve();kcc=compiler(d,sanitize);objs=[]
     for s in sorted((ROOT/'libc/src').glob('*.c')):
-        o=d/(s.stem+'.o');invoke(mcc,'-c','-I',ROOT/'libc/include',s,'-o',o)
+        o=d/(s.stem+'.o');invoke(kcc,'-c','-I',ROOT/'libc/include',s,'-o',o)
         if s.stem!='start':objs.append(o)
-    invoke(mcc,'--archive',*objs,'-o',d/'libc.mxa')
-    return mcc,d/'start.o',d/'libc.mxa'
+    invoke(kcc,'--archive',*objs,'-o',d/'libc.mxa')
+    return kcc,d/'start.o',d/'libc.mxa'
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--stage',action='store_true',help='stage SDK in root/usr/include and root/usr/lib');ap.add_argument('--sanitize',action='store_true');ap.add_argument('--replace-sdk',action='store_true',help='back up and replace previously staged SDK files');a=ap.parse_args()
@@ -81,6 +81,6 @@ def main():
                 if saved[p] is None:p.unlink(missing_ok=True)
                 else:replace(p,saved[p])
             raise
-        print('MCC-built archive:',lib.stat().st_size,'bytes; startup:',crt.stat().st_size,'bytes')
+        print('KCC-built archive:',lib.stat().st_size,'bytes; startup:',crt.stat().st_size,'bytes')
         print('SDK staged; rebuild ISO.' if a.stage else 'SDK built in build/mxlibc.')
 if __name__=='__main__':main()

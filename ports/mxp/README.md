@@ -60,7 +60,7 @@ license in ports/sbase/UPSTREAM.json and ports/sbase/LICENSE.
 
 From the OS tree, build the isolated sbase programs with
 `python3 tools/mxports.py --all --output-dir build/sbase-all`. Set SDK_BUILD
-to an existing MCC BearSSL build directory containing mcc, start.o and
+to an existing KCC BearSSL build directory containing kcc, start.o and
 libc.mxa. Rebuild the client along with httpsget using
 `python3 tools/mxports.py --only bearssl --bearssl-archive /path/to/bearssl-0.6.tar.gz`
 and use the printed build directory as SDK_BUILD.

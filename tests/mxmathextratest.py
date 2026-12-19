@@ -7,7 +7,7 @@ import math, random, struct, tempfile
 from pathlib import Path
 from mxlibc import ROOT, build, invoke
 from mxlibctest import Kernel
-from mccemu import CPU
+from kccemu import CPU
 
 def lit(x):return f'0x{struct.unpack("<Q",struct.pack("<d",x))[0]:016x}ULL'
 SOURCE=r'''#include <math.h>
@@ -57,7 +57,7 @@ def main():
  rows=generate()
 
  with tempfile.TemporaryDirectory() as tmp:
-  p=Path(tmp);mcc,crt,lib=build(p)
+  p=Path(tmp);kcc,crt,lib=build(p)
   for off in range(0,len(rows),48):
    src=SOURCE
    for i,(name,args,ref) in enumerate(rows[off:off+48],off):
@@ -65,6 +65,6 @@ def main():
     src+=f'if(!closeval({name}({params}),d({lit(ref)}))){{printf("case {i} {name}\\n");return 8;}}\n'
    src+='return 42;}\n';(p/'t.c').write_text(src)
    (p/'t.o').unlink(missing_ok=True);(p/'t.elf').unlink(missing_ok=True)
-   invoke(mcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o');invoke(mcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf');c=CPU((p/'t.elf').read_bytes());k=Kernel(c);got=c.run(limit=20000000,syscall=k.call);assert got==(42,b''),got
- print(f'MCC additional libm: {len(rows)} independent binary64 reference cases; special values and three Picolibc string APIs PASS')
+   invoke(kcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o');invoke(kcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf');c=CPU((p/'t.elf').read_bytes());k=Kernel(c);got=c.run(limit=20000000,syscall=k.call);assert got==(42,b''),got
+ print(f'KCC additional libm: {len(rows)} independent binary64 reference cases; special values and three Picolibc string APIs PASS')
 if __name__=='__main__':main()

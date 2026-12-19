@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCC machine-code tests + actual process helper source harness. Not QEMU."""
+"""KCC machine-code tests + actual process helper source harness. Not QEMU."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -8,7 +8,7 @@ from pathlib import Path
 from mxlibc import ROOT, build, invoke
 from mxapitest import APIKernel
 from mxlibctest import ABI
-from mccemu import CPU,sx
+from kccemu import CPU,sx
 class Model(APIKernel):
     def __init__(self,c):
         super().__init__(c);self.mask=0o22;self.modes={};self.files['/d/.hidden']=bytearray();self.ids['/d/.hidden']=103;self.files['/d/z.txt']=bytearray();self.ids['/d/z.txt']=104
@@ -142,10 +142,10 @@ cur=procs+2;assert(credential(SETCRED,1,200)==0&&credential(SETCRED,0,100)==0);a
 '''
 def main():
     with tempfile.TemporaryDirectory() as t:
-        d=Path(t);mcc,crt,lib=build(d)
+        d=Path(t);kcc,crt,lib=build(d)
         for name,src in CASES.items():
             p=d/('test-'+name+'.c');o=d/('test-'+name+'.o');e=d/('test-'+name+'.elf');p.write_text(src)
-            invoke(mcc,'-c','-I',ROOT/'libc/include',p,'-o',o);invoke(mcc,'--link',o,crt,lib,'-o',e)
-            cpu=CPU(e.read_bytes(),env=[b'HELLO=world']);k=Model(cpu);res=cpu.run(limit=8000000,syscall=k.call);assert res==(42,b''),(name,res);assert not k.fds,(name,k.fds);print(name,'PASS (MCC + syscall model)',flush=True)
+            invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',o);invoke(kcc,'--link',o,crt,lib,'-o',e)
+            cpu=CPU(e.read_bytes(),env=[b'HELLO=world']);k=Model(cpu);res=cpu.run(limit=8000000,syscall=k.call);assert res==(42,b''),(name,res);assert not k.fds,(name,k.fds);print(name,'PASS (KCC + syscall model)',flush=True)
         s=(ROOT/'kernel/proc.c').read_text();a=s.index('static int waitchild(');b=s.index('void procinit(',a);x=s[a:b];a=s.index('static struct proc *livepid(');b=s.index('static int dispatch(',a);x+=s[a:b];p=d/'h.c';p.write_text(HARNESS.replace('@CODE@',x));subprocess.run(['cc','-Wno-int-to-pointer-cast',str(p),'-o',str(d/'h')],check=True);subprocess.run([str(d/'h')],check=True)
 if __name__=='__main__':main()

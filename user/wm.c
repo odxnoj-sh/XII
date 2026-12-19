@@ -393,7 +393,7 @@ static int loadfont(void){
 static int cols(struct window*q){return clamp((q->w-U(8))/CW,1,COLS);}
 static int rows(struct window*q){return clamp((q->h-TBAR-U(4))/CH,0,H/CH);}
 static void title(char*s,int i){
- const char*p=windows[i].kind==1?"orbit":windows[i].kind==2?"beacon":"msh ";
+ const char*p=windows[i].kind==1?"orbit":windows[i].kind==2?"beacon":"xsh ";
  while(*p)*s++=*p++;if(!windows[i].kind)*s++='1'+i;*s=0;
 }
 static void control(int x,int y,int kind,int fg){
@@ -807,7 +807,7 @@ static void minimize(int i){if(drag==i)canceldrag();windows[i].hidden=1;if(zoom=
 static void retire(int i,int terminate){
  if(drag==i)canceldrag();
  struct window*q=windows+i;int z=0;while(z<count&&order[z]!=i)z++;if(z==count)return;
- if(q->pid>0){int rc=0;if(terminate)S(JOBCTL,JOB_CLOSE,q->pid,0);if(wait(q->pid,&rc)>0&&(rc==126||rc==127))notice="msh: shell startup failed";q->pid=0;}
+ if(q->pid>0){int rc=0;if(terminate)S(JOBCTL,JOB_CLOSE,q->pid,0);if(wait(q->pid,&rc)>0&&(rc==126||rc==127))notice="xsh: shell startup failed";q->pid=0;}
  if(!q->kind){close(q->input);close(q->output);}q->pid=0;q->slot=(struct rect){0};q->input=q->output=-1;q->khead=q->ktail=0;
  if(zoom==i)zoom=-1;
  for(;z+1<count;z++)order[z]=order[z+1];count--;if(!count)layoutlocked=0;if(focus==i)nextfocus();if(!layoutlocked)resettiles();else tile();dirty=1;
@@ -818,10 +818,10 @@ static int allocframe(void){
 }
 static int failterm(const char*s){notice=s;dirty=1;return -1;}
 static int newterm(void){
- if(count==WINDOWS)return failterm("msh: window limit");
- int i=0;while(i<WINDOWS&&windows[i].pid)i++;if(i==WINDOWS)return failterm("msh: window limit");
+ if(count==WINDOWS)return failterm("xsh: window limit");
+ int i=0;while(i<WINDOWS&&windows[i].pid)i++;if(i==WINDOWS)return failterm("xsh: window limit");
 
- if(pixels){if(sbrk(-FRAME_BYTES)==(void*)-1)return failterm("msh: frame release failed");pixels=0;}
+ if(pixels){if(sbrk(-FRAME_BYTES)==(void*)-1)return failterm("xsh: frame release failed");pixels=0;}
  int a[2],b[2],p=-1;
  if(S(PIPE,a,0,0)<0)goto done;
  if(S(PIPE,b,0,0)<0){close(a[0]);close(a[1]);goto done;}
@@ -832,7 +832,7 @@ static int newterm(void){
   if(S(JOBCTL,JOB_REGISTER,0,0)<0)exit(126);
   if(launchpath[0]){char*args[]={launchpath,0};exec(launchpath,args,env);}
   else {char*args[]={"sh","-i",0};exec("/bin/sh",args,env);}
-  put(2,"msh: exec failed\n");exit(127);
+  put(2,"xsh: exec failed\n");exit(127);
  }
  close(a[0]);close(b[1]);
  if(p<0){close(a[1]);close(b[0]);goto done;}
@@ -840,7 +840,7 @@ static int newterm(void){
  order[count++]=i;zoom=-1;place(i);dirty=1;selectwin(i);
  done:
  if(allocframe()<0){running=0;failed=1;notice="wm: frame allocation failed";return -1;}
- if(p<0)return failterm("msh: pipe or fork failed");
+ if(p<0)return failterm("xsh: pipe or fork failed");
  notice=0;return 0;
 }
 static int newapp(const char *path){
@@ -958,7 +958,7 @@ static void output(struct window*q,uchar c){
  if(q->col>q->length[q->row%HISTORY])q->length[q->row%HISTORY]=q->col;
 }
 static void enqueue(struct window*q,uchar c){
- int next=(q->ktail+1)%KEYQ;if(next==q->khead){notice="msh: input queue full";dirty=1;return;}q->keys[q->ktail]=c;q->ktail=next;
+ int next=(q->ktail+1)%KEYQ;if(next==q->khead){notice="xsh: input queue full";dirty=1;return;}q->keys[q->ktail]=c;q->ktail=next;
 }
 static void flush(struct window*q){
  while(q->khead!=q->ktail&&S(READY,q->input,WR,0)>0){
@@ -1151,7 +1151,7 @@ static void defaultbindings(void){
  addbinding(KEY_WM_BIND_BASE+57,BA_RUP,0,0);addbinding(KEY_WM_BIND_BASE+55,BA_RDOWN,0,0);
 }
 static void usage(int fd){
- put(fd,"usage: wm [--defaults] [-r 640x480|1024x768|1280x720|1920x1080] [-s auto|1|2|3] [-b] [-a msh|orbit|beacon] [-w NAME|#RRGGBB|/path.ppm]\n");
+ put(fd,"usage: wm [--defaults] [-r 640x480|1024x768|1280x720|1920x1080] [-s auto|1|2|3] [-b] [-a xsh|orbit|beacon] [-w NAME|#RRGGBB|/path.ppm]\n");
 }
 static int configline(char *p){
  while(*p==' '||*p=='\t'||*p=='\r')p++;
@@ -1239,7 +1239,7 @@ static int options(int ac,char**av){
   }else if(eq(av[i],"-w")&&!wp&&i+1<ac){
    wp=1;if(setwall(av[++i])<0)return -1;
   }else if(eq(av[i],"-a")&&!app&&i+1<ac){app=1;const char*r=av[++i];
-   startupapp[0]=0;if(eq(r,"msh"))startup=0;else if(eq(r,"orbit"))startup=1;else if(eq(r,"beacon"))startup=2;else return -1;
+   startupapp[0]=0;if(eq(r,"xsh"))startup=0;else if(eq(r,"orbit"))startup=1;else if(eq(r,"beacon"))startup=2;else return -1;
   }else if(eq(av[i],"-b")&&!banked){banked=1;
   }else if(eq(av[i],"-s")&&!sc&&i+1<ac){
    const char *r=av[++i];sc=1;

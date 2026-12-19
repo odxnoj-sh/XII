@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a host image into a bounded KINIX MXW1 indexed wallpaper or P6."""
+"""Convert a host image into a bounded Kinix MXW1 indexed wallpaper or P6."""
 import argparse, struct
 from pathlib import Path
 LIMIT=128*1024

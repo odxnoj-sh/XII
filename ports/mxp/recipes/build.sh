@@ -7,8 +7,8 @@ recipe=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 mkdir -p "$out"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-"$SDK_BUILD/mcc" -c -I libc/include "$recipe/calweek.c" -o "$tmp/calweek.o"
-"$SDK_BUILD/mcc" --link "$tmp/calweek.o" "$SDK_BUILD/start.o" "$SDK_BUILD/libc.mxa" -o "$tmp/calweek"
+"$SDK_BUILD/kcc" -c -I libc/include "$recipe/calweek.c" -o "$tmp/calweek.o"
+"$SDK_BUILD/kcc" --link "$tmp/calweek.o" "$SDK_BUILD/start.o" "$SDK_BUILD/libc.mxa" -o "$tmp/calweek"
 for name in cal tsort calweek make sed sha256sum paste dc expr tar; do
     binary=${SBASE_BUILD:-build/sbase-all}/$name; notice=ports/sbase/LICENSE; deps=-; license=MIT
     case $name in

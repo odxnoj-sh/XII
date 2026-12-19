@@ -1,7 +1,7 @@
-MINIXEL sbase port
-==================
+Kinix sbase port
+================
 
-This directory vendors the non-network sbase sources used by the MINIXEL
+This directory vendors the non-network sbase sources used by the Kinix
 base image.  The upstream revision is pinned in `UPSTREAM.json`:
 
   https://git.suckless.org/sbase/
@@ -12,8 +12,8 @@ The command, libutf, libutil and make sources are verbatim copies.  The
 MIT license is in `LICENSE`; `UPSTREAM.json` records the SHA-256 and git
 blob of every vendored file so a later upstream refresh can be audited.
 
-Protocol for MINIXEL changes
-----------------------------
+Protocol for Kinix changes
+--------------------------
 Keep upstream files pristine.  Build-time or platform compatibility work
 belongs under `glue/` and must state the upstream file and commit it was
 derived from.  Do not edit a copied upstream `.c` file to hide a compiler,
@@ -23,7 +23,7 @@ build exclusion.
 Current glue
 ------------
 * `glue/reallocarray.c` is a derived copy of `libutil/reallocarray.c`.
-  MINIXEL libc supplies POSIX `reallocarray`, while the static MXO3 link
+  Kinix libc supplies POSIX `reallocarray`, while the static MXO3 link
   model also needs sbase's `ereallocarray`/`enreallocarray` helpers.  The
   BSD helper is therefore built with its public `reallocarray` spelling
   renamed to `mx_sbase_reallocarray`; the checked logic is unchanged.
@@ -46,13 +46,13 @@ Build exclusions
 * `bc` is not built.  The pinned tree contains `bc.y`, not the generated
   `bc.c`, and the build environment has no yacc/bison.  There is
   no fake or hand-written bc in this port.
-* `tftp` is not built.  Networking is outside MINIXEL's current scope.
-* Upstream `tests/` and manual pages are not copied; MINIXEL has its own
+* `tftp` is not built.  Networking is outside Kinix's current scope.
+* Upstream `tests/` and manual pages are not copied; Kinix has its own
   host-model and native QEMU tests and its own manual-page formats.
 
 The build reads the upstream `scripts/getconf.sh` to generate
 `getconf.h` in the build directory.  No host libc is linked into guest
-binaries: `tools/mxports.py` compiles with MCC and links the MINIXEL SDK.
+binaries: `tools/mxports.py` compiles with KCC and links the Kinix SDK.
 
 Defaults
 --------
@@ -64,7 +64,7 @@ adapted predecessors.  The full non-network collection can be built with:
 `--all` is an isolated build/verification mode: it writes every
 non-network command under the requested build directory using its plain
 upstream name and refuses `--stage`, so it cannot silently shadow native
-MINIXEL programs.  Only the curated default set is staged into `/bin`.
+Kinix programs.  Only the curated default set is staged into `/bin`.
 
 * `glue/cron.c` fixes one-based month matching, wildcard-step offsets,
   empty list items and reversed range rejection; validates config before

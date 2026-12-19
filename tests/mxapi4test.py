@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run real kernel signal helpers in host harness; run MCC wrappers in model."""
+"""Run real kernel signal helpers in host harness; run KCC wrappers in model."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -8,7 +8,7 @@ import tempfile,subprocess
 from mxlibc import ROOT,build,invoke
 from mxapi2test import Model
 from mxlibctest import ABI
-from mccemu import CPU
+from kccemu import CPU
 HARNESS=r'''
 #include <assert.h>
 #include <stdint.h>
@@ -94,5 +94,5 @@ def init_test(d):
 def main():
  with tempfile.TemporaryDirectory() as t:
   d=Path(t);init_test(d);s=(ROOT/'kernel/proc.c').read_text();code=s[s.index('#define SIGBIT'):s.index('/* Sessions are identifiers')];p=d/'h.c';p.write_text(HARNESS.replace('@CODE@',code));subprocess.run(['cc','-fno-builtin','-no-pie','-Wno-int-to-pointer-cast','-I',str(ROOT),str(p),'-o',str(d/'h')],check=True);subprocess.run([str(d/'h')],check=True)
-  mcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);o=d/'t.o';e=d/'t.elf';invoke(mcc,'-c','-I',ROOT/'libc/include',p,'-o',o);invoke(mcc,'--link',o,crt,lib,'-o',e);cpu=CPU(e.read_bytes());model=SigModel(cpu);res=cpu.run(limit=8000000,syscall=model.call);assert res==(42,b''),res;print('MCC signal wrapper: 10 checks PASS (syscall model)')
+  kcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);o=d/'t.o';e=d/'t.elf';invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',o);invoke(kcc,'--link',o,crt,lib,'-o',e);cpu=CPU(e.read_bytes());model=SigModel(cpu);res=cpu.run(limit=8000000,syscall=model.call);assert res==(42,b''),res;print('KCC signal wrapper: 10 checks PASS (syscall model)')
 if __name__=='__main__':main()

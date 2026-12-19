@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""MCC compiler/linker regression; bounded emitted-code interpreter, not QEMU."""
+"""KCC compiler/linker regression; bounded emitted-code interpreter, not QEMU."""
 import argparse, os, random, runpy, struct, subprocess, tempfile
 from pathlib import Path
-from mccemu import execute, CPU
+from kccemu import execute, CPU
 ROOT=Path(__file__).resolve().parent.parent
 WIDE=['int main(void){long long x=0x100000000LL;return '
  'sizeof(x)==8&&x+42==0x10000002aLL?42:1;}',
@@ -133,15 +133,15 @@ AGG=['struct S{char x[3];};int f(struct S a){a.x[0]=1;return a.x[1]+a.x[2];}int 
  'long*)(p+8)+n;}int main(void){return f(2,20.0f,20LL);}']
 
 def run(sanitize=False):
-    with tempfile.TemporaryDirectory(prefix='mcc-full-') as td:
+    with tempfile.TemporaryDirectory(prefix='kcc-full-') as td:
         d=Path(td)
         (d/'shim.h').write_text(runpy.run_path(str(ROOT/'tests/editorcompilertest.py'))['SHIM'])
-        (d/'host.c').write_text((ROOT/'user/mcc.c').read_text().replace('#include "u.h"','#include "shim.h"').replace('#include "../ports/mcc-version.h"',f'#include "{ROOT}/ports/mcc-version.h"').replace('struct stat ','struct mxstat '))
+        (d/'host.c').write_text((ROOT/'user/kcc.c').read_text().replace('#include "u.h"','#include "shim.h"').replace('#include "../ports/kcc-version.h"',f'#include "{ROOT}/ports/kcc-version.h"').replace('struct stat ','struct mxstat '))
         flags=['-O2'] if not sanitize else ['-O1','-g','-fsanitize=address,undefined','-fno-sanitize-recover=all','-fno-omit-frame-pointer','-no-pie']
-        subprocess.run(['cc',*flags,str(d/'host.c'),'-o',str(d/'mcc')],check=True)
+        subprocess.run(['cc',*flags,str(d/'host.c'),'-o',str(d/'kcc')],check=True)
         env=dict(os.environ,ASAN_OPTIONS='detect_leaks=0:abort_on_error=1',UBSAN_OPTIONS='halt_on_error=1')
         def cmd(*args,ok=True):
-            p=subprocess.run([str(d/'mcc'),*args],cwd=d,env=env,capture_output=True,timeout=15)
+            p=subprocess.run([str(d/'kcc'),*args],cwd=d,env=env,capture_output=True,timeout=15)
             assert p.returncode in (0,1,2) and (p.returncode==0)==ok and b'runtime error:' not in p.stderr and b'AddressSanitizer' not in p.stderr,(args,p.returncode,p.stderr)
             return p.stdout
         def compile(name,s,obj=False,ok=True):

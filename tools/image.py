@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a NEW KINIX snapshot disk, never overwrite an existing disk."""
+"""Create a NEW Kinix snapshot disk, never overwrite an existing disk."""
 from pathlib import Path
 import argparse,struct
 p=argparse.ArgumentParser(description=__doc__)

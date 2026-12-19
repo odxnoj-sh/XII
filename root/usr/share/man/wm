@@ -1,4 +1,4 @@
-wm [--defaults] [-r resolution] [-s auto|1|2|3] [-b] [-w NAME|#RRGGBB|/path.ppm] [-a msh|orbit|beacon]
+wm [--defaults] [-r resolution] [-s auto|1|2|3] [-b] [-w NAME|#RRGGBB|/path.ppm] [-a xsh|orbit|beacon]
 wm -h
 Select an 8-bit indexed Bochs/QEMU VGA mode at startup. Available modes:
 640x480 (default), 1024x768, 1280x720, 1920x1080.
@@ -9,10 +9,10 @@ To change mode or scale, exit with Escape and restart wm with new options.
 High resolutions require additional RAM and sufficient VGA video memory.
 Two VRAM pages are used when available; otherwise one page is used.
 Unsupported modes fail back to the text console.
-Each msh window runs sh -i with independent input and output pipes.
+Each xsh window runs sh -i with independent input and output pipes.
 Windows tile automatically in stable tile order: one full-width master,
 then a 55% master and a vertical stack. Up to four shells are supported.
-Super+Enter opens msh; Super+Q closes the focused window.
+Super+Enter opens xsh; Super+Q closes the focused window.
 Super+M minimizes; Super+F toggles maximized view.
 Super+J / Super+K cycle focus. Super+H/L/U/S move windows; adding Shift
 resizes. Super+arrow swaps with the nearest tile

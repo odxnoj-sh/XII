@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a new BIOS-bootable KINIX image; never write a physical device."""
+"""Create a new BIOS-bootable Kinix image; never write a physical device."""
 import argparse
 import os
 from pathlib import Path
@@ -37,6 +37,9 @@ def format_minix(f, start, blocks, packed=None):
         size, raw = struct.unpack_from('<I64s', packed, pos)
         name = raw.split(b'\0', 1)[0].decode('ascii')
         pos += 68
+        if name == '/bin/setup-kinix':
+            pos += size
+            continue
         if (not name.startswith('/') or size > len(packed) - pos or
                 name in entries or any(not x or x in ('.', '..') or len(x) > 60
                                        for x in name[1:].split('/'))):

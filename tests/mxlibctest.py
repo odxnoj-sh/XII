@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""MCC-generated machine-code libc tests with bounded syscall simulation.
-Not a KINIX kernel or QEMU test. Every library object is compiled with MCC.
+"""KCC-generated machine-code libc tests with bounded syscall simulation.
+Not a Kinix kernel or QEMU test. Every library object is compiled with KCC.
 """
 from pathlib import Path as _Path
 import sys as _sys
@@ -8,7 +8,7 @@ _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
 import argparse, tempfile, struct, re
 from pathlib import Path
 from mxlibc import ROOT,build,invoke
-from mccemu import CPU,sx
+from kccemu import CPU,sx
 ABI={k:int(v) for k,v in re.findall(r"^#define MX_SYS_(\w+) (\d+)$",(ROOT/"libc/include/mxabi.h").read_text(),re.M)}
 class Kernel:
     def __init__(self,cpu):
@@ -153,14 +153,14 @@ int main(void){if(puts("no")!=EOF||!ferror(stdout))return 1;clearerr(stdout);ret
 def main():
     p=argparse.ArgumentParser();p.add_argument('--sanitize',action='store_true');a=p.parse_args()
     with tempfile.TemporaryDirectory(prefix='mxlibctest-') as td:
-        d=Path(td);mcc,crt,lib=build(d,a.sanitize)
+        d=Path(td);kcc,crt,lib=build(d,a.sanitize)
         for name,s,want in CASES:
             src=d/('test-'+name+'.c');src.write_text(s);o=d/('test-'+name+'.o');exe=d/('test-'+name+'.elf')
-            invoke(mcc,'-c','-I',ROOT/'libc/include',src,'-o',o);invoke(mcc,'--link',o,crt,lib,'-o',exe)
+            invoke(kcc,'-c','-I',ROOT/'libc/include',src,'-o',o);invoke(kcc,'--link',o,crt,lib,'-o',exe)
             cpu=CPU(exe.read_bytes(),argv=[b'program',b'arg'],env=[b'HELLO=world']);k=Kernel(cpu);k.failwrite=name=='write_error'
             got=cpu.run(limit=4000000,syscall=k.call)
             assert got==(42,want),(name,got);assert not k.fds,(name,k.fds)
             print(name,'PASS',flush=True)
-        print(len(CASES),'MCC libc machine-code scenarios passed; syscall simulation, not guest.')
+        print(len(CASES),'KCC libc machine-code scenarios passed; syscall simulation, not guest.')
         print('archive',lib.stat().st_size,'bytes; startup',crt.stat().st_size,'bytes')
 if __name__=='__main__':main()

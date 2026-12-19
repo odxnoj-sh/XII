@@ -2,6 +2,10 @@
 #include "kernel/minixfs.h"
 #define NN 1024
 #define ND 1400
+#define NCHUNK 16
+#define ECHUNK 60
+#define NMAX 32768
+#define EMAX 32768
 #define PAGES 8192u
 #define DIRECT 32u
 #define INDIRECT 8u
@@ -24,6 +28,34 @@ struct file {
 };
 static struct inode nodes[NN];
 static struct dent names[ND];
+static struct inode *nodechunks[(NMAX-NN+NCHUNK-1)/NCHUNK];
+static struct dent *namechunks[(EMAX-ND+ECHUNK-1)/ECHUNK];
+static uint nodecap=NN,namecap=ND;
+static struct inode *nodeat(uint i){return i<NN?nodes+i:nodechunks[(i-NN)/NCHUNK]+(i-NN)%NCHUNK;}
+static struct dent *nameat(uint i){return i<ND?names+i:namechunks[(i-ND)/ECHUNK]+(i-ND)%ECHUNK;}
+static int grownodes(void)
+{
+    if(nodecap>=NMAX)return -1;
+    uint c=(nodecap-NN)/NCHUNK;
+    if(!nodechunks[c]){void *p=page();if(!p)return -1;nodechunks[c]=p;}
+    nodecap+=NCHUNK;
+    return 0;
+}
+static int grownames(void)
+{
+    if(namecap>=EMAX)return -1;
+    uint c=(namecap-ND)/ECHUNK;
+    if(!namechunks[c]){void *p=page();if(!p)return -1;namechunks[c]=p;}
+    namecap+=ECHUNK;
+    return 0;
+}
+static int newnode(void)
+{
+    for(uint i=2;;i++){
+        if(i==nodecap&&grownodes()<0)return -1;
+        if(!nodeat(i)->type)return i;
+    }
+}
 static struct file files[NOPEN];
 static int (*diskcontents)(uint,uint,void *,uint);
 static int diskwritable, diskfault;
@@ -1779,6 +1811,31 @@ int snapshot(int saving)
 			detach(e);
     loading_times=0;
 	return -1;
+}
+
+int vfsmeta(int node,struct vfsmeta *m)
+{
+	if(node<1||node>=NN||!nodes[node].type)return -1;
+	struct inode *n=nodes+node;
+	m->type=n->type;m->mode=n->mode;m->size=(uint)n->size;
+	m->uid=n->uid;m->gid=n->gid;
+	m->atime=n->time[0].lo;m->mtime=n->time[1].lo;m->ctime=n->time[2].lo;
+	return 0;
+}
+
+int vfsdir(int dir,int index,char *name,int *node)
+{
+	if(index<0)return -1;
+	for(int j=0;j<ND;j++){
+		if(!names[j].ino||names[j].dir!=dir)continue;
+		if(index--==0){
+			int k=0;
+			while(k<60&&names[j].name[k]){name[k]=names[j].name[k];k++;}
+			name[k]=0;*node=names[j].ino;
+			return 1;
+		}
+	}
+	return 0;
 }
 
 void storedevice(void)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the new ABI in a disposable guest; compile/link using guest MCC.
+"""Exercise the new ABI in a disposable guest; compile/link using guest KCC.
 Requires a successfully rebuilt ISO containing the updated SDK. No disk used.
 """
 import os,select,shutil,subprocess,time
@@ -66,10 +66,10 @@ def main():
         for i,line in enumerate(SOURCE.splitlines()):
             assert "'" not in line and len(line)<120
             expect("echo '"+line+"' "+('>' if i==0 else '>>')+' /tmp/mxapi4.c','')
-        expect('mcc -I /usr/include -c /tmp/mxapi4.c -o /tmp/mxapi4.o; echo $?','0\n')
-        expect('mcc --link /tmp/mxapi4.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxapi4-test; echo $?','0\n')
+        expect('kcc -I /usr/include -c /tmp/mxapi4.c -o /tmp/mxapi4.o; echo $?','0\n')
+        expect('kcc --link /tmp/mxapi4.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxapi4-test; echo $?','0\n')
         expect('/tmp/mxapi4-test; echo $?','42\n')
-        print('Native guest MCC + signals, masks, nesting, alarm, EINTR, fork, poll and select: PASS')
+        print('Native guest KCC + signals, masks, nesting, alarm, EINTR, fork, poll and select: PASS')
     finally:
         p.terminate()
         try:p.wait(timeout=3)

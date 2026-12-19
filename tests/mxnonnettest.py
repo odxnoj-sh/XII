@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Non-network kernel helper and native MCC SDK regression (not guest boot)."""
+"""Non-network kernel helper and native KCC SDK regression (not guest boot)."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -8,7 +8,7 @@ from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxlibctest import ABI,Kernel
 from mxapitest import function
-from mccemu import CPU
+from kccemu import CPU
 from mxapi4test import HARNESS as SIGNAL_HARNESS
 
 HARNESS=r'''
@@ -114,5 +114,5 @@ def main():
   cur->state=STOPPED;cur->stopped_from=BLOCK;cur->retrying=1;signal_queue(cur,12);assert(cur->state==STOPPED);signal_queue(cur,18);assert(cur->state==RUN);
   puts("Kernel signal helper:''')
   code=s[s.index('#define SIGBIT'):s.index('/* Sessions are identifiers')];p=d/'sig.c';p.write_text(sh.replace('@CODE@',code));subprocess.run(['cc','-fno-builtin','-no-pie','-Wno-int-to-pointer-cast','-I',str(ROOT),str(p),'-o',str(d/'sig')],check=True);subprocess.run([str(d/'sig')],check=True)
-  mcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(mcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(mcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');c=CPU((d/'t.elf').read_bytes());k=Model(c);r=c.run(limit=12000000,syscall=k.call);assert r==(42,b''),r;print('New libc credential, group, descriptor and signal API: 9 checks PASS (syscall model)')
+  kcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(kcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');c=CPU((d/'t.elf').read_bytes());k=Model(c);r=c.run(limit=12000000,syscall=k.call);assert r==(42,b''),r;print('New libc credential, group, descriptor and signal API: 9 checks PASS (syscall model)')
 if __name__=='__main__':main()

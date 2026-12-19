@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCC account/credential wrappers, model only. Kernel helpers are in API1/2 tests."""
+"""KCC account/credential wrappers, model only. Kernel helpers are in API1/2 tests."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxlibctest import Kernel,ABI
-from mccemu import CPU
+from kccemu import CPU
 SRC=r'''
 #include <unistd.h>
 #include <pwd.h>
@@ -50,5 +50,5 @@ class Cred(Kernel):
   return super().call(c,n,a,b,d)
 def main():
  with tempfile.TemporaryDirectory() as t:
-  d=Path(t);mcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(mcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(mcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');c=CPU((d/'t.elf').read_bytes());k=Cred(c);res=c.run(limit=15000000,syscall=k.call);assert res==(42,b''),res;assert not k.fds,k.fds;print('Account and credential API: 10 checks PASS (MCC + syscall model)')
+  d=Path(t);kcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(kcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');c=CPU((d/'t.elf').read_bytes());k=Cred(c);res=c.run(limit=15000000,syscall=k.call);assert res==(42,b''),res;assert not k.fds,k.fds;print('Account and credential API: 10 checks PASS (KCC + syscall model)')
 if __name__=='__main__':main()

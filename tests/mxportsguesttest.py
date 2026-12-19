@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the staged ports in a disposable KINIX VM, no persistent disk."""
+"""Run the staged ports in a disposable Kinix VM, no persistent disk."""
 import argparse, os, select, shutil, subprocess, time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
@@ -77,10 +77,10 @@ def main():
                'return 42;}']
         for i,line in enumerate(lines):
             expect("echo '"+line+"' "+('>' if not i else '>>')+' /tmp/picolibc-r2.c','')
-        expect('mcc -I /usr/include -c /tmp/picolibc-r2.c -o /tmp/pico.o; echo $?','0\n')
-        expect('mcc --link /tmp/pico.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/pico; echo $?','0\n')
+        expect('kcc -I /usr/include -c /tmp/picolibc-r2.c -o /tmp/pico.o; echo $?','0\n')
+        expect('kcc --link /tmp/pico.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/pico; echo $?','0\n')
         expect('/tmp/pico; echo $?','42\n')
-        print('Native MCC and additional Picolibc functions PASS',flush=True)
+        print('Native KCC and additional Picolibc functions PASS',flush=True)
         if a.miniz:
             expect('mz c /tmp/pa /tmp/pa.z; echo $?','0\n')
             expect('mz d /tmp/pa.z /tmp/pc; echo $?','0\n')

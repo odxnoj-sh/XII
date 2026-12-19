@@ -96,8 +96,8 @@ def main():
   for i,line in enumerate(SOURCE.splitlines()):
    assert "'" not in line and len(line)<120
    expect("echo '"+line+"' "+('>' if i==0 else '>>')+' /tmp/mxpriority.c','')
-  expect('mcc -I /usr/include -c /tmp/mxpriority.c -o /tmp/mxpriority.o; echo $?','0\n')
-  expect('mcc --link /tmp/mxpriority.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxpriority; echo $?','0\n')
+  expect('kcc -I /usr/include -c /tmp/mxpriority.c -o /tmp/mxpriority.o; echo $?','0\n')
+  expect('kcc --link /tmp/mxpriority.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxpriority; echo $?','0\n')
   got=cmd('/tmp/mxpriority; echo $?');print(got,end='',flush=True)
   assert got.endswith('42\n'),got
   print('Native priority, scheduling and reaped child accounting PASS')

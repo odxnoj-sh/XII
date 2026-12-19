@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the new ABI in a disposable guest; compile/link using guest MCC.
+"""Exercise the new ABI in a disposable guest; compile/link using guest KCC.
 Requires a successfully rebuilt ISO containing the updated SDK. No disk used.
 """
 import os,select,shutil,subprocess,time
@@ -64,10 +64,10 @@ def main():
         for i,line in enumerate(SOURCE.splitlines()):
             assert "'" not in line and len(line)<120
             expect("echo '"+line+"' "+('>' if i==0 else '>>')+' /tmp/mxapi2.c','')
-        expect('mcc -I /usr/include -c /tmp/mxapi2.c -o /tmp/mxapi2.o; echo $?','0\n')
-        expect('mcc --link /tmp/mxapi2.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxapi2-test; echo $?','0\n')
+        expect('kcc -I /usr/include -c /tmp/mxapi2.c -o /tmp/mxapi2.o; echo $?','0\n')
+        expect('kcc --link /tmp/mxapi2.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxapi2-test; echo $?','0\n')
         expect('/tmp/mxapi2-test; echo $?','42\n')
-        print('Native guest MCC + process and VFS API: PASS')
+        print('Native guest KCC + process and VFS API: PASS')
     finally:
         p.terminate()
         try:p.wait(timeout=3)

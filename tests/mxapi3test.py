@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native MCC UTF-8 regression tests; runs i386 machine code in syscall model."""
+"""Native KCC UTF-8 regression tests; runs i386 machine code in syscall model."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from mxlibc import ROOT,build,invoke
 from mxapi2test import Model
-from mccemu import CPU
+from kccemu import CPU
 SOURCE=r'''
 #include <wchar.h>
 #include <locale.h>
@@ -50,5 +50,5 @@ int main(void){
 '''
 def main():
  with tempfile.TemporaryDirectory() as t:
-  d=Path(t);mcc,crt,lib=build(d);p=d/'test.c';p.write_text(SOURCE);o=d/'test.o';e=d/'test.elf';invoke(mcc,'-c','-I',ROOT/'libc/include',p,'-o',o);invoke(mcc,'--link',o,crt,lib,'-o',e);cpu=CPU(e.read_bytes());k=Model(cpu);res=cpu.run(limit=8000000,syscall=k.call);assert res==(42,b''),res;print('UTF-8 conversion: 28 checks PASS (MCC + syscall model)',flush=True)
+  d=Path(t);kcc,crt,lib=build(d);p=d/'test.c';p.write_text(SOURCE);o=d/'test.o';e=d/'test.elf';invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',o);invoke(kcc,'--link',o,crt,lib,'-o',e);cpu=CPU(e.read_bytes());k=Model(cpu);res=cpu.run(limit=8000000,syscall=k.call);assert res==(42,b''),res;print('UTF-8 conversion: 28 checks PASS (KCC + syscall model)',flush=True)
 if __name__=='__main__':main()

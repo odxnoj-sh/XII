@@ -140,6 +140,14 @@ int storageio(void *, uint);
 int snapshot(int);
 void storageinfo(struct buf *);
 int storageroot(void);
+uint storagecapacity(void);
+int rawread(uint, void *);
+int rawwrite(uint, const void *);
+int storageflush(void);
+int installrun(void);
+struct vfsmeta { int type, mode; uint size, uid, gid, atime, mtime, ctime; };
+int vfsmeta(int, struct vfsmeta *);
+int vfsdir(int, int, char *, int *);
 extern int mounted;
 #include "netabi.h"
 extern int ethernet;

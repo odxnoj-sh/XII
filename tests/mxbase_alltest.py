@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Behavioural host-model checks for non-default upstream sbase commands.
 
-The binaries are MCC i386 machine code executed by the project's interpreter
-with a modelled KINIX filesystem.  This is not QEMU and not a conformance
+The binaries are KCC i386 machine code executed by the project's interpreter
+with a modelled Kinix filesystem.  This is not QEMU and not a conformance
 suite; it exercises representative paths of commands that are not part of the
 curated default set.  Run tools/mxports.py --only sbase --all --output-dir
 build/sbase-all first.
@@ -13,7 +13,7 @@ _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
 import argparse, hashlib, posixpath, sys
 from pathlib import Path
 from mxlibctest import Kernel, ABI
-from mccemu import CPU
+from kccemu import CPU
 from mxlibc import ROOT
 
 REG, DIR, LNK = 1, 2, 8
@@ -33,7 +33,7 @@ class Fs(Kernel):
         self.now = (1709210096, 0)
         self.umask = 0o022
         self.cwd = '/'
-        self.addfile('/kern/version', b'KINIX 0.4\n')
+        self.addfile('/kern/version', b'Kinix 0.4\n')
         self.addfile('/kern/hostname', b'kinix\n')
         self.addfile('/kern/arch', b'i686\n')
         self.addfile('/kern/rtc', b'2024-02-29 12:34:56\n')
@@ -779,7 +779,7 @@ def main():
     enc = b'begin-base64 644 name\naGVsbG8K\n====\n'
     case('uudecode', ['/a'], want=b'', data=enc,
          verify=lambda k: bytes(k.files.get('name', b'')) == b'hello\n')
-    case('uname', ['-s'], want=b'KINIX\n')
+    case('uname', ['-s'], want=b'Kinix\n')
     case('uname', ['-m'], want=b'i686\n')
     case('unexpand', ['-a', '/a'], want=b'\tx\n', data=b'        x\n')
     case('uuencode', ['-m', '/a', 'name'],
@@ -787,7 +787,7 @@ def main():
     case('which', ['ls'], want=b'/bin/ls\n', dirs=[('/bin', 0o755)],
          files={'/bin/ls': b'x'}, env=['PATH=/bin'])
     print(f'sbase non-default: {count} host-model execution/error scenarios PASS '
-          f'(MCC i386 + syscall model; not QEMU)')
+          f'(KCC i386 + syscall model; not QEMU)')
 
 
 if __name__ == '__main__':

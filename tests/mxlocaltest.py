@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCC local log sink and descriptor ownership wrapper (modeled syscalls)."""
+"""KCC local log sink and descriptor ownership wrapper (modeled syscalls)."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxbase_alltest import Fs
-from mccemu import CPU
+from kccemu import CPU
 SOURCE=r'''#include <syslog.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -32,8 +32,8 @@ int main(void){
 '''
 def main():
  with tempfile.TemporaryDirectory() as tmp:
-  p=Path(tmp);mcc,crt,lib=build(p);(p/'t.c').write_text(SOURCE)
-  invoke(mcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o');invoke(mcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf')
+  p=Path(tmp);kcc,crt,lib=build(p);(p/'t.c').write_text(SOURCE)
+  invoke(kcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o');invoke(kcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf')
   c=CPU((p/'t.elf').read_bytes());k=Fs(c);k.adddir('/var');k.adddir('/var/log');k.short=3
   got=c.run(limit=15000000,syscall=k.call)
   expected=b'<133>notice mx: hello 42\n<131>err mx: bad\n'
@@ -42,5 +42,5 @@ def main():
   assert k.modes['/tmp/own']==0o751,k.modes
   assert bytes(k.files['/var/log/messages'])==expected,k.files
   assert not k.fds,k.fds
- print('MCC mode normalization, descriptor ownership, local syslog facility/tag/mask/short writes PASS')
+ print('KCC mode normalization, descriptor ownership, local syslog facility/tag/mask/short writes PASS')
 if __name__=='__main__':main()

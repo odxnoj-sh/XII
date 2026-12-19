@@ -1,5 +1,5 @@
 #include "u.h"
-#include "../ports/mcc-version.h"
+#include "../ports/kcc-version.h"
 
 
 #define SOURCE_MAX 262144
@@ -68,7 +68,7 @@ static void fail(const char *msg)
 {
     int line=1;
     for(int i=0;i<begin;i++) if(source[i]=='\n') line++;
-    put(2,"mcc: line "); number(2,line); put(2,": "); put(2,msg); put(2,"\n");
+    put(2,"kcc: line "); number(2,line); put(2,": "); put(2,msg); put(2,"\n");
     exit(1);
 }
 static void failname(const char *msg,const char *s)
@@ -1288,7 +1288,7 @@ static char *ppout, *pparena;
 static const char *ppdirs[32];static int ppnd;
 static const char *ppfile,*ppphysical;static int ppline;
 static uint pponce[128];static int ppnonce;
-static void pperr(const char *s){put(2,"mcc: ");put(2,ppfile?ppfile:"<command line>");put(2,":");number(2,ppline);put(2,": ");put(2,s);put(2,"\n");exit(1);}
+static void pperr(const char *s){put(2,"kcc: ");put(2,ppfile?ppfile:"<command line>");put(2,":");number(2,ppline);put(2,": ");put(2,s);put(2,"\n");exit(1);}
 static void *ppalloc(uint n){void*p=malloc(n);if(!p)pperr("preprocessor out of memory");return p;}
 static void ppcopy(char*d,const char*s,int n){for(int i=0;i<n;i++)d[i]=s[i];}
 static char *ppsave(const char*s,int n){if(n>=PP_ARENA-ppused)pperr("macro expansion text limit");char*d=pparena+ppused;ppused+=n+1;ppcopy(d,s,n);d[n]=0;return d;}
@@ -1309,7 +1309,7 @@ static int ppwidth(const char*s,int n){if(n<1)return 0;int c=*s,i=1;
  return i;}
 static void pplex(struct ppv*v,const char*s,int n,int line){int i=0,ws=0;while(i<n){if(space(s[i])||s[i]=='\v'||s[i]=='\f'){ws=1;if(s[i]=='\n')line++;i++;continue;}int z=ppwidth(s+i,n-i);pppush(v,pptok(s+i,z,ws,line));i+=z;ws=0;}}
 static int ppfind(struct ppt t){if(ppid(t))for(int i=0;i<ppnm;i++)if(ppmac[i].active&&ppiseq(t,ppmac[i].name))return i;return -1;}
-static int ppbuiltin(struct ppt t){return ppiseq(t,"__LINE__")||ppiseq(t,"__FILE__")||ppiseq(t,"__KINIX__")||ppiseq(t,"__MCC__");}
+static int ppbuiltin(struct ppt t){return ppiseq(t,"__LINE__")||ppiseq(t,"__FILE__")||ppiseq(t,"__KINIX__")||ppiseq(t,"__KCC__");}
 static int ppdefined(struct ppt t){return ppfind(t)>=0||ppbuiltin(t);}
 static int ppparam(struct ppm*m,struct ppt t){for(int i=0;i<m->argc;i++)if(ppiseq(t,m->args[i]))return i;return -1;}
 static void ppname(char*s,struct ppt t){if(!ppid(t)||t.n>31)pperr("invalid macro identifier");ppcopy(s,t.s,t.n);s[t.n]=0;}
@@ -1427,18 +1427,18 @@ static char **responseargs(int *argc,char **argv){
     }
     v[n]=0;*argc=n;return v;
 }
-static const char mcc_usage[]=
-    "MCC " MCC_VERSION " (i386)\n"
-    "usage: mcc source.c [-o output]\n"
-    "       mcc -c source.c -o file.o\n"
-    "       mcc --link file.o lib.mxa ... [-o output]\n"
-    "       mcc --archive file.o ... -o lib.mxa\n"
-    "       mcc -E [-I dir] [-Dname=value] [-Uname] source.c [-o output]\n"
-    "       mcc --help | --version\n";
+static const char kcc_usage[]=
+    "KCC " KCC_VERSION " (i386)\n"
+    "usage: kcc source.c [-o output]\n"
+    "       kcc -c source.c -o file.o\n"
+    "       kcc --link file.o lib.mxa ... [-o output]\n"
+    "       kcc --archive file.o ... -o lib.mxa\n"
+    "       kcc -E [-I dir] [-Dname=value] [-Uname] source.c [-o output]\n"
+    "       kcc --help | --version\n";
 int main(int ac,char **av)
 {
-    if(ac==2&&eq(av[1],"--version")){put(1,"mcc " MCC_VERSION " (i386)\n");return 0;}
-    if(ac==2&&(eq(av[1],"--help")||eq(av[1],"-h"))){put(1,mcc_usage);return 0;}
+    if(ac==2&&eq(av[1],"--version")){put(1,"kcc " KCC_VERSION " (i386)\n");return 0;}
+    if(ac==2&&(eq(av[1],"--help")||eq(av[1],"-h"))){put(1,kcc_usage);return 0;}
     int mode=0,first=1,last=1,options=1;
     const char*out=0;
     source=calloc(SOURCE_MAX+1,1);ppout=calloc(SOURCE_MAX+1,1);pparena=malloc(PP_ARENA);
@@ -1456,7 +1456,7 @@ int main(int ac,char **av)
     }
     if((mode==2||mode==4)&&(ppnd||ppnm))fail("preprocessor option in link/archive mode");
     if(last<=first||(mode!=2&&mode!=4&&last!=first+1)||((mode==1||mode==4)&&!out)){
-        put(2,mcc_usage);return 2;
+        put(2,kcc_usage);return 2;
     }
     if(!out&&mode!=3)out="a.out";
     if(mode!=3){object=calloc(IMAGE_MAX,1);if(!object)fail("object buffer out of memory");}

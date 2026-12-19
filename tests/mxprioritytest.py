@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actual kernel helper harness and MCC ABI wrapper execution, not QEMU."""
+"""Actual kernel helper harness and KCC ABI wrapper execution, not QEMU."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ import subprocess, tempfile
 from pathlib import Path
 from mxlibc import ROOT, build, invoke
 from mxlibctest import Kernel, ABI
-from mccemu import CPU, sx
+from kccemu import CPU, sx
 
 HARNESS = r'''
 #include <assert.h>
@@ -97,10 +97,10 @@ def main():
         p=Path(tmp);h=p/'h.c';h.write_text(HARNESS.replace('@CODE@',code))
         subprocess.run(['cc','-no-pie','-Wno-int-to-pointer-cast','-fsanitize=undefined','-I',str(ROOT),str(h),'-o',str(p/'h')],check=True)
         subprocess.run([str(p/'h')],check=True)
-        mcc,crt,lib=build(p);(p/'t.c').write_text(SRC)
-        invoke(mcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o')
-        invoke(mcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf')
+        kcc,crt,lib=build(p);(p/'t.c').write_text(SRC)
+        invoke(kcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o')
+        invoke(kcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf')
         cpu=CPU((p/'t.elf').read_bytes());k=Model(cpu)
         result=cpu.run(limit=5000000,syscall=k.call);assert result==(42,b''),result
-    print('MCC priority and CPU time wrappers PASS (syscall model)')
+    print('KCC priority and CPU time wrappers PASS (syscall model)')
 if __name__=='__main__':main()

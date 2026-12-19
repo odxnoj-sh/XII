@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Libc ABI 74 native regression: disposable QEMU guest, no disk, guest MCC."""
+"""Libc ABI 74 native regression: disposable QEMU guest, no disk, guest KCC."""
 import os,select,shutil,subprocess,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
@@ -71,8 +71,8 @@ def main():
   for i,line in enumerate(SOURCE.splitlines()):
    assert "'" not in line and len(line)<120
    expect("echo '"+line+"' "+('>' if i==0 else '>>')+' /tmp/mxlibc73.c','')
-  expect('mcc -I /usr/include -c /tmp/mxlibc73.c -o /tmp/mxlibc73.o; echo $?','0\n')
-  expect('mcc --link /tmp/mxlibc73.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxlibc73; echo $?','0\n')
+  expect('kcc -I /usr/include -c /tmp/mxlibc73.c -o /tmp/mxlibc73.o; echo $?','0\n')
+  expect('kcc --link /tmp/mxlibc73.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxlibc73; echo $?','0\n')
   expect('/tmp/mxlibc73; echo $?','42\n')
   print('Native libc ABI 74 VFS, format, wait, PTY, setjmp, wide strings, libm and signal errors: PASS')
  finally:

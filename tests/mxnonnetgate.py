@@ -17,7 +17,7 @@ HOST = ('mxabi29test', 'mxlibctest', 'mxapitest', 'mxapi2test', 'mxapi3test',
         'mxlibc73test', 'mxinit73test', 'mxsetjmptest', 'mxlastlibctest',
         'mxprovenancetest', 'mxshredirtest', 'mxclocktest', 'mxprioritytest', 'mxtimewraptest', 'mxhostnametest',
         'jobtest', 'stabilitytest', 'capacitytest', 'kernelstabilitytest',
-        'mccfulltest', 'mxmathextratest', 'mxlocaltest')
+        'kccfulltest', 'mxmathextratest', 'mxlocaltest')
 GUEST = ('mxapiguesttest', 'mxapi2guesttest', 'mxapi3guesttest',
          'mxapi4guesttest', 'mxapi5guesttest', 'mxnonnetguesttest',
          'mxfoundationguesttest', 'mxkernelguesttest', 'mxlibc73guesttest',
@@ -40,7 +40,7 @@ def main():
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--cycles', type=int, default=1)
     p.add_argument('--miniz', action='store_true')
-    p.add_argument('--miniz-source', type=Path, help='clean pinned miniz 3.0.2 git checkout; rebuild through MCC')
+    p.add_argument('--miniz-source', type=Path, help='clean pinned miniz 3.0.2 git checkout; rebuild through KCC')
     p.add_argument('--skip-baseline', action='store_true',
                    help='skip the SBASE_DEFAULT=0 guest pass (partial gate)')
     a = p.parse_args()

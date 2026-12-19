@@ -1933,6 +1933,6 @@ void run_userspace(void)
 	if (rc==-2) rc=execute_image(_binary_init_elf_start,size,"init");
 	else if (!rc && root==1) put("ELF64 disk check PASS\n");
 	if (rc || execute_image(_binary_init_elf_start,size,"fault")!=270) fail("userspace status");
-	put("KINIX amd64 USER PASS\n");
+	put("Kinix amd64 USER PASS\n");
 	if (root) { execute_disk("/bin/init","init"); fail("init exited"); }
 }

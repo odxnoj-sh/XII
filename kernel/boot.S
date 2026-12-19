@@ -85,7 +85,7 @@ memcheck:
  cmpl $0,4(%si)
  jne nextregion
  movl (%si),%eax
- cmpl $required_end,%eax
+ cmpl boot_required,%eax
  jae nextregion
  movl 8(%si),%edx
  movl 12(%si),%ebx
@@ -106,7 +106,7 @@ overlaps:
  ja nextregion
  test %ebx,%ebx
  jnz covered
- cmpl $required_end,%edx
+ cmpl boot_required,%edx
  jb nextregion
 covered:
  mov $1,%bp
@@ -244,12 +244,15 @@ gdt: .quad 0,0x00cf9a000000ffff,0x00cf92000000ffff
      .quad 0x00009a000000ffff,0x000092000000ffff
 gd: .word 39
 .long gdt
-errmsg: .asciz "KINIX: BIOS read or E820 failure"
-memmsg: .asciz "KINIX: insufficient contiguous kernel RAM"
-a20msg: .asciz "KINIX: A20 gate failure"
+errmsg: .asciz "Kinix: BIOS read or E820 failure"
+memmsg: .asciz "Kinix: insufficient contiguous kernel RAM"
+a20msg: .asciz "Kinix: A20 gate failure"
 drive: .byte 0
-blocks: .word KBLOCKS
 .align 4
+boot_params: .ascii "KINIXBP1"
+blocks: .word KBLOCKS
+.word 0
+boot_required: .long required_end
 destination: .long 0x100000
 packet: .byte 16,0
 .word BIOS_COUNT,0,0x1000

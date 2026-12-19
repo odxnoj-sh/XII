@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actual VFS poll helpers and MCC poll/select wrappers (host model)."""
+"""Actual VFS poll helpers and KCC poll/select wrappers (host model)."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -8,7 +8,7 @@ from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxapi2test import Model
 from mxlibctest import ABI
-from mccemu import CPU
+from kccemu import CPU
 HARNESS=r'''
 #include <stdint.h>
 #include <assert.h>
@@ -80,5 +80,5 @@ class PollModel(Model):
 def main():
  with tempfile.TemporaryDirectory() as t:
   d=Path(t);s=(ROOT/'kernel/fs.c').read_text();code=s[s.index('static int pollevents('):s.index('static int filectl(')];p=d/'h.c';p.write_text(HARNESS.replace('@CODE@',code));subprocess.run(['cc','-no-pie','-Wno-int-to-pointer-cast','-I',str(ROOT),str(p),'-o',str(d/'h')],check=True);subprocess.run([str(d/'h')],check=True)
-  mcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(mcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(mcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');cpu=CPU((d/'t.elf').read_bytes());k=PollModel(cpu);res=cpu.run(limit=8000000,syscall=k.call);assert res==(42,b''),res;print('MCC poll/select wrappers: 6 checks PASS (syscall model)')
+  kcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(kcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');cpu=CPU((d/'t.elf').read_bytes());k=PollModel(cpu);res=cpu.run(limit=8000000,syscall=k.call);assert res==(42,b''),res;print('KCC poll/select wrappers: 6 checks PASS (syscall model)')
 if __name__=='__main__':main()

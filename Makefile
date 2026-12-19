@@ -8,7 +8,7 @@ QEMU=qemu-system-i386 -m 16M -boot d -cdrom dist/kinix.iso -serial stdio -nic no
 LW_SRC=$(wildcard vendor/lwip/src/core/*.c vendor/lwip/src/core/ipv4/*.c vendor/lwip/src/netif/*.c)
 LW_OBJ=$(patsubst vendor/lwip/src/%.c,build/lw/%.o,$(LW_SRC))
 NETFLAGS=-Iport -Ivendor/lwip/src/include
-KOBJ=$(LW_OBJ) build/netlib.o build/net.o build/socket.o build/fpu.o build/display.o build/start.o build/main.o build/hw.o build/rtc.o build/memory.o build/proc.o build/info.o build/fs.o build/vectors.o build/root.o build/font.o build/consolefont.o build/unicodefont.o build/storage.o build/minixfs.o
+KOBJ=$(LW_OBJ) build/netlib.o build/net.o build/socket.o build/fpu.o build/display.o build/start.o build/main.o build/hw.o build/rtc.o build/memory.o build/proc.o build/info.o build/fs.o build/vectors.o build/root.o build/font.o build/consolefont.o build/unicodefont.o build/storage.o build/minixfs.o build/install.o build/installmbr.o build/installboot.o
 all: iso dist/kinix.img
 iso: dist/kinix.iso
 PANIC_TEST ?= 0
@@ -63,7 +63,14 @@ build/vectors.o: tools/vectors.py | build
 	$(AS) --32 build/vectors.s -o $@
 build/root.o: build/root
 	$(LD) -m elf_i386 -r -b binary $< -o $@
-PROGRAMS=panic mcc wm help whoami id clear tty man more date time shutdown reboot yes strings ed sync check init sh ls cat echo pwd mkdir rmdir rm cp mv ln uname ps kill sleep uptime env true false test grep wc head tail sort uniq cut tr tee find stat du df od cmp touch chmod mem free catsay trace fetch basename dirname printf
+build/installmbr.o: build/mbr.bin | build
+	$(LD) -m elf_i386 -r -b binary $< -o $@
+build/installboot.bin: kernel/boot.S | build
+	$(CC) -m32 -x assembler-with-cpp -DDISK_BOOT -DKBLOCKS=1 -DKEND=0x100000 -c $< -o build/installboot.stage.o
+	$(LD) -m elf_i386 -Ttext 0x8000 --oformat binary build/installboot.stage.o -o $@
+build/installboot.o: build/installboot.bin | build
+	$(LD) -m elf_i386 -r -b binary $< -o $@
+PROGRAMS=panic kcc wm help whoami id clear tty man more date time shutdown reboot yes strings ed sync check init setup-kinix sh ls cat echo pwd mkdir rmdir rm cp mv ln uname ps kill sleep uptime env true false test grep wc head tail sort uniq cut tr tee find stat du df od cmp touch chmod mem free catsay trace fetch basename dirname printf
 SBASE_DEFAULT ?= 1
 SBASE_COMMANDS = cat cmp head uniq echo true false basename dirname sleep pwd printenv unlink link rmdir yes tty env tee comm grep wc split sponge seq
 ifeq ($(SBASE_DEFAULT),1)
@@ -83,10 +90,10 @@ build/crt.o: user/crt.S | build
 	$(AS) --32 $< -o $@
 build/tool-%.o: user/tools.c user/u.h abi.h | build
 	$(CC) $(CFLAGS) -DPROGRAM=u_$* -c $< -o $@
-build/u-mcc.o: ports/mcc-version.h
-build/bin/mcc build/bin/ed build/bin/check build/bin/init build/bin/sh: build/bin/%: build/u-%.o build/u-rt.o build/crt.o user/link.ld | build/bin
+build/u-kcc.o: ports/kcc-version.h
+build/bin/kcc build/bin/ed build/bin/check build/bin/init build/bin/setup-kinix build/bin/sh: build/bin/%: build/u-%.o build/u-rt.o build/crt.o user/link.ld | build/bin
 	$(LD) -m elf_i386 -z max-page-size=16 --gc-sections -s -T user/link.ld $(filter %.o,$^) -o $@
-$(filter-out build/bin/mcc build/bin/wm build/bin/ed build/bin/check build/bin/init build/bin/sh,$(BINS)): build/bin/%: build/tool-%.o build/u-rt.o build/crt.o user/link.ld | build/bin
+$(filter-out build/bin/kcc build/bin/wm build/bin/ed build/bin/check build/bin/init build/bin/setup-kinix build/bin/sh,$(BINS)): build/bin/%: build/tool-%.o build/u-rt.o build/crt.o user/link.ld | build/bin
 	$(LD) -m elf_i386 -z max-page-size=16 --gc-sections -s -T user/link.ld $(filter %.o,$^) -o $@
 build/font: font/bunix.hex Makefile | build
 	python3 -c "from pathlib import Path; Path('build/font').write_bytes(bytes.fromhex(Path('$<').read_text()))"
@@ -146,7 +153,7 @@ build/bin/wm: build/u-wm.o build/u-rt.o build/crt.o build/glyph.o build/consolef
 build/root: kernel/fs.c kernel/k.h
 
 ifeq ($(SBASE_DEFAULT),1)
-$(SBASE_BINS) &: user/mcc.c abi.h $(shell find libc ports/sbase -type f) tools/mxports.py tools/mxlibc.py tests/mxlibctest.py tests/mxbase_r2test.py tests/mxbase_moretest.py tests/mxbase_finish_test.py tests/mccemu.py tests/editorcompilertest.py Makefile
+$(SBASE_BINS) &: user/kcc.c abi.h $(shell find libc ports/sbase -type f) tools/mxports.py tools/mxlibc.py tests/mxlibctest.py tests/mxbase_r2test.py tests/mxbase_moretest.py tests/mxbase_finish_test.py tests/kccemu.py tests/editorcompilertest.py Makefile
 	python3 tools/mxports.py --only sbase --output-dir build/sbase
 build/root: $(SBASE_BINS)
 endif
@@ -163,7 +170,7 @@ SBASE_ALL_NAMES := $(shell python3 -c 'import sys; sys.path.insert(0,"tools"); f
 SBASE_ALL_BINS := $(addprefix build/sbase-all/,$(SBASE_ALL_NAMES))
 .PHONY: sbase-all
 sbase-all: $(SBASE_ALL_BINS)
-$(SBASE_ALL_BINS) &: user/mcc.c abi.h tools/mxports.py tools/mxlibc.py tests/mxlibctest.py tests/mccemu.py tests/editorcompilertest.py $(shell find ports/sbase libc -type f) Makefile | build
+$(SBASE_ALL_BINS) &: user/kcc.c abi.h tools/mxports.py tools/mxlibc.py tests/mxlibctest.py tests/kccemu.py tests/editorcompilertest.py $(shell find ports/sbase libc -type f) Makefile | build
 	python3 tools/mxports.py --only sbase --all --output-dir build/sbase-all
 build/sbase-smoke:
 	mkdir -p $@
@@ -225,12 +232,12 @@ AMD64_RUNTIME = Makefile user/amd64/crt.S user/amd64/runtime.c user/amd64/link.l
 build/amd64/init.elf: user/amd64/check.c $(AMD64_RUNTIME)
 AMD64_TOOLS = find du mem free catsay time yes basename dirname printf test grep od cmp strings fetch echo cat uname true false wc head pwd ls env touch chmod mkdir rmdir rm mv ln help man whoami id date clear tty stat cp tee kill sleep uptime ps tail sort uniq cut tr
 AMD64_EXTRA = seq rev nl expand unexpand fold tac cksum which
-AMD64_APPS = $(addsuffix .elf,$(addprefix build/amd64/,sh supervisor mcc-i686 ed wm $(AMD64_TOOLS) $(AMD64_EXTRA)))
+AMD64_APPS = $(addsuffix .elf,$(addprefix build/amd64/,sh supervisor kcc-i686 ed wm $(AMD64_TOOLS) $(AMD64_EXTRA)))
 $(addsuffix .elf,$(addprefix build/amd64/,$(AMD64_TOOLS))): build/amd64/%.elf: user/tools.c
 $(addsuffix .elf,$(addprefix build/amd64/,$(AMD64_TOOLS))): AMD64_USER_FLAGS += -DPROGRAM=u_$(basename $(notdir $@))
 $(addsuffix .elf,$(addprefix build/amd64/,$(AMD64_EXTRA))): build/amd64/%.elf: user/extra.c
 $(addsuffix .elf,$(addprefix build/amd64/,$(AMD64_EXTRA))): AMD64_USER_FLAGS += -DPROGRAM=u_$(basename $(notdir $@))
-build/amd64/mcc-i686.elf: user/mcc.c ports/mcc-version.h
+build/amd64/kcc-i686.elf: user/kcc.c ports/kcc-version.h
 build/amd64/sh.elf: user/sh.c
 build/amd64/ed.elf: user/ed.c
 build/amd64/supervisor.elf: user/init.c
@@ -267,6 +274,6 @@ dist/kinix-amd64-dev.img: dist/kinix-amd64-dev.iso build/amd64/root.minix
 	mv $@.new $@
 .PHONY: amd64-disk
 amd64-disk: dist/kinix-amd64-dev.img
-build/amd64/mcc.elf: tools/amd64-mcc.sh ports/mcc-version.h $(wildcard ports/tinycc/*) $(AMD64_RUNTIME)
-	CC=$(CC) sh tools/amd64-mcc.sh
-build/amd64/root.minix: build/amd64/mcc.elf
+build/amd64/kcc.elf: tools/amd64-kcc.sh ports/kcc-version.h $(wildcard ports/tinycc/*) $(AMD64_RUNTIME)
+	CC=$(CC) sh tools/amd64-kcc.sh
+build/amd64/root.minix: build/amd64/kcc.elf

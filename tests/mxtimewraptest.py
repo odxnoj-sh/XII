@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCC machine-code timestamp wrappers with the explicitly simulated filesystem."""
+"""KCC machine-code timestamp wrappers with the explicitly simulated filesystem."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from mxlibc import ROOT,build,invoke
 from mxbase_alltest import Fs
-from mccemu import CPU
+from kccemu import CPU
 from mxtimeguesttest import SOURCE as GUEST_SOURCE
 from mxnamespaceguesttest import SOURCE as NS_SOURCE
 SOURCE=r'''#include <sys/stat.h>
@@ -43,14 +43,14 @@ int main(void){
 }'''
 def main():
  with tempfile.TemporaryDirectory() as t:
-  d=Path(t);mcc,crt,lib=build(d)
+  d=Path(t);kcc,crt,lib=build(d)
   for name,src in [('wrapper',SOURCE),('native',GUEST_SOURCE),('namespace',NS_SOURCE)]:
    p=d/(name+'.c');p.write_text(src);obj=d/(name+'.o');exe=d/(name+'.elf')
-   invoke(mcc,'-c','-I',ROOT/'libc/include',p,'-o',obj)
-   invoke(mcc,'--link',obj,crt,lib,'-o',exe)
+   invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',obj)
+   invoke(kcc,'--link',obj,crt,lib,'-o',exe)
    if name=='wrapper':
     c=CPU(exe.read_bytes());k=Fs(c);k.addfile('/a',b'abc')
     result=c.run(limit=10000000,syscall=k.call);assert result==(42,b''),result
-  print('MCC timestamp wrappers: 64-bit seconds, ns, NOW/OMIT, timeval conversion and error checks PASS (syscall model)')
-  print('Native timestamp and namespace guest test programs MCC compile/link PASS; guests NOT RUN')
+  print('KCC timestamp wrappers: 64-bit seconds, ns, NOW/OMIT, timeval conversion and error checks PASS (syscall model)')
+  print('Native timestamp and namespace guest test programs KCC compile/link PASS; guests NOT RUN')
 if __name__=='__main__':main()

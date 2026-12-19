@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCC runtime timer boundaries, wraparound and interrupted sleep (syscall model)."""
+"""KCC runtime timer boundaries, wraparound and interrupted sleep (syscall model)."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from mxlibc import ROOT, build, invoke
 from mxlibctest import Kernel, ABI
-from mccemu import CPU
+from kccemu import CPU
 
 SRC = r'''
 #include <time.h>
@@ -47,11 +47,11 @@ class Model(Kernel):
 
 with tempfile.TemporaryDirectory() as tmp:
     p = Path(tmp)
-    mcc,crt,lib = build(p)
+    kcc,crt,lib = build(p)
     (p/'t.c').write_text(SRC)
-    invoke(mcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o')
-    invoke(mcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf')
+    invoke(kcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o')
+    invoke(kcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf')
     cpu=CPU((p/'t.elf').read_bytes()); k=Model(cpu)
     assert cpu.run(limit=3000000,syscall=k.call)==(42,b'')
     assert k.sleeps==[1,2,2147483647,100],k.sleeps
-print('MCC timer boundaries, tick wrap, EINTR remaining time and resource limits PASS (syscall model)')
+print('KCC timer boundaries, tick wrap, EINTR remaining time and resource limits PASS (syscall model)')

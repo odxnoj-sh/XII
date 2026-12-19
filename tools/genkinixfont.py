@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate KINIX's console font assets:
+"""Generate Kinix's console font assets:
 
   font/sony-fixed.hex   ASCII glyphs U+0020..U+007E (16 bytes each),
                         taken verbatim from the Sony Fixed Bold fork

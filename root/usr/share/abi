@@ -1,4 +1,4 @@
-KINIX i386 ABI
+Kinix i386 ABI
 
 ELF32 ET_EXEC, little endian, EM_386. Load segments must have disjoint
 page ranges. The entry must lie in executable file-backed text. At entry

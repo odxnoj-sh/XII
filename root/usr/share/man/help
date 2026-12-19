@@ -1,3 +1,5 @@
 help [topic]
-List every installed command and the shell builtins. An asterisk marks
-an available manual. With a topic, show the same manual as man.
+List installed commands and shell builtins. An asterisk marks a
+command with a manual page. In the live system, setup-kinix installs
+Kinix to the first IDE disk. With a topic, show that manual page,
+the same as man topic.

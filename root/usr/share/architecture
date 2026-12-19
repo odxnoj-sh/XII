@@ -1,4 +1,4 @@
-KINIX 0.4 / ABI 84
+Kinix 0.4 / ABI 84
 
 BIOS CD or MBR disk boot loads the i686 protected-mode kernel. E820
 physical memory discovery, 4 KiB pages, supervisor-only kernel mappings
@@ -17,7 +17,7 @@ timestamps, pathname confinement and descriptor-based operations.
 RTL8139 Ethernet and lwIP 2.2.1 supply IPv4, ARP, ICMP, UDP, TCP, DHCP
 and DNS. Native sockets also support loopback. The HTTPS client uses
 BearSSL TLS 1.2 with an explicit trust anchor, UTC and RDRAND entropy.
-MCC provides a C compiler, preprocessor, linker and archive writer.
+KCC provides a C compiler, preprocessor, linker and archive writer.
 Its MXO3 objects and MXL1 archives are custom formats.
 
 The system is single CPU, BIOS-based and uses fixed resource limits.

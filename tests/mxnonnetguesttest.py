@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Non-network native ABI stress smoke test: disposable QEMU guest, no disk, guest MCC."""
+"""Non-network native ABI stress smoke test: disposable QEMU guest, no disk, guest KCC."""
 import os,select,shutil,subprocess,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
@@ -65,8 +65,8 @@ def main():
   for i,line in enumerate(SOURCE.splitlines()):
    assert "'" not in line and len(line)<120
    expect("echo '"+line+"' "+('>' if i==0 else '>>')+' /tmp/mxnn.c','')
-  expect('mcc -I /usr/include -c /tmp/mxnn.c -o /tmp/mxnn.o; echo $?','0\n')
-  expect('mcc --link /tmp/mxnn.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxnn; echo $?','0\n')
+  expect('kcc -I /usr/include -c /tmp/mxnn.c -o /tmp/mxnn.o; echo $?','0\n')
+  expect('kcc --link /tmp/mxnn.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxnn; echo $?','0\n')
   expect('/tmp/mxnn; echo $?','42\n')
   print('Native descriptor, signal restart, pipe atomicity and credential test: PASS')
  finally:

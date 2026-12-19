@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCC ABI73 wrappers and scanner: actual generated i386 instructions, modeled syscalls."""
+"""KCC ABI73 wrappers and scanner: actual generated i386 instructions, modeled syscalls."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxlibctest import Kernel,ABI
-from mccemu import CPU,sx
+from kccemu import CPU,sx
 WRAPPERS=r'''
 #include <unistd.h>
 #include <fcntl.h>
@@ -210,11 +210,11 @@ class Model(Kernel):
   return super().call(c,n,a,b,d)
 def main():
  with tempfile.TemporaryDirectory() as t:
-  p=Path(t);mcc,crt,lib=build(p)
+  p=Path(t);kcc,crt,lib=build(p)
   for name,src,model in [('wrappers',WRAPPERS,Model),('scan',SCAN,Kernel),('calendar',CALENDAR,Kernel),('paths',PATHS,PathModel),('hex',HEX,Kernel)]:
    s=p/('test-'+name+'.c');o=p/('test-'+name+'.o');e=p/('test-'+name+'.elf');s.write_text(src)
-   invoke(mcc,'-c','-I',ROOT/'libc/include',s,'-o',o);invoke(mcc,'--link',o,crt,lib,'-o',e)
+   invoke(kcc,'-c','-I',ROOT/'libc/include',s,'-o',o);invoke(kcc,'--link',o,crt,lib,'-o',e)
    cpu=CPU(e.read_bytes());k=model(cpu);got=cpu.run(limit=20000000,syscall=k.call);assert got==(42,b''),(name,got)
    print(name,'PASS')
- print('MCC ABI73 wrappers, C-locale scanf, UTC calendar and path APIs PASS (syscall model)')
+ print('KCC ABI73 wrappers, C-locale scanf, UTC calendar and path APIs PASS (syscall model)')
 if __name__=='__main__':main()

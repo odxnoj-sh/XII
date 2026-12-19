@@ -637,6 +637,7 @@ static int dispatch(int op, uint a, uint b, uint c)
 	char path[PATH];
 	switch (op) {
 	case JOBCTL: return jobctl(a,b);
+	case INSTALL: return installrun();
 	case FORK:
 		return clone();
 	case EXEC:

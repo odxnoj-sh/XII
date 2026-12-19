@@ -1,12 +1,12 @@
-KINIX libc ABI 84 SDK
+Kinix libc ABI 84 SDK
 
-Static, single-threaded library for MCC and its private ABI. Original
-KINIX OS glue, stdio, allocator, libm and startup, with selected pinned
+Static, single-threaded library for KCC and its private ABI. Original
+Kinix OS glue, stdio, allocator, libm and startup, with selected pinned
 Picolibc portable implementations. Target ports do not link the host libc.
 
 Build: python3 tools/mxlibc.py --stage --replace-sdk
-Guest: mcc -I /usr/include -c hello.c -o hello.o
-       mcc --link hello.o /usr/lib/crt0.o /usr/lib/libc.mxa -o hello
+Guest: kcc -I /usr/include -c hello.c -o hello.o
+       kcc --link hello.o /usr/lib/crt0.o /usr/lib/libc.mxa -o hello
 Output files must not already exist. MXO3/MXL1 and the calling convention
 are not GCC-compatible object/archive formats or a standard i386 ABI.
 

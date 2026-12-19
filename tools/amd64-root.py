@@ -8,7 +8,7 @@ from install import format_minix
 dest, program, *apps = map(Path, sys.argv[1:])
 payload = program.read_bytes()
 files = {'/bin/check64': payload,
-         '/usr/share/misc/mascot-default': Path('root/usr/share/misc/mascot-default').read_bytes(), '/etc/version': b'KINIX 0.4 x86_64\n',
+         '/usr/share/misc/mascot-default': Path('root/usr/share/misc/mascot-default').read_bytes(), '/etc/version': b'Kinix 0.4 x86_64\n',
          '/etc/wm.conf': Path('root/etc/wm.conf').read_bytes()}
 for app in apps:
     name = 'init' if app.stem=='supervisor' else app.stem
@@ -18,11 +18,11 @@ for app in apps:
 base=Path('build/amd64')
 for path in (base/'sysroot/include').rglob('*.h'):
     files['/usr/include/'+str(path.relative_to(base/'sysroot/include'))]=path.read_bytes()
-for path in (base/'mcc-source/include').glob('*.h'):
-    files['/usr/lib/mcc/include/'+path.name]=path.read_bytes()
+for path in (base/'kcc-source/include').glob('*.h'):
+    files['/usr/lib/kcc/include/'+path.name]=path.read_bytes()
 for name in ('crt0.o','libc.a','libgcc.a'):
     files['/usr/lib/'+name]=(base/'sdk'/name).read_bytes()
-files['/usr/share/mcc/COPYING']=Path('ports/tinycc/COPYING').read_bytes()
+files['/usr/share/kcc/COPYING']=Path('ports/tinycc/COPYING').read_bytes()
 for name in ("poll.h","termios.h"):
     files["/usr/include/"+name]=(Path("libc/include") / name).read_bytes()
 packed = b''.join(struct.pack('<I64s',len(data),name.encode())+data for name,data in files.items())

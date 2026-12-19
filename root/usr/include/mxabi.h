@@ -85,7 +85,11 @@
 #define MX_SYS_HOSTNAME 82
 #define MX_SYS_SOCKETCALL 83
 #define MX_SYS_GETENTROPY 84
+#define MX_UTIME_NOW 1073741823U
+#define MX_UTIME_OMIT 1073741822U
 struct mx_cpu_time { unsigned int self_lo,self_hi,child_lo,child_hi; };
+struct mx_statx_request { int type,mode,size,links,ino; unsigned int uid,gid; };
+struct mx_time_request { unsigned int lo,hi,ns; };
 #define MX_AT_FDCWD (-100)
 #define MX_AT_NOFOLLOW 1U
 #define MX_AT_FOLLOW 2U
@@ -93,4 +97,6 @@ struct mx_cpu_time { unsigned int self_lo,self_hi,child_lo,child_hi; };
 #define MX_AT_DIRECTORY 8U
 #define MX_AT_EMPTY 16U
 struct mxat_request { int op,dirfd,dirfd2; unsigned int path,b,c,flags; };
+struct mxat64_request { int op,dirfd,dirfd2,reserved; unsigned long path,b,c,flags; };
+#define MX_SYS_INSTALL 85
 #endif

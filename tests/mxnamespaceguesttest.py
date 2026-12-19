@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real QEMU FIFO, chroot and hostname checks; native MCC, disposable guest."""
+"""Real QEMU FIFO, chroot and hostname checks; native KCC, disposable guest."""
 import os, select, shutil, subprocess, time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
@@ -119,8 +119,8 @@ def main():
   for i,line in enumerate(SOURCE.splitlines()):
    assert "'" not in line and len(line)<120,line
    expect("echo '"+line+"' "+('>' if i==0 else '>>')+' /tmp/mxns.c','')
-  expect('mcc -I /usr/include -c /tmp/mxns.c -o /tmp/mxns.o; echo $?','0\n')
-  expect('mcc --link /tmp/mxns.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxns; echo $?','0\n')
+  expect('kcc -I /usr/include -c /tmp/mxns.c -o /tmp/mxns.o; echo $?','0\n')
+  expect('kcc --link /tmp/mxns.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/mxns; echo $?','0\n')
   expect('/tmp/mxns; echo $?','42\n')
   print('Native FIFO, chroot, hostname, descriptor ownership, Picolibc strings and libm PASS')
  finally:

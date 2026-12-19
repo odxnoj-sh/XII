@@ -1,9 +1,9 @@
 /*
- * MINIXEL glue, derived from upstream sbase od.c at
+ * Kinix glue, derived from upstream sbase od.c at
  * c546c3a5724c81cee9a11d816a38ccdf17472129.  Upstream reads the width
  * digit after -t but does not consume it, so "-t x1" falls through to
  * usage().  The parser and numeric formatting are corrected; see
- * ports/sbase/MINIXEL.md.
+ * ports/sbase/KINIX.md.
  */
 /* See LICENSE file for copyright and license details. */
 #include <ctype.h>

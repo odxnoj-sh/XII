@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile actual VFS lock helper and run MCC wrapper against syscall model."""
+"""Compile actual VFS lock helper and run KCC wrapper against syscall model."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -9,7 +9,7 @@ from mxlibc import ROOT,build,invoke
 from mxapitest import function
 from mxapi2test import Model
 from mxlibctest import ABI
-from mccemu import CPU
+from kccemu import CPU
 HARNESS=r'''
 #include <assert.h>
 #include <stdio.h>
@@ -64,5 +64,5 @@ class LockModel(Model):
 def main():
  with tempfile.TemporaryDirectory() as t:
   d=Path(t);p=d/'h.c';p.write_text(HARNESS.replace('@CODE@',function((ROOT/'kernel/fs.c').read_text(),'lockfile')));subprocess.run(['cc','-Wall','-Wextra',str(p),'-o',str(d/'h')],check=True);subprocess.run([str(d/'h')],check=True)
-  mcc,crt,lib=build(d);p=d/'test.c';p.write_text(SRC);o=d/'test.o';e=d/'test.elf';invoke(mcc,'-c','-I',ROOT/'libc/include',p,'-o',o);invoke(mcc,'--link',o,crt,lib,'-o',e);cpu=CPU(e.read_bytes());k=LockModel(cpu);res=cpu.run(limit=8000000,syscall=k.call);assert res==(42,b''),res;print('MCC flock wrapper PASS (syscall model)')
+  kcc,crt,lib=build(d);p=d/'test.c';p.write_text(SRC);o=d/'test.o';e=d/'test.elf';invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',o);invoke(kcc,'--link',o,crt,lib,'-o',e);cpu=CPU(e.read_bytes());k=LockModel(cpu);res=cpu.run(limit=8000000,syscall=k.call);assert res==(42,b''),res;print('KCC flock wrapper PASS (syscall model)')
 if __name__=='__main__':main()

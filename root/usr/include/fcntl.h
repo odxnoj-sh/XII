@@ -24,6 +24,7 @@ int creat(const char *,int);
 #define AT_SYMLINK_FOLLOW 2
 #define AT_EACCESS 4
 #define AT_REMOVEDIR 8
+#define AT_EMPTY_PATH 16
 #define O_NOFOLLOW 256
 #define O_DIRECTORY 512
 int openat(int,const char*,int,...);

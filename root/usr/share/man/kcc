@@ -1,14 +1,14 @@
-mcc source.c [-o output]
-mcc -c [-I dir] [-Dname=value] [-Uname] source.c -o file.o
-mcc -E [-I dir] [-Dname=value] [-Uname] source.c [-o output]
-mcc --link file.o library.mxa ... [-o output]
-mcc --archive file.o ... -o library.mxa
-mcc --version
+kcc source.c [-o output]
+kcc -c [-I dir] [-Dname=value] [-Uname] source.c -o file.o
+kcc -E [-I dir] [-Dname=value] [-Uname] source.c [-o output]
+kcc --link file.o library.mxa ... [-o output]
+kcc --archive file.o ... -o library.mxa
+kcc --version
 
-MCC 0.6-experimental is a bounded native C subset compiler, preprocessor,
-static linker and archive writer for KINIX i386. No external cpp,
+KCC 0.6-experimental is a bounded native C subset compiler, preprocessor,
+static linker and archive writer for Kinix i386. No external cpp,
 assembler, linker, libc or libgcc is used by generated programs. The
-compiler itself uses KINIX's existing native runtime. Output files are
+compiler itself uses Kinix's existing native runtime. Output files are
 not overwritten. Default executable output is a.out. -E writes to stdout
 or a new file. -c emits MXO3; --link emits ELF32 with RX text and RW data.
 
@@ -36,7 +36,7 @@ Object/function/variadic macros, recursion protection, stringification,
 token paste, nested macro expansion, #include, #define, #undef, #if,
 #ifdef, #ifndef, #elif, #else, #endif, #error, #line, #pragma once,
 64-bit conditional arithmetic, trigraphs, line splicing, comments,
-__FILE__, __LINE__, __KINIX__, __MCC__, -I, -D, -U and -E.
+__FILE__, __LINE__, __KINIX__, __KCC__, -I, -D, -U and -E.
 Quoted includes search the physical including directory first, then -I,
 then /usr/include. Angle includes search -I then /usr/include.
 Standard headers are not supplied. Expanded compiler diagnostics refer
@@ -49,7 +49,7 @@ and float-to-double default promotions, code/data relocations, internal
 linkage, symbol fingerprints, selective static archive extraction and
 cross-archive dependency resolution. MXL1 archives contain MXO3 members.
 Rebuild all older MXO objects; MXO3 is private, not ELF ET_REL or Unix ar.
-MCC evaluates arguments left to right and places them at increasing
+KCC evaluates arguments left to right and places them at increasing
 stack addresses in four-byte aligned slots. Aggregate returns use a
 hidden caller-owned result pointer. Float/double and wide integer
 results use raw register bits (EAX or EDX:EAX), not the full GCC i386
@@ -78,15 +78,15 @@ initializers, typedef shadowing and preprocessor features remain absent.
 No standard libc or standard ABI is claimed.
 
 TESTS
-  python3 tests/mccfulltest.py [--sanitize]
+  python3 tests/kccfulltest.py [--sanitize]
   python3 tests/editorcompilertest.py
   python3 tests/mxlibctest.py [--sanitize]
   python3 tests/test.py  (built ISO and QEMU required)
-Host tests compile actual MCC and interpret emitted machine code with a
+Host tests compile actual KCC and interpret emitted machine code with a
 bounded interpreter, including a modeled x87. GCC is used as a host test
-oracle, not as part of MCC. This is not a hardware or guest-runtime test.
+oracle, not as part of KCC. This is not a hardware or guest-runtime test.
 
 LIBC SDK (experimental)
-    mcc -c source.c -o source.o
-    mcc --link source.o /usr/lib/crt0.o /usr/lib/libc.mxa -o program
+    kcc -c source.c -o source.o
+    kcc --link source.o /usr/lib/crt0.o /usr/lib/libc.mxa -o program
     Standard headers are in /usr/include after explicit SDK staging.

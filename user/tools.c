@@ -362,7 +362,7 @@ CMD(uname)
 	}
 	if (ac != 1)
 		return 2;
-	put(1, "KINIX\n");
+	put(1, "Kinix\n");
 	return 0;
 }
 
@@ -1226,6 +1226,37 @@ CMD(tty){(void)ac;(void)av;if(!S(ISATTY,0,0,0)){put(1,"not a tty\n");return 1;}p
 CMD(date){(void)av;if(ac!=1)return 2;char b[64];if(get("/kern/rtc",b,sizeof(b))<0)return 1;if(eq(b,"clock unavailable")){put(2,"date: clock unavailable\n");return 1;}put(1,b);nl();return 0;}
 CMD(clear){(void)ac;(void)av;return put(1,"\033[2J\033[H")<0;}
 CMD(man){char path[96];if(ac!=2){put(2,"usage: man topic\n");return 2;}int valid=1;for(char*p=av[1];*p;p++)if(*p=='/')valid=0;if(valid&&join(path,96,"/usr/share/man",av[1])==0&&!show(path))return 0;put(2,"man: no entry for ");put(2,av[1]);nl();return 1;}
+static int helpmanual(const char *name)
+{
+	char path[96];
+	if (join(path, sizeof(path), "/usr/share/man", name) != 0)
+		return 0;
+	int f = open(path, RD);
+	if (f < 0)
+		return 0;
+	close(f);
+	return 1;
+}
+
+static void helpword(int *col, const char *name, int mark)
+{
+	int width = len(name) + mark;
+	if (*col && *col + 2 + width > 78) {
+		nl();
+		*col = 0;
+	}
+	if (*col) {
+		put(1, "  ");
+		*col += 2;
+	}
+	put(1, name);
+	if (mark)
+		put(1, "*");
+	*col += width;
+}
+
+static char helpnames[160][61];
+
 CMD(help)
 {
 	if (ac == 2)
@@ -1234,54 +1265,53 @@ CMD(help)
 		put(2, "usage: help [topic]\n");
 		return 2;
 	}
-	put(1, "KINIX installed commands (* = manual):\n");
-	int f = open("/bin", RD), col = 0;
+	put(1, "Kinix commands\n");
+	put(1, "* = manual page; use \"help NAME\" or \"man NAME\" to read it.\n");
+	int setup = open("/bin/setup-kinix", RD);
+	if (setup >= 0) {
+		close(setup);
+		put(1, "To install Kinix, run \"setup-kinix\".\n");
+	}
+	nl();
+	int count = 0, f = open("/bin", RD);
 	struct dirent60 d;
-	char path[96];
-	while (f >= 0 && readdir(f, &d) > 0) {
-		int documented = 0;
-		if (join(path, 96, "/usr/share/man", d.name) == 0) {
-			int m = open(path, RD);
-			if (m >= 0) {
-				close(m);
-				documented = 1;
-			}
+	while (f >= 0 && readdir(f, &d) > 0 && count < 160) {
+		int i = 0;
+		while (i < 60 && d.name[i]) {
+			helpnames[count][i] = d.name[i];
+			i++;
 		}
-		int n = len(d.name) + documented;
-		if (col && col + n + 1 > 76) {
-			nl();
-			col = 0;
-		}
-		if (col) {
-			put(1, " ");
-			col++;
-		}
-		put(1, d.name);
-		if (documented)
-			put(1, "*");
-		col += n;
+		helpnames[count][i] = 0;
+		count++;
 	}
 	if (f >= 0)
 		close(f);
-	nl();
-	put(1, "Builtins:");
-	const char *builtins[] = { "cd", "exit", "export" };
-	for (uint i = 0; i < sizeof(builtins) / sizeof(builtins[0]); i++) {
-		int documented = 0;
-		if (join(path, 96, "/usr/share/man", builtins[i]) == 0) {
-			int m = open(path, RD);
-			if (m >= 0) {
-				close(m);
-				documented = 1;
-			}
+	for (int i = 0; i < count; i++) {
+		int min = i;
+		for (int j = i + 1; j < count; j++)
+			if (cmp(helpnames[j], helpnames[min]) < 0)
+				min = j;
+		if (min != i) {
+			char tmp[61];
+			copystr(tmp, sizeof(tmp), helpnames[i]);
+			copystr(helpnames[i], sizeof(helpnames[i]), helpnames[min]);
+			copystr(helpnames[min], sizeof(helpnames[min]), tmp);
 		}
-		put(1, " ");
+	}
+	int col = 0;
+	for (int i = 0; i < count; i++) {
+		helpword(&col, helpnames[i], helpmanual(helpnames[i]));
+	}
+	nl();
+	const char *builtins[] = { "cd", "exit", "export" };
+	put(1, "\nShell builtins:");
+	for (uint i = 0; i < sizeof(builtins) / sizeof(builtins[0]); i++) {
+		put(1, i ? "  " : " ");
 		put(1, builtins[i]);
-		if (documented)
+		if (helpmanual(builtins[i]))
 			put(1, "*");
 	}
 	nl();
-	put(1, "* documented; use man TOPIC or help TOPIC.\n");
 	return 0;
 }
 CMD(yes){while(1){if(ac==1){if(put(1,"y\n")<0)return 1;}else if(u_echo(ac,av))return 1;}}

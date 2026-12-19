@@ -33,7 +33,7 @@ class Http(socketserver.BaseRequestHandler):
         elif wire.startswith(b'GET /tls-chunked '):
             self.request.sendall(b'HTTP/1.0 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n')
         elif wire.startswith(b'GET /binary '):
-            body=Path('build/bin/mcc').read_bytes()
+            body=Path('build/bin/kcc').read_bytes()
             self.request.sendall(b'HTTP/1.0 200 OK\r\nContent-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body)
         elif wire.startswith(b'GET /redirect-absolute '):
             self.request.sendall(b'HTTP/1.0 302 Found\r\nLocation: http://10.0.2.2:%d/chunked\r\nContent-Length: 0\r\n\r\n' % self.server.server_address[1])
@@ -54,7 +54,7 @@ class Http(socketserver.BaseRequestHandler):
 class DNS(socketserver.BaseRequestHandler):
     def handle(self):
         b,s=self.request
-        if b[12:]==b'\x07kinix\x04test\0\0\1\0\1':
+        if b[12:]==b'\x05kinix\x04test\0\0\1\0\1':
             s.sendto(b[:2]+bytes.fromhex('81800001000100000000')+b[12:]+bytes.fromhex('c00c000100010000001e0004')+bytes([10,0,2,2]),self.client_address)
         elif b'broken' in b:
             s.sendto(b[:2]+bytes.fromhex('81800001000100000000c00c'),self.client_address)
@@ -88,7 +88,7 @@ def network(Guest,tmp,expect,includes):
         for cls,handler in [(socketserver.TCPServer,Echo),(socketserver.TCPServer,Http),(socketserver.UDPServer,DNS)]:
             srv=stack.enter_context(cls(('127.0.0.1',0),handler));threading.Thread(target=srv.serve_forever,daemon=True).start();stack.callback(srv.shutdown);ports.append(srv.server_address[1])
         socket_tests(Guest,tmp,expect)
-        print("Native MCC socket loopback: PASS",flush=True)
+        print("Native KCC socket loopback: PASS",flush=True)
         with Guest(tmp,8,network=True) as vm:
             expect(vm.prompt(),'')
             expect(vm.cmd('ifconfig -l'),'ether0 ethernet\n')
@@ -117,7 +117,7 @@ def network(Guest,tmp,expect,includes):
             expect(vm.cmd(f'httpget -i http://10.0.2.2:{ports[1]}/kinix | wc -c'),str(n)+'\n')
             expect(vm.cmd(f'httpget -i http://10.0.2.2:{ports[1]}/kinix | head -2'),'HTTP/1.0 200 OK\nContent-Length: 20000\n')
             expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/kinix | wc -c'),'20000\n')
-            expect(vm.cmd(f'httpget -o /tmp/download http://10.0.2.2:{ports[1]}/binary && cmp /tmp/download /bin/mcc; echo $?'),'0\n')
+            expect(vm.cmd(f'httpget -o /tmp/download http://10.0.2.2:{ports[1]}/binary && cmp /tmp/download /bin/kcc; echo $?'),'0\n')
             expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/redirect-absolute | wc -c'),'11\n')
             expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/redirect-relative | wc -c'),'11\n')
             expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/dir/moved'),'ok')
@@ -283,8 +283,8 @@ return 0;}
         vm.prompt()
         for i,line in enumerate(source.splitlines()):
             expect(vm.cmd("echo '"+line+"' "+('>' if not i else '>>')+' /tmp/s.c'),'')
-        expect(vm.cmd('mcc -I /usr/include -c /tmp/s.c -o /tmp/s.o; echo $?'),'0\n')
-        expect(vm.cmd('mcc --link /tmp/s.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/s; echo $?'),'0\n')
+        expect(vm.cmd('kcc -I /usr/include -c /tmp/s.c -o /tmp/s.o; echo $?'),'0\n')
+        expect(vm.cmd('kcc --link /tmp/s.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/s; echo $?'),'0\n')
         expect(vm.cmd('/tmp/s; echo $?'),'0\n')
 
 def tls_tests(Guest,tmp,expect,includes,stack):
@@ -338,7 +338,7 @@ def tls_tests(Guest,tmp,expect,includes,stack):
         ]
         for i,line in enumerate(probe):
             expect(vm.cmd("echo '"+line+"' "+('>' if not i else '>>')+' /tmp/w.c'),'')
-        expect(vm.cmd('mcc -I /usr/include -c /tmp/w.c -o /tmp/w.o && mcc --link /tmp/w.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/w; echo $?'),'0\n')
+        expect(vm.cmd('kcc -I /usr/include -c /tmp/w.c -o /tmp/w.o && kcc --link /tmp/w.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/w; echo $?'),'0\n')
         expect(vm.cmd('/tmp/w; echo $?'),'0\n')
         command='httpsget -C /tmp/ca -a 10.0.2.2'
         url=f'https://kinix.test:{good}/kinix'

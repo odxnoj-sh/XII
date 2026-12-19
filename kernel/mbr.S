@@ -42,7 +42,7 @@ packet: .byte 16,0
 .word 4,0x8000,0
 .long 1,0
 drive: .byte 0
-message: .asciz "KINIX: disk boot read failed"
+message: .asciz "Kinix: disk boot read failed"
 .org 432
 .ascii "MXDISK1"
 .byte 0

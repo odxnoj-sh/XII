@@ -45,7 +45,7 @@
       "libc/string/stpncpy.c"
     ]
   },
-  "binary_notice_sha256": "2944701db482f24a13b75593f417a7b88c8c8472f23e1bea4f850b3b92bd38a5",
+  "binary_notice_sha256": "1b934b9a42c29895816a46c9f0d57f6822a7710b8830c01ab7a556e5565b21e3",
   "commit": "ef746a4b07128a243c6ba0980fd518abac901678",
   "commit_date": "2026-11-23T06:07:12Z",
   "files": {

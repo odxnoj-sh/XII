@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCC memory stream tests; actual library code, modeled heap syscalls."""
+"""KCC memory stream tests; actual library code, modeled heap syscalls."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxlibctest import Kernel
-from mccemu import CPU
+from kccemu import CPU
 SRC=r'''
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +33,6 @@ int main(void){
 '''
 def main():
  with tempfile.TemporaryDirectory() as tmp:
-  p=Path(tmp);mcc,crt,lib=build(p);(p/'t.c').write_text(SRC);invoke(mcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o');invoke(mcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf');c=CPU((p/'t.elf').read_bytes());k=Kernel(c);got=c.run(limit=10000000,syscall=k.call);assert got==(42,b''),got
- print('MCC fmemopen/open_memstream: 13 behavior checks PASS')
+  p=Path(tmp);kcc,crt,lib=build(p);(p/'t.c').write_text(SRC);invoke(kcc,'-c','-I',ROOT/'libc/include',p/'t.c','-o',p/'t.o');invoke(kcc,'--link',p/'t.o',crt,lib,'-o',p/'t.elf');c=CPU((p/'t.elf').read_bytes());k=Kernel(c);got=c.run(limit=10000000,syscall=k.call);assert got==(42,b''),got
+ print('KCC fmemopen/open_memstream: 13 behavior checks PASS')
 if __name__=='__main__':main()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCC buffered stdio test with real library code and simulated syscalls."""
+"""KCC buffered stdio test with real library code and simulated syscalls."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -8,7 +8,7 @@ from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxfoundationtest import Model
 from mxlibctest import ABI
-from mccemu import CPU
+from kccemu import CPU
 SRC=r'''
 #include <stdio.h>
 #include <unistd.h>
@@ -41,14 +41,14 @@ int main(void){FILE*f=fopen("/out","w");if(!f||setvbuf(f,0,_IOFBF,8))return 1;
 '''
 def main():
  with tempfile.TemporaryDirectory() as t:
-  d=Path(t);mcc,crt,lib=build(d)
+  d=Path(t);kcc,crt,lib=build(d)
   for name,src in [('buffered',SRC),('write_failure',FAIL)]:
    (d/"t.o").unlink(missing_ok=True);(d/"t.elf").unlink(missing_ok=True)
-   (d/'t.c').write_text(src);invoke(mcc,'-c','-I',ROOT/'libc/include',d/'t.c','-o',d/'t.o');invoke(mcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf')
+   (d/'t.c').write_text(src);invoke(kcc,'-c','-I',ROOT/'libc/include',d/'t.c','-o',d/'t.o');invoke(kcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf')
    c=CPU((d/'t.elf').read_bytes());k=Model(c);k.short=3;k.failwrite=name=='write_failure'
    got=c.run(limit=10000000,syscall=k.call);assert got==(42,b''),(name,got)
    if name=='buffered':
     for p,b in {'/out':b'abc','/other':b'ab\ntail','/exit':b'exit'}.items():assert k.files[p]==b,(p,k.files[p])
    print(name,'PASS')
- print('MCC stdio: buffered read/seek/ungetc, flush, line buffering, freopen, exit flush, errors PASS (syscall model)')
+ print('KCC stdio: buffered read/seek/ungetc, flush, line buffering, freopen, exit flush, errors PASS (syscall model)')
 if __name__=='__main__':main()

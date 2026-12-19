@@ -1,6 +1,6 @@
 """Additional upstream sbase ports: machine code + syscall model."""
 from mxlibctest import Kernel,ABI
-from mccemu import CPU
+from kccemu import CPU
 
 def extended_more(out):
     count=0

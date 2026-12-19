@@ -1,0 +1,4 @@
+setup-kinix
+Install Kinix to the first IDE disk, writing the boot loader, kernel and
+a fresh MINIX V3 root filesystem. Existing disk contents are replaced.
+The installed root omits /bin/setup-kinix; reboot to start the installed system.

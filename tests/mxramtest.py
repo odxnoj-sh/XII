@@ -37,7 +37,7 @@ def probe(iso, ram, timeout):
         return data[:-2].replace(b'\r', b'').decode('ascii', 'replace')
     try:
         greeting = prompt()
-        if 'Welcome to KINIX!' not in greeting:
+        if 'Kinix 0.4' not in greeting:
             raise RuntimeError('unexpected prompt: '+repr(greeting))
         record['boot_seconds'] = round(time.monotonic()-start, 3)
         p.stdin.write(b'cat /kern/memory; echo $?\n');p.stdin.flush()

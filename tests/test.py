@@ -8,7 +8,7 @@ if not shutil.which("qemu-system-i386"):
     raise SystemExit("QEMU unavailable: guest acceptance tests NOT RUN")
 iso=Path('dist/kinix.iso')
 results=[]
-GREETING="Welcome to KINIX!\nType help for available commands.\n"
+GREETING="Kinix 0.4\nType help for available commands.\n"
 def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 class Guest:
@@ -163,12 +163,13 @@ def fetch():
         row=full[row_idx];label=labels[row_idx-1]
         assert row.startswith(" "+line),row
         assert row[1+len(line):row.index(label)]==' '*(label_col-1-cells(line)),row
-    includes('\n'.join(full),'root@kinix','i686','/bin/sh')
+    includes('\n'.join(full),'Kinix 0.4','root@kinix','i686','/bin/sh')
+    assert 'KINIX' not in '\n'.join(full)
     vertical=g.cmd('fetch -v').splitlines()
     expect(vertical[:len(logo_lines)],logo_lines)
     includes('\n'.join(vertical[len(logo_lines):]),'root@kinix','i686','/bin/sh')
 
-    env_rows=g.cmd('export KINIX_MSH=1; fetch').splitlines()
+    env_rows=g.cmd('export KINIX_XSH=1; fetch').splitlines()
     assert len(env_rows)>=2+len(logo_lines)
     for row,line in zip(env_rows[2:],logo_lines):assert row.startswith(" "+line)
 
@@ -240,7 +241,7 @@ def fetch():
     assert findin(screen,wantfor('AFTERCLEAR'))==[1],findin(screen,wantfor('AFTERCLEAR'))
     assert not findin(screen,wantfor('BEFORECLEAR'))
     assert not findin(screen,wantfor('[2J[H'))
-    expect(g.cmd('export KINIX_MSH='),'')
+    expect(g.cmd('export KINIX_XSH='),'')
 
 def core_stress():
     expect(g.cmd('mkdir /tmp/clean; mkdir /tmp/clean/a; mkdir /tmp/clean/a/b; echo payload >/tmp/clean/a/b/f; cp /tmp/clean/a/b/f /tmp/clean/a; mv /tmp/clean/a/b /tmp/clean/b; cat /tmp/clean/a/f /tmp/clean/b/f'),'payload\npayload\n')
@@ -285,20 +286,20 @@ def text():
         raise AssertionError(f'missing tee payload/status/content: {out!r}')
 def documented():
     out = g.cmd('help')
-    includes(out,
-             'KINIX installed commands (* = manual):',
-             'Builtins:',
-             '* documented;')
+    lines = out.splitlines()
+    assert lines[:4] == [
+        'Kinix commands',
+        '* = manual page; use "help NAME" or "man NAME" to read it.',
+        'To install Kinix, run "setup-kinix".',
+        '',
+    ], lines[:4]
 
     commands = []
     builtins = []
-
-    for line in out.splitlines()[1:]:
-        if line.startswith('Builtins:'):
-            builtins.extend(line.split()[1:])
-        elif line.startswith('* documented;'):
-            continue
-        else:
+    for line in lines[4:]:
+        if line.startswith('Shell builtins: '):
+            builtins.extend(line[len('Shell builtins: '):].split())
+        elif line:
             commands.extend(line.split())
 
     installed = installed_bin_names()
@@ -308,22 +309,21 @@ def documented():
         name + ('*' if name in manuals else '')
         for name in installed
     }
-
     expected_builtins = {
         name + ('*' if name in manuals else '')
         for name in ('cd', 'exit', 'export')
     }
-
     assert set(commands) == expected
     assert len(commands) == len(expected)
     assert set(builtins) == expected_builtins
     assert len(builtins) == len(expected_builtins)
+    assert 'KINIX' not in out
 
     includes(g.cmd('help cat; help fetch; man cd; man exit; man export'),
              'cat [file ...]', 'fetch [-l | -n | -v]',
              'cd [directory]', 'exit [status]', 'export NAME=value')
 def extras():
-    includes(g.cmd('help'),'KINIX installed commands (* = manual):','help*','Builtins: cd* exit* export*')
+    includes(g.cmd('help'),'Kinix commands','* = manual page; use \"help NAME\" or \"man NAME\" to read it.','To install Kinix, run \"setup-kinix\".','setup-kinix*','help*','Shell builtins: cd*  exit*  export*')
     includes(g.cmd('help ls'),'ls [-al] [path ...]')
     expect(g.cmd('test -e /bin/welcome; echo $?; sh -c true; echo $?'),'1\n0\n')
     expect(g.cmd("printf 'abc\\ndef\\n' | rev"),'cba\nfed\n')
@@ -346,7 +346,7 @@ def basic():
     expect(g.cmd('cat /bin/sh | wc -c'),str(Path('build/bin/sh').stat().st_size)+'\n')
     expect(g.cmd('cat /dev/null | wc -c'),'0\n')
     expect(g.cmd('echo serial >/dev/serial'),'serial\n')
-    t=g.cmd('ps; mem; uptime; uname; uname -m');includes(t,'1 /bin/init','allocated ','seconds ','KINIX\ni686\n')
+    t=g.cmd('ps; mem; uptime; uname; uname -m');includes(t,'1 /bin/init','allocated ','seconds ','Kinix\ni686\n')
 def shell():
     expect(g.cmd("echo 'café猫'"),'café猫\n')
     expect(g.cmd('export MINIX=works; echo "$MINIX"\'!\'; false && echo bad; false || true; echo $?'),'works!\n0\n')
@@ -385,6 +385,27 @@ def missing_home():
     with Guest(tmp,8,disk) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('cat /home/d/f; cat /kern/storage'),'kept\nstate ready\nsubtree /home\ngeneration 1\ncapacity_bytes 1048576\n')
+def live_install():
+    disk=Path(tmp)/'live-install.img'
+    with disk.open('wb') as f:f.truncate(16*1024*1024)
+    with Guest(tmp,32,disk,timeout=60) as vm:
+        expect(vm.prompt(),'')
+        expect(vm.cmd('test -e /bin/setup-kinix; echo $?'),'0\n')
+        expect(vm.cmd('setup-kinix'),'Kinix installed to the first IDE disk.\nReboot to start the installed system.\n')
+        expect(vm.cmd('test -e /bin/setup-kinix; echo $?'),'1\n')
+    with disk.open('rb') as f:
+        header=f.read(512)
+        assert header[432:440]==b'MXDISK1\0' and header[510:512]==b'\x55\xaa'
+    with Guest(tmp,32,disk,diskboot=True,timeout=60) as vm:
+        expect(vm.prompt(),'')
+        expect(vm.cmd('test -e /bin/setup-kinix; echo $?'),'1\n')
+        expect(vm.cmd('cat /kern/storage'),'state minix-v3-readwrite\nsubtree /\nreadonly 0\n')
+        expect(vm.cmd('echo installed > /home/test; sync; echo $?'),'0\n')
+        expect(vm.cmd('kcc --version'),'kcc 0.6-experimental (i386)\n')
+    with Guest(tmp,32,disk,diskboot=True,timeout=60) as vm:
+        expect(vm.prompt(),'')
+        expect(vm.cmd('cat /home/test'),'installed\n')
+        expect(vm.cmd('cat /kern/storage'),'state minix-v3-readwrite\nsubtree /\nreadonly 0\n')
 from nettest import network, github_release, letsencrypt, dhcp_timer
 if _sys.argv[1:] == ['--mxp']:
     from mxptest import run
@@ -423,8 +444,8 @@ try:
             test('text processing pipelines',text)
             test('extra Unix utilities, help and non-interactive shell',extras)
             test('help lists every installed command and accurate manual markers',documented)
-            from mcctest import compiler
-            test('native mcc: compile, execute, arithmetic, recursion, output safety and errors',lambda:compiler(g,expect,includes))
+            from kcctest import compiler
+            test('native kcc: compile, execute, arithmetic, recursion, output safety and errors',lambda:compiler(g,expect,includes))
             test('trace real syscall entry, success, EOF and failure',tracing)
             test('installed manuals',lambda:includes(g.cmd('man ls; man rm; man uname; man missing; echo $?'),'ls [-al]','rm [-rf]','uname [-a | -m]','man: no entry','1\n'))
             cmdtest('pathname expansion and quoting',"mkdir /tmp/glob; cd /tmp/glob; touch ba aa .hidden; echo ?a; echo '*' b* z*; cd /","aa ba\n* ba z*\n")
@@ -443,11 +464,12 @@ try:
         with tempfile.TemporaryDirectory(dir='build') as graphics_tmp:
             test('8 MiB: framebuffer, PS/2 input, master-stack tiling, Super shortcuts, maximize, minimize, close, shell, scrolling and resource cleanup',lambda:graphical(Guest,graphics_tmp,8,'dist/screenshots'))
         with tempfile.TemporaryDirectory(dir='build') as graphics_tmp:
-            test('8 MiB: four tiled msh windows and cleanup',lambda:graphical(Guest,graphics_tmp,8,'dist/screenshots'))
+            test('8 MiB: four tiled xsh windows and cleanup',lambda:graphical(Guest,graphics_tmp,8,'dist/screenshots'))
         with tempfile.TemporaryDirectory(dir='build') as mode_tmp:
             test('32 MiB: selected VGA modes, integer-scaled glyphs, tiling and resource cleanup',lambda:resolutions(Guest,mode_tmp,'dist/screenshots'))
         test('8 MiB boots, explicit commits, hardlink restore, damaged-bank fallback and unrecognized disk protection',persist)
         test('8 MiB snapshot rejects missing /home and keeps the previous generation',missing_home)
+        test('live ISO install writes a bootable disk, removes setup-kinix and preserves the installed root',live_install)
 except Exception as e:
     error=e;traceback.print_exc()
 finally:

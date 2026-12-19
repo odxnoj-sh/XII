@@ -5,7 +5,7 @@
 #define CONFIG_TCC_BACKTRACE 0
 #define CONFIG_TCC_BCHECK 0
 #define CONFIG_TCC_PREDEFS 0
-#define CONFIG_TCCDIR "/usr/lib/mcc"
+#define CONFIG_TCCDIR "/usr/lib/kcc"
 #define CONFIG_TCC_SYSINCLUDEPATHS "{B}/include:/usr/include"
 #define CONFIG_TCC_LIBPATHS "/usr/lib"
 #define CONFIG_TCC_CRTPREFIX "/usr/lib"

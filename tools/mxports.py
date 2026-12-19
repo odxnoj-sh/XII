@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build selected upstream ports using MCC, never a target GCC fallback."""
+"""Build selected upstream ports using KCC, never a target GCC fallback."""
 import argparse, hashlib, json, os, re, shutil, subprocess, tempfile, zlib
 from pathlib import Path
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent / "tests"))
 from mxlibc import ROOT, build, invoke
 from mxlibctest import Kernel
-from mccemu import CPU
+from kccemu import CPU
 SBASE_DEFAULT=('cat','cmp','head','uniq','echo','true','false','basename','dirname','sleep')+('pwd','printenv','unlink','link','rmdir','yes','tty','env','tee','comm','grep','wc','split','sponge','seq')
 
 
@@ -37,7 +37,7 @@ def shorten(sources):
             names[x]=y
     return {k:TOK.sub(lambda t:names.get(t.group(),t.group()),v) for k,v in sources.items()},names
 
-def sbase(mcc,crt,lib,d,names=None):
+def sbase(kcc,crt,lib,d,names=None):
     s=ROOT/'ports/sbase'; out={}
     inc=('-I',ROOT/'libc/include','-I',s,'-I',d)
 
@@ -50,14 +50,14 @@ def sbase(mcc,crt,lib,d,names=None):
         if p.returncode:raise RuntimeError('getconf.h generation failed: '+p.stderr)
         generated.write_text(p.stdout)
     def compile_one(src,objpath):
-        invoke(mcc,'-c',*inc,src,'-o',objpath);return objpath
+        invoke(kcc,'-c',*inc,src,'-o',objpath);return objpath
 
     utf=[]
     for src in sorted((s/'libutf').glob('*.c')):
         utf.append(compile_one(src,d/('utf-'+src.stem+'.o')))
     utfab=d/'libutf.mxa'
     if utfab.exists():utfab.unlink()
-    invoke(mcc,'--archive',*utf,'-o',utfab)
+    invoke(kcc,'--archive',*utf,'-o',utfab)
     util=[]
     for src in sorted((s/'libutil').glob('*.c')):
         if src.name=='reallocarray.c':
@@ -69,7 +69,7 @@ def sbase(mcc,crt,lib,d,names=None):
         util.append(compile_one(src,d/('util-'+src.stem+'.o')))
     utilab=d/'libutil.mxa'
     if utilab.exists():utilab.unlink()
-    invoke(mcc,'--archive',*util,'-o',utilab)
+    invoke(kcc,'--archive',*util,'-o',utilab)
     def obj(name):
         p=d/('sbase-'+name+'.o')
         if p.exists():p.unlink()
@@ -90,10 +90,10 @@ def sbase(mcc,crt,lib,d,names=None):
         objs=obj(name)
         p=d/name
         if p.exists():p.unlink()
-        invoke(mcc,'--link',*objs,utfab,utilab,crt,lib,'-o',p)
+        invoke(kcc,'--link',*objs,utfab,utilab,crt,lib,'-o',p)
 
         out['sbase-'+name]=p
-        print(name,'MCC compile/link PASS',p.stat().st_size,'bytes',flush=True)
+        print(name,'KCC compile/link PASS',p.stat().st_size,'bytes',flush=True)
     return out
 
 def sbtest(out):
@@ -150,7 +150,7 @@ def sbtest(out):
     case('sleep',['not-a-number'],rc=1)
     case('sleep',['-1'],rc=1)
     case('sleep',['4294967296'],rc=1)
-    print('sbase: 45 r1 execution/error scenarios PASS (MCC i386 + syscall model; not QEMU)',flush=True)
+    print('sbase: 45 r1 execution/error scenarios PASS (KCC i386 + syscall model; not QEMU)',flush=True)
     from mxbase_r2test import extended
     extended(out)
     from mxbase_moretest import extended_more
@@ -158,7 +158,7 @@ def sbtest(out):
     from mxbase_finish_test import extended_finish
     extended_finish(out)
 
-def miniz(mcc,crt,lib,d,upstream):
+def miniz(kcc,crt,lib,d,upstream):
     head=subprocess.check_output(['git','-C',str(upstream),'rev-parse','HEAD'],text=True).strip()
     if head!=MINIZ_REV:raise RuntimeError('miniz source must be pinned at '+MINIZ_REV)
     if subprocess.check_output(['git','-C',str(upstream),'status','--porcelain','--untracked-files=no'],text=True).strip():
@@ -203,29 +203,29 @@ def miniz(mcc,crt,lib,d,upstream):
     shutil.copyfile(license,s/'LICENSE')
     objects=[]
     for n in ('miniz','miniz_tdef','miniz_tinfl','mz'):
-        o=d/(n+'.o');print('MCC compiling',n,flush=True)
+        o=d/(n+'.o');print('KCC compiling',n,flush=True)
         opts=('-I',ROOT/'libc/include','-I',s,s/(n+'.c'))
-        try:invoke(mcc,'-c',*opts,'-o',o)
+        try:invoke(kcc,'-c',*opts,'-o',o)
         except RuntimeError as error:
             pp=d/(n+'.i')
             try:
-                invoke(mcc,'-E',*opts,'-o',pp)
-                match=re.search(r'mcc: line (\d+):',str(error))
+                invoke(kcc,'-E',*opts,'-o',pp)
+                match=re.search(r'kcc: line (\d+):',str(error))
                 print('Preprocessed source:',pp,flush=True)
                 if match:
-                    lines=pp.read_text().splitlines();at=int(match[1]);print('MCC diagnostic context:',flush=True)
+                    lines=pp.read_text().splitlines();at=int(match[1]);print('KCC diagnostic context:',flush=True)
                     for i in range(max(1,at-5),min(len(lines),at+5)+1):
                         print(f'{">" if i==at else " "} {i:5}: {lines[i-1]}',flush=True)
             except (OSError,RuntimeError) as diag:
                 print('Could not produce preprocessed diagnostic:',diag,flush=True)
             raise
         objects.append(o)
-    exe=d/'mz';invoke(mcc,'--link',*objects,crt,lib,'-o',exe)
-    print('miniz frontend MCC compile/link PASS',flush=True)
+    exe=d/'mz';invoke(kcc,'--link',*objects,crt,lib,'-o',exe)
+    print('miniz frontend KCC compile/link PASS',flush=True)
 
     testobj=d/'mztest.o';testexe=d/'mztest'
-    invoke(mcc,'-c','-DMAX_RAW=4096','-DMAX_INPUT=8192','-I',ROOT/'libc/include','-I',s,s/'mz.c','-o',testobj)
-    invoke(mcc,'--link',*objects[:3],testobj,crt,lib,'-o',testexe)
+    invoke(kcc,'-c','-DMAX_RAW=4096','-DMAX_INPUT=8192','-I',ROOT/'libc/include','-I',s,s/'mz.c','-o',testobj)
+    invoke(kcc,'--link',*objects[:3],testobj,crt,lib,'-o',testexe)
     mztest(testexe)
     return {'mz':exe}
 
@@ -259,7 +259,7 @@ def mztest(exe):
     run('c',payload,existing=b'old',expected=1)
     print('miniz: zlib interoperability, malformed/trailing stream and output protection PASS (syscall model)',flush=True)
 
-def bearssl(mcc,crt,lib,d,archive):
+def bearssl(kcc,crt,lib,d,archive):
     import tarfile
     digest='6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14'
     if hashlib.sha256(archive.read_bytes()).hexdigest()!=digest:
@@ -272,18 +272,18 @@ def bearssl(mcc,crt,lib,d,archive):
 
     for f in sorted((source/'src').rglob('*.c')):
         o=d/('br-'+f.stem+'.o')
-        invoke(mcc,'-c',*flags,f,'-o',o)
+        invoke(kcc,'-c',*flags,f,'-o',o)
         objects.append(o)
     libs=[]
     for i in range(0,len(objects),32):
         libpart=d/f'bearssl-{i}.mxa'
-        invoke(mcc,'--archive',*objects[i:i+32],'-o',libpart)
+        invoke(kcc,'--archive',*objects[i:i+32],'-o',libpart)
         libs.append(libpart)
     app=d/'httpsget.o'
-    invoke(mcc,'-c',*flags,ROOT/'ports/bearssl/httpsget.c','-o',app)
-    invoke(mcc,'--link',app,crt,lib,*libs,'-o',d/'httpsget')
-    invoke(mcc,'-c',*flags,ROOT/'ports/mxp/mxp.c','-o',d/'mxp.o')
-    invoke(mcc,'--link',d/'mxp.o',crt,lib,*libs,'-o',d/'mxp')
+    invoke(kcc,'-c',*flags,ROOT/'ports/bearssl/httpsget.c','-o',app)
+    invoke(kcc,'--link',app,crt,lib,*libs,'-o',d/'httpsget')
+    invoke(kcc,'-c',*flags,ROOT/'ports/mxp/mxp.c','-o',d/'mxp.o')
+    invoke(kcc,'--link',d/'mxp.o',crt,lib,*libs,'-o',d/'mxp')
     return {'httpsget':d/'httpsget','mxp':d/'mxp'}
 
 def publish(out,dest,replace=False,strip_prefix=False,backup=False):
@@ -336,10 +336,10 @@ def main():
     if a.only=='miniz' and a.miniz_source is None:ap.error('--miniz-source is required for miniz')
 
     parent=ROOT/'build/ports';parent.mkdir(parents=True,exist_ok=True);d=Path(tempfile.mkdtemp(prefix=a.only+'-',dir=parent)).resolve();print('build directory:',d,flush=True)
-    mcc,crt,lib=build(d,a.sanitize)
-    if a.only=='sbase':out=sbase(mcc,crt,lib,d,SBASE_ALL if a.all else SBASE_DEFAULT);sbtest(out)
-    elif a.only=='bearssl':out=bearssl(mcc,crt,lib,d,a.bearssl_archive)
-    else:out=miniz(mcc,crt,lib,d,a.miniz_source.resolve())
+    kcc,crt,lib=build(d,a.sanitize)
+    if a.only=='sbase':out=sbase(kcc,crt,lib,d,SBASE_ALL if a.all else SBASE_DEFAULT);sbtest(out)
+    elif a.only=='bearssl':out=bearssl(kcc,crt,lib,d,a.bearssl_archive)
+    else:out=miniz(kcc,crt,lib,d,a.miniz_source.resolve())
     if a.stage:
         publish(out,ROOT/'root/bin',replace=a.replace_staged,backup=True)
         if a.only=='miniz':

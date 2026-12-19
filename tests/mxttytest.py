@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real console line discipline helper with simulated input; MCC termios wrapper model."""
+"""Real console line discipline helper with simulated input; KCC termios wrapper model."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ import tempfile,subprocess
 from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxlibctest import Kernel,ABI
-from mccemu import CPU
+from kccemu import CPU
 HARNESS=r'''
 #include <assert.h>
 #include <stdio.h>
@@ -68,5 +68,5 @@ class TTY(Kernel):
 def main():
  with tempfile.TemporaryDirectory() as t:
   d=Path(t);s=(ROOT/'kernel/fs.c').read_text();code=s[s.index('#define TCANON'):s.index('/* Anonymous master and named slave.')];p=d/'h.c';p.write_text(HARNESS.replace('@CODE@',code));subprocess.run(['cc','-no-pie','-Wno-int-to-pointer-cast','-I',str(ROOT),str(p),'-o',str(d/'h')],check=True);subprocess.run([str(d/'h')],check=True)
-  mcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(mcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(mcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');c=CPU((d/'t.elf').read_bytes());k=TTY(c);res=c.run(limit=10000000,syscall=k.call);assert res==(42,b''),res;print('MCC termios wrapper: 6 checks PASS (syscall model)')
+  kcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(kcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');c=CPU((d/'t.elf').read_bytes());k=TTY(c);res=c.run(limit=10000000,syscall=k.call);assert res==(42,b''),res;print('KCC termios wrapper: 6 checks PASS (syscall model)')
 if __name__=='__main__':main()

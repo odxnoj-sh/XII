@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Host tests of the actual ed and mcc sources with a POSIX I/O shim.
-This does not execute generated KINIX machine code or test its kernel.
+"""Host tests of the actual ed and kcc sources with a POSIX I/O shim.
+This does not execute generated Kinix machine code or test its kernel.
 """
 from pathlib import Path
 import subprocess, tempfile, struct, os
@@ -40,8 +40,8 @@ def run():
     with tempfile.TemporaryDirectory() as td:
         d = Path(td)
         (d/'shim.h').write_text(SHIM)
-        for name in ('ed','mcc'):
-            s=(ROOT/'user'/f'{name}.c').read_text().replace('#include "u.h"','#include "shim.h"').replace('#include "../ports/mcc-version.h"',f'#include "{ROOT}/ports/mcc-version.h"').replace('struct stat ', 'struct mxstat ')
+        for name in ('ed','kcc'):
+            s=(ROOT/'user'/f'{name}.c').read_text().replace('#include "u.h"','#include "shim.h"').replace('#include "../ports/kcc-version.h"',f'#include "{ROOT}/ports/kcc-version.h"').replace('struct stat ', 'struct mxstat ')
             (d/f'{name}.c').write_text(s)
             subprocess.run(['gcc','-O2',str(d/f'{name}.c'),'-o',str(d/name)],check=True)
         def ed(script, env=None):
@@ -69,7 +69,7 @@ def run():
         bad=['int main(void){break;}', 'int main(void){continue;}', 'int main(void){int a[0];return 0;}', 'int main(void){int a[1025];return 0;}', 'int main(void){int a[4];a=1;return 0;}', 'int main(void){int a;return a[0];}', 'int main(void){int a[2];return a[1;}', "int main(void){return 'ab';}", 'int main(void){return 0x;}', 'int main(void){return 0x10000000000000000ULL;}', 'int main(void){int a[2]=1;return 0;}', 'int main(void){return missing;}']
         def cc(s, outfile):
             (d/'test.c').write_text(s)
-            return subprocess.run([str(d/'mcc'),str(d/'test.c'),'-o',str(outfile)],capture_output=True)
+            return subprocess.run([str(d/'kcc'),str(d/'test.c'),'-o',str(outfile)],capture_output=True)
         for i,s in enumerate(good):
             dest=d/f'good{i}';r=cc(s,dest);assert r.returncode==0,r.stderr
             b=dest.read_bytes();assert b[:7]==b'\x7fELF\x01\x01\x01' and struct.unpack_from('<H',b,18)[0]==3
@@ -78,7 +78,7 @@ def run():
             assert cc(s,dest).returncode==1 and dest.read_bytes()==b
         for i,s in enumerate(bad):
             dest=d/f'bad{i}';r=cc(s,dest);assert r.returncode==1 and not dest.exists(),(s,r)
-        print(f'mcc: {len(good)} valid and {len(bad)} invalid sources; ELF headers and output protection: PASS')
+        print(f'kcc: {len(good)} valid and {len(bad)} invalid sources; ELF headers and output protection: PASS')
         print('Generated i386 code execution remains a guest acceptance test.')
 
 if __name__=='__main__':run()

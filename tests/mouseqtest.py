@@ -10,7 +10,7 @@ source='''#include <assert.h>
 #include <stdio.h>
 #include "abi.h"
 static uint ticks;static int super,graphics=1,mousewheel;
-'''+queue+code+s[s.index('static uchar keys[128]'):s.index('/* Drain available bytes')]+'''
+'''+queue+code+s[s.index('static uchar keys[128]'):s.index('void keyirq(void)')]+'''
 static struct mouse_event pop(void){assert(mr!=mw);return mouseq[mr++%MOUSEQ];}
 int main(void){
  mousebyte(0);mousebyte(8);mousebyte(5);mousebyte(3);

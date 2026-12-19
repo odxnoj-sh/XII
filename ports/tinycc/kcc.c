@@ -3,18 +3,18 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <errno.h>
-#include "../mcc-version.h"
+#include "../kcc-version.h"
 
 int tcc_main(int,char **);
 
 static const char usage[] =
-	"MCC " MCC_VERSION " (x86_64)\n"
-	"usage: mcc source.c [-o output]\n"
-	"       mcc -c source.c -o file.o\n"
-	"       mcc --link file.o lib.a ... [-o output]\n"
-	"       mcc --archive file.o ... -o lib.a\n"
-	"       mcc -E [-I dir] [-Dname=value] [-Uname] source.c [-o output]\n"
-	"       mcc --help | --version\n";
+	"KCC " KCC_VERSION " (x86_64)\n"
+	"usage: kcc source.c [-o output]\n"
+	"       kcc -c source.c -o file.o\n"
+	"       kcc --link file.o lib.a ... [-o output]\n"
+	"       kcc --archive file.o ... -o lib.a\n"
+	"       kcc -E [-I dir] [-Dname=value] [-Uname] source.c [-o output]\n"
+	"       kcc --help | --version\n";
 
 int main(int argc,char **argv)
 {
@@ -24,7 +24,7 @@ int main(int argc,char **argv)
 		return 0;
 	}
 	if (argc==2 && !strcmp(argv[1],"--version")) {
-		puts("mcc " MCC_VERSION " (x86_64)");
+		puts("kcc " KCC_VERSION " (x86_64)");
 		return 0;
 	}
 	char *args[argc+8];
@@ -62,13 +62,13 @@ int main(int argc,char **argv)
 	if (output) {
 		struct stat st;
 		if (!stat(output,&st) || errno!=ENOENT) {
-			fprintf(stderr,"mcc: output already exists or is inaccessible\n");
+			fprintf(stderr,"kcc: output already exists or is inaccessible\n");
 			return 1;
 		}
 	}
 	int status=tcc_main(n,args);
 	if (!status && executable && chmod(output,0755)<0) {
-		perror("mcc: chmod");
+		perror("kcc: chmod");
 		unlink(output);
 		return 1;
 	}

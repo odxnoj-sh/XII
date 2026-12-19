@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host execution of actual VFS/PTY helpers and MCC SDK (not guest boot)."""
+"""Host execution of actual VFS/PTY helpers and KCC SDK (not guest boot)."""
 from pathlib import Path as _Path
 import sys as _sys
 _sys.path.append(str(_Path(__file__).resolve().parent.parent / "tools"))
@@ -7,7 +7,7 @@ import tempfile, subprocess
 from pathlib import Path
 from mxlibc import ROOT,build,invoke
 from mxlibctest import Kernel,ABI,sx
-from mccemu import CPU
+from kccemu import CPU
 HEADER=r'''
 #include <assert.h>
 #include <stdio.h>
@@ -199,5 +199,5 @@ def main():
   code+=s[s.index('#define TCANON'):s.index('static uchar ttybuf')]+s[s.index('/* Anonymous master and named slave.'):s.index('static int transfer(')]
   p=d/'h.c';p.write_text(HEADER+code+HARNESS);subprocess.run(['cc','-O2','-no-pie','-Wno-int-to-pointer-cast','-I',str(ROOT),str(p),'-o',str(d/'h')],check=True);subprocess.run([str(d/'h')],check=True)
   if '--kernel-only' in __import__('sys').argv:return
-  mcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(mcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(mcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');c=CPU((d/'t.elf').read_bytes());k=Model(c);res=c.run(limit=10000000,syscall=k.call);assert res==(42,b''),res;print('MCC VFS, stdio and PTY wrappers: 12 checks PASS (syscall model)')
+  kcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(kcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');c=CPU((d/'t.elf').read_bytes());k=Model(c);res=c.run(limit=10000000,syscall=k.call);assert res==(42,b''),res;print('KCC VFS, stdio and PTY wrappers: 12 checks PASS (syscall model)')
 if __name__=='__main__':main()

@@ -1,6 +1,6 @@
-"""Additional upstream utility tests with MCC-generated code and modeled syscalls."""
+"""Additional upstream utility tests with KCC-generated code and modeled syscalls."""
 from mxlibctest import Kernel,ABI
-from mccemu import CPU
+from kccemu import CPU
 class TempModel(Kernel):
  def call(self,c,n,a,b,d):
   if n==ABI['UNLINK']:

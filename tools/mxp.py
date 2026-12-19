@@ -1,4 +1,4 @@
-"""Build deterministic KINIX packages and sign static repository indexes."""
+"""Build deterministic Kinix packages and sign static repository indexes."""
 import argparse
 import hashlib
 import io

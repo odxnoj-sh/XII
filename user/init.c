@@ -24,7 +24,7 @@ int main(int ac,char **av)
     uint delay=0;
     struct mxtermios baseline;
     int have_tty=S(TTYGET,0,&baseline,0)==0;
-    if(have_tty)put(1,"Welcome to KINIX!\nType help for available commands.\n");
+    if(have_tty)put(1,"Kinix 0.4\nType help for available commands.\n");
     for (;;) {
         if(have_tty){S(TTYSETPGRP,0,S(GETPID,0,0,0),0);S(TTYSET,0,&baseline,delay?2:0);}
         uint start=(uint)S(MONOTICKS,0,0,0);

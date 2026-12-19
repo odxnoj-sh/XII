@@ -96,6 +96,31 @@ static int flush(void)
 	return ready(0);
 }
 
+uint storagecapacity(void)
+{
+	return capacity;
+}
+
+int rawread(uint lba,void *dst)
+{
+	if(!capacity)return -1;
+	if(rawblock(lba,0)<0)return -1;
+	memcpy(dst,sector.b,512);
+	return 0;
+}
+
+int rawwrite(uint lba,const void *src)
+{
+	if(!capacity)return -1;
+	memcpy(sector.b,src,512);
+	return rawblock(lba,1);
+}
+
+int storageflush(void)
+{
+	return flush();
+}
+
 
 
 static int minixmark(int dirty)
