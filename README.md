@@ -14,6 +14,7 @@ kitty's MINIX, just to have a name that felt like a thing.
 | i686 | x86_64 |
 | --- | --- |
 | ![wm](screenshots/wm-i686.png) | ![wm](screenshots/wm-amd64.png) |
+| ![menu](screenshots/wm-menu.png) | ![hidden](screenshots/wm-hidden-menu.png) |
 
 Run `wm` in the guest to start it. The window manager follows the rio model:
 overlapping windows on an empty monochrome desktop, with no taskbar, dock,
