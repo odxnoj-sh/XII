@@ -10,19 +10,18 @@
 #include <stdio.h>
 #include <string.h>
 
-#define DB "/var/db/mxp/"
-#define CACHE "/var/cache/mxp/"
+#define DB "/var/db/cpkg/"
+#define CACHE "/var/cache/cpkg/"
 #define BIN "/usr/local/bin/"
-#define MAXPKG 64
 #define LIMIT 1048576
 #define LINE 512
 struct pkg {char line[LINE],fields[LINE],*v[12];int version[4],visit,color;char address[16];};
 static struct pkg *catalog,*installed;
-static int nc,ni;
+static int nc,ni,catalogcap,installedcap,envcap;
 static unsigned char *archive,*envelope;
 static char cache[192],path[192],record[192],owner[192],license[96];
 static char staged[96],metadata[96],notice[96];
-static void fail(const char *s){fprintf(stderr,"mxp: %s\n",s);exit(1);}
+static void fail(const char *s){fprintf(stderr,"cpkg: %s\n",s);exit(1);}
 static void namecheck(const char *p){
     if(*p<'a'||*p>'z'||strlen(p)>24)fail("invalid name");
     for(;*p;p++)if(!((*p>='a'&&*p<='z')||(*p>='0'&&*p<='9')||*p=='-'))fail("invalid name");
@@ -43,6 +42,20 @@ static int load(const char *p,void *buf,int cap){
     int fd=open(p,O_RDONLY);if(fd<0)fail(p);int off=0,n;
     while(off<cap&&(n=read(fd,(char*)buf+off,cap-off))>0)off+=n;
     char c;if(off==cap)n=read(fd,&c,1);if(n!=0||close(fd))fail(p);return off;
+}
+static void growpkg(struct pkg **p,int *cap,int need){
+    if(need<=*cap)return;
+    int n=*cap?*cap*2:16;
+    while(n<need)n*=2;
+    *p=realloc(*p,n*sizeof(**p));
+    if(!*p)fail("out of memory");
+    *cap=n;
+}
+static int loadindex(const char *file){
+    struct stat st;
+    if(lstat(file,&st)||!S_ISREG(st.st_mode)||st.st_size<257||st.st_size>LIMIT)fail("invalid index size");
+    if(st.st_size+1>envcap){envcap=(int)st.st_size+1;envelope=realloc(envelope,envcap);if(!envelope)fail("out of memory");}
+    return load(file,envelope,envcap);
 }
 static void save(const char *p,void *buf,int len,int mode){
     int fd=open(p,O_CREAT|O_EXCL|O_WRONLY,mode);if(fd<0)fail(p);
@@ -161,15 +174,16 @@ static void inventory(void){
     DIR *d=opendir(DB);if(!d)fail(DB);struct dirent *e;ni=0;
     while((e=readdir(d))){if(e->d_name[0]=='.')continue;
         names(e->d_name);char b[514];int n=load(record,b,sizeof(b)-1);b[n]=0;
-        if(ni==MAXPKG||n<3||(b[0]!='M'&&b[0]!='A')||b[1]!='|')fail("invalid inventory");
+        if(n<3||(b[0]!='M'&&b[0]!='A')||b[1]!='|')fail("invalid inventory");
+        growpkg(&installed,&installedcap,ni+1);
         parse(&installed[ni],b+2);if(strcmp(installed[ni].v[0],e->d_name))fail("inventory name mismatch");
         installed[ni++].visit=b[0];
     }closedir(d);
 }
 static int indexfile(const char *file,const char *repo,const char *key,int collect,int authenticate){
-    int n=load(file,envelope,32768-1);
+    int n=loadindex(file);
     if(n<=256)fail("short index");
-    char kpath[96];sprintf(kpath,"/etc/mxp/keys/%s",key);
+    char kpath[96];sprintf(kpath,"/etc/cpkg/keys/%s",key);
     unsigned char modulus[256],exp[3]={1,0,1},got[32],want[32];
     trusted(kpath,0);if(load(kpath,modulus,256)!=256||!(modulus[0]&128))fail("invalid RSA modulus");
     br_rsa_public_key pub={modulus,256,exp,3};
@@ -177,16 +191,17 @@ static int indexfile(const char *file,const char *repo,const char *key,int colle
     if(authenticate&&(!br_rsa_i31_pkcs1_vrfy(envelope,256,BR_HASH_OID_SHA256,32,&pub,got)||memcmp(got,want,32)))fail("invalid index signature");
     envelope[n]=0;char *line=(char*)envelope+256,*q=strchr(line,'\n'),*v[3];
     if(strlen(line)!=(unsigned)n-256||!q)fail("invalid index");*q=0;
-    if(split(line,v,3)||strcmp(v[0],"MXP1")||strcmp(v[1],repo))fail("wrong repository");
+    if(split(line,v,3)||(strcmp(v[0],"CPKG1")&&strcmp(v[0],"MXP1"))||strcmp(v[1],repo))fail("wrong repository");
     int seq=numeric(v[2]);
     while(*(line=q+1)){
         q=strchr(line,'\n');if(!q)fail("unterminated index");*q=0;
-        struct pkg tmp;if(collect&&nc==MAXPKG)fail("catalog full");
+        struct pkg tmp;
+        if(collect)growpkg(&catalog,&catalogcap,nc+1);
         parse(collect?&catalog[nc++]:&tmp,line);
     }return seq;
 }
 static void repos(int update){
-    FILE *f=fopen("/etc/mxp/repos.conf","r");if(!f)fail("repos.conf");
+    FILE *f=fopen("/etc/cpkg/repos.conf","r");if(!f)fail("repos.conf");
     char line[LINE],seen[16][25];int count=0;
     while(fgets(line,sizeof(line),f)){
         char *end=strchr(line,'\n');if(!end)fail("invalid repos.conf");*end=0;
@@ -200,13 +215,13 @@ static void repos(int update){
         for(int i=0;i<count;i++)if(!strcmp(seen[i],v[1]))fail("duplicate repository");
         strcpy(seen[count++],v[1]);char file[96];sprintf(file,DB".idx-%s",v[1]);
         if(update){
-            drop(DB".download");fetch(v[2],DB".download",ip,32768-1);
+            drop(DB".download");fetch(v[2],DB".download",ip,LIMIT);
             int next=indexfile(DB".download",v[1],v[3],1,1);
             if(exists(file)){
                 int old=indexfile(file,v[1],v[3],0,0);
                 if(next<old)fail("repository rollback");
                 if(next==old){
-                    int n=load(file,envelope,32768),m=load(DB".download",archive,32768);
+                    int n=loadindex(file),m=load(DB".download",archive,LIMIT);
                     if(n!=m||memcmp(envelope,archive,n))fail("sequence reused");
                 }
             }
@@ -241,7 +256,7 @@ static void prepare(struct pkg *p,const char *local,int manual){
         int size=load(path,archive,LIMIT);if(!matches(archive,size,installed[old].v[10]))fail("modified installed file");
         if(compare(p->version,installed[old].version,4)<0)fail("package downgrade");
         if(installed[old].visit=='M')manual=1;
-    }else if(ni==MAXPKG||exists(owner))fail("inventory full or inconsistent");
+    }else if(exists(owner))fail("inventory inconsistent");
     sprintf(cache,CACHE"%.32s",p->v[9]);
     if(!local&&exists(cache)){
         struct stat st;
@@ -321,25 +336,23 @@ static void checkgraph(struct pkg *p){
 }
 static void install(struct pkg *p,const char *file,int manual){
     resolve(p,file,manual);
-    int total=ni;
-    for(int i=0;i<nc;i++){
-        catalog[i].color=0;
-        if(catalog[i].visit==2&&find(installed,ni,catalog[i].v[0])<0)total++;
-    }
-    if(total>MAXPKG)fail("inventory full");
+    for(int i=0;i<nc;i++)catalog[i].color=0;
     for(int i=0;i<ni;i++)installed[i].color=0;
     checkgraph(p);apply(p,file,manual);
 }
+static void migrate(const char *old,const char *new){
+    struct stat a,b;
+    if(lstat(new,&b)==0||lstat(old,&a))return;
+    if(rename(old,new))fail("legacy package path migration failed");
+}
 int main(int argc,char **argv){
     const char *cmd=argc>1?argv[1]:"help";char *arg=argc>2?argv[2]:0;
-    if(!strcmp(cmd,"help")){puts("mxp update | search [text] | install NAME|FILE.mxp | remove NAME | upgrade | list | info NAME | verify | clean");return 0;}
+    if(!strcmp(cmd,"help")){puts("cpkg update | search [text] | install NAME|FILE.cpkg | remove NAME | upgrade | list | info NAME | verify | clean");return 0;}
     int mutate=!strcmp(cmd,"update")||!strcmp(cmd,"install")||!strcmp(cmd,"remove")||!strcmp(cmd,"upgrade")||!strcmp(cmd,"clean");
-    const char *dirs[]={"/etc","/etc/mxp","/etc/mxp/keys","/var","/var/db","/var/db/mxp","/var/cache","/var/cache/mxp","/usr","/usr/local","/usr/local/bin",0};
+    migrate("/etc/mxp","/etc/cpkg");migrate("/var/db/mxp","/var/db/cpkg");migrate("/var/cache/mxp","/var/cache/cpkg");
+    const char *dirs[]={"/etc","/etc/cpkg","/etc/cpkg/keys","/var","/var/db","/var/db/cpkg","/var/cache","/var/cache/cpkg","/usr","/usr/local","/usr/local/bin",0};
     for(int i=0;dirs[i];i++)trusted(dirs[i],1);
-    trusted("/etc/mxp/repos.conf",0);
-    catalog=calloc(MAXPKG,sizeof(*catalog));installed=calloc(MAXPKG,sizeof(*installed));
-    envelope=malloc(32768);
-    if(!catalog||!installed||!envelope)fail("out of memory");
+    trusted("/etc/cpkg/repos.conf",0);
     if(mutate){
         if(geteuid())fail("root required");
         int lock=open(DB".lock",O_CREAT|O_RDWR,0600);if(lock<0||flock(lock,LOCK_EX|LOCK_NB))fail("database busy or unavailable");
@@ -384,5 +397,5 @@ int main(int argc,char **argv){
     if(!strcmp(cmd,"upgrade")&&!arg){for(int i=0;i<nc;i++){
         int j=find(installed,ni,catalog[i].v[0]);if(j>=0&&find(catalog,nc,catalog[i].v[0])==i&&compare(catalog[i].version,installed[j].version,4)>0){install(&catalog[i],0,installed[j].visit=='M');}
     }return 0;}
-    fail("invalid command; see mxp help");return 1;
+    fail("invalid command; see cpkg help");return 1;
 }

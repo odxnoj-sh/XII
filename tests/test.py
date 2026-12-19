@@ -407,8 +407,8 @@ def live_install():
         expect(vm.cmd('cat /home/test'),'installed\n')
         expect(vm.cmd('cat /kern/storage'),'state minix-v3-readwrite\nsubtree /\nreadonly 0\n')
 from nettest import network, github_release, letsencrypt, dhcp_timer
-if _sys.argv[1:] == ['--mxp']:
-    from mxptest import run
+if _sys.argv[1:] == ['--cpkg']:
+    from cpkgtest import run
     run(Guest,expect,includes)
     raise SystemExit(0)
 if _sys.argv[1:] == ['--network']:

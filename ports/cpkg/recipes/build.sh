@@ -23,5 +23,5 @@ for name in cal tsort calweek make sed sha256sum paste dc expr tar; do
     tsort) description='Topologically sort a list of pairs';;
     calweek) binary=$tmp/calweek; notice="$recipe/LICENSE"; deps='cal>=1.0.0'; license=ISC; description='Three-month calendar with Monday first';;
     esac
-    python3 tools/mxp.py build --name "$name" --version 1.0.0 --license "$license" --description "$description" --deps "$deps" --url "$REPO_URL" --notice "$notice" --binary "$binary" --output "$out"
+    python3 tools/cpkg.py build --name "$name" --version 1.0.0 --license "$license" --description "$description" --deps "$deps" --url "$REPO_URL" --notice "$notice" --binary "$binary" --output "$out"
 done

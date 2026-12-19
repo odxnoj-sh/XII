@@ -41,7 +41,7 @@ def build(args):
         for name,content in [('META',(meta+'\n').encode()),('LICENSE',args.notice.read_bytes()),('MANIFEST',(digest(data)+' '+payload+'\n').encode()),(payload,data)]:
             entry=tarfile.TarInfo(name);entry.size=len(content);entry.mode=0o755 if name==payload else 0o644
             tar.addfile(entry,io.BytesIO(content))
-    package=zlib.compress(stream.getvalue(),9);asset=digest(package)+'.mxp'
+    package=zlib.compress(stream.getvalue(),9);asset=digest(package)+'.cpkg'
     record='|'.join([meta,str(len(package)),digest(package),digest(data),args.url.rstrip('/')+'/'+asset])
     if len(record)>511 or len(stream.getvalue())>2097152 or len(package)>1048576:raise ValueError('package exceeds protocol limits')
     dest=args.output/asset
@@ -63,9 +63,9 @@ def main():
     if not re.fullmatch('[a-z][a-z0-9-]{0,23}',args.repository) or not 0<=args.sequence<=2147483647:raise ValueError('invalid repository or sequence')
     if args.output.resolve() in (args.key.resolve(),args.records.resolve()):raise ValueError('output aliases input')
     lines=sorted(args.records.read_text().splitlines())
-    if len(lines)>64 or any(len(line)>511 for line in lines):raise ValueError('catalog exceeds client limits')
-    body=('MXP1|'+args.repository+'|'+str(args.sequence)+'\n'+''.join(line+'\n' for line in lines)).encode()
-    if len(body)+256>=32768:raise ValueError('signed index exceeds client limit')
+    if any(len(line)>511 for line in lines):raise ValueError('catalog exceeds client limits')
+    body=('CPKG1|'+args.repository+'|'+str(args.sequence)+'\n'+''.join(line+'\n' for line in lines)).encode()
+    if len(body)+256>=262144:raise ValueError('signed index exceeds client limit')
     public=subprocess.run(['openssl','pkey','-in',str(args.key),'-pubout'],capture_output=True,check=True).stdout
     details=subprocess.run(['openssl','rsa','-pubin','-text','-noout'],input=public,capture_output=True,check=True).stdout
     if b'Public-Key: (2048 bit)' not in details or b'Exponent: 65537 (0x10001)' not in details:

@@ -1,7 +1,7 @@
-mxp update | search [text] | info name | list | verify | clean
-mxp install name | install file.mxp | upgrade | remove name
+cpkg update | search [text] | info name | list | verify | clean
+cpkg install name | install file.cpkg | upgrade | remove name
 
-Update checks the enabled repositories in /etc/mxp/repos.conf. Install
+Update checks the enabled repositories in /etc/cpkg/repos.conf. Install
 uses their cached signed indexes. A local file must match a trusted index
 entry. List marks explicit installs M and dependencies A. Remove refuses
 packages required by other installed packages. Clean removes downloads.

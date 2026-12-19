@@ -25,7 +25,7 @@ def format_minix(f, start, blocks, packed=None):
 
     entries = {'/': (0o40755, b'')}
     for name in ('bin', 'etc', 'home', 'usr', 'var', 'tmp', 'kinix',
-                 'dev', 'kern', 'proc', 'var/log', 'var/run', 'etc/mxp', 'etc/mxp/keys', 'var/db', 'var/db/mxp', 'var/cache', 'var/cache/mxp', 'usr/share', 'usr/share/misc', 'usr/share/man', 'usr/local', 'usr/local/bin', 'usr/local/lib', 'usr/local/share'):
+                 'dev', 'kern', 'proc', 'var/log', 'var/run', 'etc/cpkg', 'etc/cpkg/keys', 'var/db', 'var/db/cpkg', 'var/cache', 'var/cache/cpkg', 'usr/share', 'usr/share/misc', 'usr/share/man', 'usr/local', 'usr/local/bin', 'usr/local/lib', 'usr/local/share'):
         entries['/' + name] = (0o41777 if name == 'tmp' else 0o40755, b'')
     entries['/.kinix-root'] = (0o100444, b'KINIX root v1\n')
     if packed is None:

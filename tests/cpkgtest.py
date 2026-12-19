@@ -15,7 +15,7 @@ import threading
 
 ROOT=Path.cwd()
 sys.path.insert(0,str(ROOT/'tools'))
-from mxp import digest
+from cpkg import digest
 
 def command(*args,**kwargs):
     return subprocess.run(args,check=True,capture_output=True,**kwargs).stdout
@@ -40,25 +40,25 @@ def run(Guest,expect,includes):
         threading.Thread(target=srv.serve_forever,daemon=True).start();stack.callback(srv.shutdown)
         sdk=os.environ['SDK_BUILD']
         tsort=Path(os.environ.get('SBASE_BUILD','build/sbase-all'))/'tsort'
-        rows=command('sh','ports/mxp/recipes/build.sh',pub,env=dict(os.environ,SDK_BUILD=sdk,REPO_URL=url))
+        rows=command('sh','ports/cpkg/recipes/build.sh',pub,env=dict(os.environ,SDK_BUILD=sdk,REPO_URL=url))
 
-        third=command('python3','tools/mxp.py','build','--name','fixture','--version','1.2.0','--license','MIT','--description','Dependency fixture','--deps','calweek>=1.0.0','--url',url,'--notice','ports/sbase/LICENSE','--binary',tsort,'--output',pub)
+        third=command('python3','tools/cpkg.py','build','--name','fixture','--version','1.2.0','--license','MIT','--description','Dependency fixture','--deps','calweek>=1.0.0','--url',url,'--notice','ports/sbase/LICENSE','--binary',tsort,'--output',pub)
         testing=d/'testing';testing.write_bytes(third)
-        command('python3','tools/mxp.py','sign','testing','1',testing,key,pub/'testing')
+        command('python3','tools/cpkg.py','sign','testing','1',testing,key,pub/'testing')
         records=d/'records';records.write_bytes(rows)
-        def sign(seq):command('python3','tools/mxp.py','sign','test',str(seq),records,key,pub/'index')
+        def sign(seq):command('python3','tools/cpkg.py','sign','test',str(seq),records,key,pub/'index')
         sign(1)
 
         build=d/'build';build.mkdir()
         for name in ('kernel.bin','diskboot.bin','mbr.bin'):(build/name).symlink_to(ROOT/'build'/name)
         modulus=bytes.fromhex(command('openssl','rsa','-in',key,'-modulus','-noout').decode().strip().split('=')[1])
-        additions={'/etc/ca.der':command('openssl','x509','-in',cert,'-outform','DER'),'/etc/mxp/keys/test':modulus,
-                   '/etc/mxp/repos.conf':f'on|test|{url}/index|test|10.0.2.2\non|testing|{url}/testing|test|10.0.2.2\noff|disabled|https://disabled.invalid/index|unknown\n'.encode()}
+        additions={'/etc/ca.der':command('openssl','x509','-in',cert,'-outform','DER'),'/etc/cpkg/keys/test':modulus,
+                   '/etc/cpkg/repos.conf':f'on|test|{url}/index|test|10.0.2.2\non|testing|{url}/testing|test|10.0.2.2\noff|disabled|https://disabled.invalid/index|unknown\n'.encode()}
         original=rows.decode().splitlines()
         row=next(x for x in original if x.startswith('tsort|')).split('|')
-        local=(pub/(row[9]+'.mxp')).read_bytes()
-        additions['/home/local.mxp']=local
-        additions['/home/corrupt.mxp']=local[:-1]+bytes([local[-1]^255])
+        local=(pub/(row[9]+'.cpkg')).read_bytes()
+        additions['/home/local.cpkg']=local
+        additions['/home/corrupt.cpkg']=local[:-1]+bytes([local[-1]^255])
 
         raw=bytearray(zlib.decompress(local));pos=0
         while raw[pos:pos+6]!=b'usr/lo':
@@ -77,8 +77,8 @@ def run(Guest,expect,includes):
             blob[pos+148:pos+156]=b'%06o\0 '%sum(blob[pos:pos+512])
             bad=zlib.compress(blob);badrow=row.copy()
             badrow[8:10]=[str(len(bad)),digest(bad)]
-            badrow[11]=url+'/'+digest(bad)+'.mxp'
-            additions['/home/'+case+'.mxp']=bad;invalid.append('|'.join(badrow))
+            badrow[11]=url+'/'+digest(bad)+'.cpkg'
+            additions['/home/'+case+'.cpkg']=bad;invalid.append('|'.join(badrow))
         (d/'fill.c').write_text(r'''#include <unistd.h>
 #include <fcntl.h>
 #include <sys/file.h>
@@ -88,7 +88,7 @@ def run(Guest,expect,includes):
 static char b[8192];
 int main(int argc,char **argv){
  if(argc!=2)return 1;
- if(!strcmp(argv[1],"lock")){int f=open("/var/db/mxp/.lock",O_RDWR);if(f<0||flock(f,LOCK_EX))return 7;execl("/bin/mxp","mxp","clean",(char*)0);return 8;}
+ if(!strcmp(argv[1],"lock")){int f=open("/var/db/cpkg/.lock",O_RDWR);if(f<0||flock(f,LOCK_EX))return 7;execl("/bin/cpkg","cpkg","clean",(char*)0);return 8;}
  if(!strcmp(argv[1],"blocks")){
  int f=open("/home/fill",O_CREAT|O_EXCL|O_WRONLY,0600);if(f<0)return 2;
  while(write(f,b,8192)==8192);while(write(f,b,1024)==1024);
@@ -114,93 +114,93 @@ int main(int argc,char **argv){
         installer=runpy.run_path('tools/install.py');disk=d/'disk.img'
         installer['main'].__globals__['ROOT']=d
         sys.argv=['install',str(disk),'--fs-mib','12'];installer['main']()
-        def boot():return Guest(d,int(os.environ.get("MXP_RAM","32")),disk=disk,network=True,cpu='max',timeout=120,diskboot=True)
+        def boot():return Guest(d,int(os.environ.get("CPKG_RAM","32")),disk=disk,network=True,cpu='max',timeout=120,diskboot=True)
         def ok(vm,s):expect(vm.cmd(s+'; echo $?'),'0\n')
         with boot() as vm:
             vm.prompt();includes(vm.cmd('cat /kern/storage'),'minix-v3-readwrite')
             vm.cmd('dhclient ether0')
-            includes(vm.cmd('mxp help'),'install NAME')
+            includes(vm.cmd('cpkg help'),'install NAME')
 
-            ok(vm,'mxp update')
-            includes(vm.cmd('mxp search'),'tsort 1.0.0')
-            includes(vm.cmd('mxp info make'),'make|1.0.0|')
-            for name in ('make','sed','paste','sha256sum'):ok(vm,'mxp install '+name)
+            ok(vm,'cpkg update')
+            includes(vm.cmd('cpkg search'),'tsort 1.0.0')
+            includes(vm.cmd('cpkg info make'),'make|1.0.0|')
+            for name in ('make','sed','paste','sha256sum'):ok(vm,'cpkg install '+name)
             expect(vm.cmd("printf 'all:\n\techo built\n' > /tmp/M; make -s -f /tmp/M".replace('\n','\\n').replace('\t','\\t')),'built\n')
             expect(vm.cmd("echo cat | sed s/cat/dog/ > /tmp/result; paste /tmp/result"),'dog\n')
             includes(vm.cmd('sha256sum /tmp/result'),digest(b'dog\n'))
-            for name in ('make','sed','paste','sha256sum'):ok(vm,'mxp remove '+name)
+            for name in ('make','sed','paste','sha256sum'):ok(vm,'cpkg remove '+name)
             for name, invocation, result in (
                 ('dc', "echo '6 7 * p' | dc", '42\n'),
                 ('expr', 'expr 12 + 30', '42\n'),
                 ('tar', 'cd /tmp; echo archived > tfile; tar -cf sample.tar tfile; rm tfile; tar -xf sample.tar; cat tfile', 'archived\n'),
             ):
-                ok(vm,'mxp install '+name)
+                ok(vm,'cpkg install '+name)
                 expect(vm.cmd(invocation),result)
-                ok(vm,'mxp verify');ok(vm,'mxp remove '+name)
+                ok(vm,'cpkg verify');ok(vm,'cpkg remove '+name)
             cal=next(r.split('|')[9] for r in original if r.startswith('cal|'))
-            ok(vm,'echo damaged > /var/cache/mxp/'+cal[:32])
-            ok(vm,'mxp install fixture')
-            listing=vm.cmd('mxp list');includes(listing,'fixture 1.2.0-1 M','calweek 1.0.0-1 A','cal 1.0.0-1 A')
-            ok(vm,'mxp remove fixture');ok(vm,'mxp install calweek')
-            includes(vm.cmd('mxp list'),'cal 1.0.0-1 A','calweek 1.0.0-1 M')
+            ok(vm,'echo damaged > /var/cache/cpkg/'+cal[:32])
+            ok(vm,'cpkg install fixture')
+            listing=vm.cmd('cpkg list');includes(listing,'fixture 1.2.0-1 M','calweek 1.0.0-1 A','cal 1.0.0-1 A')
+            ok(vm,'cpkg remove fixture');ok(vm,'cpkg install calweek')
+            includes(vm.cmd('cpkg list'),'cal 1.0.0-1 A','calweek 1.0.0-1 M')
             ok(vm,'calweek > /tmp/output')
-            ok(vm,'mxp verify')
-            includes(vm.cmd('mxp remove cal; echo $?'),'package is required','1\n')
+            ok(vm,'cpkg verify')
+            includes(vm.cmd('cpkg remove cal; echo $?'),'package is required','1\n')
             saved=(pub/'index').read_bytes();(pub/'index').write_bytes(bytes([saved[0]^1])+saved[1:])
-            includes(vm.cmd('mxp update; echo $?'),'invalid index signature','1\n')
-            sign(0);includes(vm.cmd('mxp update; echo $?'),'rollback','1\n')
+            includes(vm.cmd('cpkg update; echo $?'),'invalid index signature','1\n')
+            sign(0);includes(vm.cmd('cpkg update; echo $?'),'rollback','1\n')
             records.write_text('\n'.join(original+invalid)+'\n')
-            sign(2);ok(vm,'mxp update')
-            includes(vm.cmd('mxp install /home/path.mxp; echo $?'),'unexpected tar member','1\n')
+            sign(2);ok(vm,'cpkg update')
+            includes(vm.cmd('cpkg install /home/path.cpkg; echo $?'),'unexpected tar member','1\n')
             for case in ('symlink','duplicate'):
-                includes(vm.cmd(f'mxp install /home/{case}.mxp; echo $?'),'mxp:', '1\n')
-            includes(vm.cmd('mxp install /home/corrupt.mxp; echo $?'),'trusted catalog','1\n')
+                includes(vm.cmd(f'cpkg install /home/{case}.cpkg; echo $?'),'cpkg:', '1\n')
+            includes(vm.cmd('cpkg install /home/corrupt.cpkg; echo $?'),'trusted catalog','1\n')
             cycle=row.copy();cycle[5]='tsort>=1.0.0'
-            records.write_text('|'.join(cycle)+'\n');sign(3);ok(vm,'mxp update')
-            includes(vm.cmd('mxp install tsort; echo $?'),'dependency cycle','1\n')
+            records.write_text('|'.join(cycle)+'\n');sign(3);ok(vm,'cpkg update')
+            includes(vm.cmd('cpkg install tsort; echo $?'),'dependency cycle','1\n')
             cycle[4]='85';records.write_text('|'.join(cycle)+'\n');sign(4)
-            includes(vm.cmd('mxp update; echo $?'),'incompatible package','1\n')
-            records.write_bytes(rows);sign(5);ok(vm,'mxp update')
+            includes(vm.cmd('cpkg update; echo $?'),'incompatible package','1\n')
+            records.write_bytes(rows);sign(5);ok(vm,'cpkg update')
             ok(vm,'touch /usr/local/bin/tsort')
-            includes(vm.cmd('mxp install /home/local.mxp; echo $?'),'unmanaged file','1\n')
+            includes(vm.cmd('cpkg install /home/local.cpkg; echo $?'),'unmanaged file','1\n')
             ok(vm,'rm /usr/local/bin/tsort')
             ok(vm,'ln -s /bin/ls /usr/local/bin/tsort')
-            includes(vm.cmd('mxp install /home/local.mxp; echo $?'),'unmanaged file','1\n')
+            includes(vm.cmd('cpkg install /home/local.cpkg; echo $?'),'unmanaged file','1\n')
             ok(vm,'rm /usr/local/bin/tsort')
             includes(vm.cmd('testfill lock; echo $?'),'database busy','1\n')
-            ok(vm,'mxp clean')
+            ok(vm,'cpkg clean')
             ok(vm,'testfill blocks')
-            includes(vm.cmd('mxp install /home/local.mxp; echo $?'),'1\n')
+            includes(vm.cmd('cpkg install /home/local.cpkg; echo $?'),'1\n')
             ok(vm,'rm /home/fill')
             ok(vm,'testfill inodes')
-            includes(vm.cmd('mxp install /home/local.mxp; echo $?'),'1\n')
+            includes(vm.cmd('cpkg install /home/local.cpkg; echo $?'),'1\n')
             ok(vm,'testfill clear')
-            pause.add('/'+row[9]+'.mxp')
-            vm.p.stdin.write(b'mxp install tsort\n');vm.p.stdin.flush()
+            pause.add('/'+row[9]+'.cpkg')
+            vm.p.stdin.write(b'cpkg install tsort\n');vm.p.stdin.flush()
             assert waiting.wait(20),'did not reach payload transfer'
             vm.p.stdin.write(b'\x03');vm.p.stdin.flush();resume.set()
             vm.prompt()
             assert vm.cmd('echo $?')!='0\n','interrupted install succeeded'
             expect(set(vm.cmd('ls /usr/local/bin').splitlines()),{'cal','calweek'})
-            ok(vm,'mxp clean')
-            ok(vm,'mxp install /home/local.mxp')
-            ok(vm,'mxp verify')
-            extra=command('python3','tools/mxp.py','build','--name','tsort','--version','1.10.0','--license','MIT','--description','Topological sort','--url',url,'--notice','ports/sbase/LICENSE','--binary',tsort,'--output',pub)
-            records.write_bytes(rows+extra);sign(6);ok(vm,'mxp update');ok(vm,'mxp upgrade')
-            includes(vm.cmd('mxp list'),'tsort 1.10.0-1 M')
-            ok(vm,'mv /etc/mxp/keys/test /home/saved-key')
-            includes(vm.cmd('mxp update; echo $?'),'keys/test','1\n')
-            ok(vm,'mv /home/saved-key /etc/mxp/keys/test')
-            ok(vm,'touch /var/db/mxp/.journal')
-            includes(vm.cmd('mxp clean; echo $?'),'mxp:', '1\n')
-            ok(vm,'rm /var/db/mxp/.journal')
+            ok(vm,'cpkg clean')
+            ok(vm,'cpkg install /home/local.cpkg')
+            ok(vm,'cpkg verify')
+            extra=command('python3','tools/cpkg.py','build','--name','tsort','--version','1.10.0','--license','MIT','--description','Topological sort','--url',url,'--notice','ports/sbase/LICENSE','--binary',tsort,'--output',pub)
+            records.write_bytes(rows+extra);sign(6);ok(vm,'cpkg update');ok(vm,'cpkg upgrade')
+            includes(vm.cmd('cpkg list'),'tsort 1.10.0-1 M')
+            ok(vm,'mv /etc/cpkg/keys/test /home/saved-key')
+            includes(vm.cmd('cpkg update; echo $?'),'keys/test','1\n')
+            ok(vm,'mv /home/saved-key /etc/cpkg/keys/test')
+            ok(vm,'touch /var/db/cpkg/.journal')
+            includes(vm.cmd('cpkg clean; echo $?'),'cpkg:', '1\n')
+            ok(vm,'rm /var/db/cpkg/.journal')
 
-            ok(vm,"printf %s -tsort > /var/db/mxp/.journal")
+            ok(vm,"printf %s -tsort > /var/db/cpkg/.journal")
             ok(vm,'rm /usr/local/bin/tsort')
             vm.cmd('sync')
         with boot() as vm:
-            vm.prompt();includes(vm.cmd('mxp verify; echo $?'),'pending transaction','1\n')
-            ok(vm,'mxp clean');ok(vm,'mxp verify');ok(vm,'calweek > /tmp/output')
-            ok(vm,'mxp remove calweek');ok(vm,'mxp remove cal');ok(vm,'mxp clean')
-            expect(vm.cmd('mxp list'),'')
-        print('Native persistent mxp signed repository, dependencies and reboot PASS')
+            vm.prompt();includes(vm.cmd('cpkg verify; echo $?'),'pending transaction','1\n')
+            ok(vm,'cpkg clean');ok(vm,'cpkg verify');ok(vm,'calweek > /tmp/output')
+            ok(vm,'cpkg remove calweek');ok(vm,'cpkg remove cal');ok(vm,'cpkg clean')
+            expect(vm.cmd('cpkg list'),'')
+        print('Native persistent cpkg signed repository, dependencies and reboot PASS')

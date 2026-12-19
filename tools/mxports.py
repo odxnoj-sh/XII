@@ -282,9 +282,9 @@ def bearssl(kcc,crt,lib,d,archive):
     app=d/'httpsget.o'
     invoke(kcc,'-c',*flags,ROOT/'ports/bearssl/httpsget.c','-o',app)
     invoke(kcc,'--link',app,crt,lib,*libs,'-o',d/'httpsget')
-    invoke(kcc,'-c',*flags,ROOT/'ports/mxp/mxp.c','-o',d/'mxp.o')
-    invoke(kcc,'--link',d/'mxp.o',crt,lib,*libs,'-o',d/'mxp')
-    return {'httpsget':d/'httpsget','mxp':d/'mxp'}
+    invoke(kcc,'-c',*flags,ROOT/'ports/cpkg/cpkg.c','-o',d/'cpkg.o')
+    invoke(kcc,'--link',d/'cpkg.o',crt,lib,*libs,'-o',d/'cpkg')
+    return {'httpsget':d/'httpsget','cpkg':d/'cpkg'}
 
 def publish(out,dest,replace=False,strip_prefix=False,backup=False):
     if dest.is_symlink() or any(p.is_symlink() for p in dest.parents if p!=ROOT):
