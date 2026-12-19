@@ -183,7 +183,29 @@ int main(void){
  assert(lookup("/home/outside")>0&&lookup("/home/jail/inside")==inside);
  shut(a,outsidefd);cleanhome(home);assert(!live);
  puts("Chroot: absolute/relative paths, symlinks, dot-dot, outside dirfd rejection, nested roots and fork reference lifetime PASS");
-
+ /* The namespace must grow past the original static tables instead of failing with ENOSPC. */
+ int bulk=create(home,"bulk",DIR,0755,0,0);assert(bulk>0);
+ int count=ND+64;char nm[16];
+ for(int i=0;i<count;i++){
+  nm[0]='f';nm[1]='0'+i/1000;nm[2]='0'+(i/100)%10;nm[3]='0'+(i/10)%10;nm[4]='0'+i%10;nm[5]=0;
+  assert(create(bulk,nm,REG,0644,0,0)>0);
+ }
+ assert(nodecap>NN&&namecap>ND);
+ char full[32];int p=0;const char *pre="/home/bulk/";while(pre[p]){full[p]=pre[p];p++;}
+ nm[0]='f';nm[1]='0';nm[2]='0';nm[3]='0';nm[4]='0';nm[5]=0;
+ int q=0;while(nm[q])full[p++]=nm[q++];full[p]=0;assert(lookup(full)>0);
+ int last=count-1;
+ nm[0]='f';nm[1]='0'+last/1000;nm[2]='0'+(last/100)%10;nm[3]='0'+(last/10)%10;nm[4]='0'+last%10;nm[5]=0;
+ p=0;while(pre[p]){full[p]=pre[p];p++;}q=0;while(nm[q])full[p++]=nm[q++];full[p]=0;assert(lookup(full)>0);
+ copy(paths[0],"/home/bulk",PATH);int bfd=fsop(OPENMODE,U(paths[0]),RD,0);assert(bfd>=0);
+ int seen=0;while(fsop(READDIRX,bfd,U(buf),1)>0)seen++;assert(seen==count);assert(!fsop(CLOSE,bfd,0,0));
+ for(int i=0;i<count;i++){
+  nm[0]='f';nm[1]='0'+i/1000;nm[2]='0'+(i/100)%10;nm[3]='0'+(i/10)%10;nm[4]='0'+i%10;nm[5]=0;
+  p=0;while(pre[p]){full[p]=pre[p];p++;}q=0;while(nm[q])full[p++]=nm[q++];full[p]=0;
+  assert(op(UNLINK,full,0,0)==0);
+ }
+ assert(op(RMDIR,"/home/bulk",0,0)==0);
+ puts("Namespace: directory and inode tables grow past their initial capacity and entries are reclaimed PASS");
 }
 '''
 if __name__=='__main__':

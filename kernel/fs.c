@@ -2,8 +2,6 @@
 #include "kernel/minixfs.h"
 #define NN 1024
 #define ND 1400
-#define NCHUNK 16
-#define ECHUNK 60
 #define NMAX 32768
 #define EMAX 32768
 #define PAGES 8192u
@@ -26,6 +24,8 @@ struct file {
 	int refs, node, flags, pos, size, slot, lock;
 	char *snap;
 };
+#define NCHUNK (PAGE/sizeof(struct inode))
+#define ECHUNK (PAGE/sizeof(struct dent))
 static struct inode nodes[NN];
 static struct dent names[ND];
 static struct inode *nodechunks[(NMAX-NN+NCHUNK-1)/NCHUNK];
@@ -33,6 +33,8 @@ static struct dent *namechunks[(EMAX-ND+ECHUNK-1)/ECHUNK];
 static uint nodecap=NN,namecap=ND;
 static struct inode *nodeat(uint i){return i<NN?nodes+i:nodechunks[(i-NN)/NCHUNK]+(i-NN)%NCHUNK;}
 static struct dent *nameat(uint i){return i<ND?names+i:namechunks[(i-ND)/ECHUNK]+(i-ND)%ECHUNK;}
+#define NODE(i) (*nodeat(i))
+#define ENT(i) (*nameat(i))
 static int grownodes(void)
 {
     if(nodecap>=NMAX)return -1;
@@ -49,12 +51,20 @@ static int grownames(void)
     namecap+=ECHUNK;
     return 0;
 }
+static uint nodehint=2;
 static int newnode(void)
 {
-    for(uint i=2;;i++){
-        if(i==nodecap&&grownodes()<0)return -1;
-        if(!nodeat(i)->type)return i;
+    for(uint pass=0;pass<2;pass++){
+        uint start=pass?2:nodehint,stop=pass?nodehint:nodecap;
+        for(uint i=start;i<stop;i++)
+            if(!nodeat(i)->type){nodehint=i+1;return i;}
     }
+    if(grownodes()<0)return -1;
+    uint i=nodecap-NCHUNK;
+    while(i<nodecap&&nodeat(i)->type)i++;
+    if(i==nodecap)return -1;
+    nodehint=i+1;
+    return i;
 }
 static struct file files[NOPEN];
 static int (*diskcontents)(uint,uint,void *,uint);
@@ -95,8 +105,8 @@ const char *pnames[] = { "status", "stat", "maps", "fd", "cmdline", 0 };
 
 static int entry(int dir, const char *s)
 {
-	for (int i = 0; i < ND; i++)
-		if (names[i].ino && names[i].dir == dir && eq(names[i].name, s))
+	for (uint i = 0; i < namecap; i++)
+		if (ENT(i).ino && ENT(i).dir == dir && eq(ENT(i).name, s))
 			return i;
 	return -1;
 }
@@ -105,43 +115,44 @@ static int parent(int dir)
 {
 	if (dir == 1)
 		return 1;
-	for (int i = 0; i < ND; i++)
-		if (names[i].ino == dir)
-			return names[i].dir;
-	return nodes[dir].pid ? procroot : 0;
+	for (uint i = 0; i < namecap; i++)
+		if (ENT(i).ino == dir)
+			return ENT(i).dir;
+	return NODE(dir).pid ? procroot : 0;
 }
 
 static int attach(int dir, int node, const char *s)
 {
-	if (dir < 1 || dir >= NN || nodes[dir].type != DIR || node < 1 || node >= NN ||
+	if (dir < 1 || (uint)dir >= nodecap || NODE(dir).type != DIR || node < 1 || (uint)node >= nodecap ||
 	    !*s || eq(s, ".") || eq(s, "..") || len(s) > 60 || entry(dir, s) >= 0)
 		return -1;
-	for (int i = 0; i < ND; i++)
-		if (!names[i].ino) {
-			names[i].ino = node;
-			names[i].dir = dir;
-			copy(names[i].name, s, sizeof(names[i].name));
-			nodes[node].links++;
-            stamp(nodes+dir,6);stamp(nodes+node,4);
+	for (uint i = 0;; i++) {
+		if (i == namecap && grownames() < 0)
+			return -1;
+		if (!ENT(i).ino) {
+			ENT(i).ino = node;
+			ENT(i).dir = dir;
+			copy(ENT(i).name, s, sizeof(ENT(i).name));
+			NODE(node).links++;
+            stamp(nodeat(dir),6);stamp(nodeat(node),4);
 			return node;
 		}
-	return -1;
+	}
 }
 
 static int create(int dir, const char *s, int typ, int mode, int aux, int pid)
 {
-	for (int i = 2; i < NN; i++)
-		if (!nodes[i].type) {
-			if (attach(dir, i, s) < 0)
-				return -1;
-			nodes[i].type = typ;
-			nodes[i].mode = mode;
-			nodes[i].aux = aux;
-			nodes[i].pid = pid;
-            stamp(nodes+i,7);
-			return i;
-		}
-	return -1;
+	int i = newnode();
+	if (i < 0)
+		return -1;
+	if (attach(dir, i, s) < 0)
+		return -1;
+	NODE(i).type = typ;
+	NODE(i).mode = mode;
+	NODE(i).aux = aux;
+	NODE(i).pid = pid;
+	stamp(nodeat(i),7);
+	return i;
 }
 
 
@@ -214,7 +225,7 @@ static uint countpages(struct inode *n)
 
 static void clear(int i)
 {
-	struct inode *n = nodes + i;
+	struct inode *n = nodeat(i);
 	clearpages(n);
 	n->rom = 0;
 	n->romsize = 0;
@@ -223,20 +234,20 @@ static void clear(int i)
 
 static void collect(int i)
 {
-	if (!nodes[i].refs && !nodes[i].links) {
-        if(nodes[i].diskino && !nodes[i].disklinks && diskcollect)diskcollect(i);
-        if(nodes[i].type==PTY)memset(ptys+nodes[i].aux,0,sizeof(struct pty));
+	if (!NODE(i).refs && !NODE(i).links) {
+        if(NODE(i).diskino && !NODE(i).disklinks && diskcollect)diskcollect(i);
+        if(NODE(i).type==PTY)memset(ptys+NODE(i).aux,0,sizeof(struct pty));
 		clear(i);
-		memset(nodes + i, 0, sizeof(nodes[i]));
+		memset(nodeat(i), 0, sizeof(NODE(i)));
 	}
 }
 
 static void detach(int e)
 {
-	int i = names[e].ino;
-    stamp(nodes+names[e].dir,6);stamp(nodes+i,4);
-	names[e].ino = 0;
-	nodes[i].links--;
+	int i = ENT(e).ino;
+    stamp(nodeat(ENT(e).dir),6);stamp(nodeat(i),4);
+	ENT(e).ino = 0;
+	NODE(i).links--;
 	collect(i);
 }
 
@@ -254,7 +265,7 @@ static int permitted(const struct inode *n,uint mask)
 
 static int mayremove(int dir,int ino)
 {
-    return !(nodes[dir].mode&01000)||!cur||!cur->uid||cur->uid==nodes[dir].uid||cur->uid==nodes[ino].uid;
+    return !(NODE(dir).mode&01000)||!cur||!cur->uid||cur->uid==NODE(dir).uid||cur->uid==NODE(ino).uid;
 }
 
 
@@ -263,7 +274,7 @@ static int mayremove(int dir,int ino)
 static int pathroot(void){return cur&&cur->root?cur->root:1;}
 static int under(int node,int root)
 {
-    for(int j=0;j<ND&&node>0&&node<NN;j++){
+    for(uint j=0;j<nodecap&&node>0&&(uint)node<nodecap;j++){
         if(node==root)return 1;
         if(node==1)break;
         node=parent(node);
@@ -272,7 +283,7 @@ static int under(int node,int root)
 }
 static int anchor(const char *name)
 {
-    int e=entry(1,name);return e<0?0:names[e].ino;
+    int e=entry(1,name);return e<0?0:ENT(e).ino;
 }
 static int walkat(int base,const char *s,int mode,char *last)
 {
@@ -287,15 +298,15 @@ static int walkat(int base,const char *s,int mode,char *last)
         if(!*s)break;
         char part[61];int n=0;
         while(*s&&*s!='/'){if(n==60)return -36;part[n++]=*s++;}part[n]=0;
-        if(dir<1||dir>=NN||nodes[dir].type!=DIR)return -20;
-        if(!permitted(nodes+dir,1))return -13;
+        if(dir<1||(uint)dir>=nodecap||NODE(dir).type!=DIR)return -20;
+        if(!permitted(nodeat(dir),1))return -13;
         if(mode==1&&!*s){if(eq(part,".")||eq(part,".."))return -22;copy(last,part,61);return dir;}
         if(eq(part,"."))continue;
         if(eq(part,"..")){if(dir==root)continue;dir=parent(dir);if(!dir)return -2;continue;}
         if(dir==procroot&&cur&&eq(part,"self")){struct buf b={part,0,31};num(&b,cur->pid);part[b.n]=0;}
         int e=entry(dir,part);
         if(e<0){if(mode==3&&!*s){copy(last,part,61);return dir;}return -2;}
-        int ino=names[e].ino;struct inode*nptr=nodes+ino;
+        int ino=ENT(e).ino;struct inode*nptr=nodeat(ino);
         if(nptr->type==LNK&&(mode!=2||*s)){
             uint n=nptr->size,tail=len(s);
             if(++hops>16)return -40;
@@ -308,7 +319,7 @@ static int walkat(int base,const char *s,int mode,char *last)
         }
         if(mode==3&&!*s){copy(last,part,61);return dir;}
         dir=ino;
-        if(*s&&nodes[dir].type!=DIR)return -20;
+        if(*s&&NODE(dir).type!=DIR)return -20;
     }
     return mode==1||mode==3?-22:dir;
 }
@@ -321,12 +332,12 @@ static int newlink(int base,const char *name,const char *target)
     if(!n)return -2;
     if(n>=PATH)return -36;
     if(d<1)return d;
-    if(nodes[d].diskino&&!diskwritable)return -30;
-    if(!permitted(nodes+d,3))return -13;
+    if(NODE(d).diskino&&!diskwritable)return -30;
+    if(!permitted(nodeat(d),3))return -13;
     if(entry(d,last)>=0)return -17;
-    if(nodes[d].diskino){int r=diskcreate(d,last,LNK,0777,target);return r<0?r:0;}
+    if(NODE(d).diskino){int r=diskcreate(d,last,LNK,0777,target);return r<0?r:0;}
     int i=create(d,last,LNK,0777,0,0);if(i<0)return -28;
-    struct inode *node=nodes+i;node->pages[0]=(void*)page();
+    struct inode *node=nodeat(i);node->pages[0]=(void*)page();
     if(!node->pages[0]){detach(entry(d,last));return -12;}
     memcpy(node->pages[0],target,n);node->size=n;node->uid=cur->uid;node->gid=cur->gid;return 0;
 }
@@ -346,24 +357,24 @@ int netdir(int slot,int kind,int opening){
  if(opening){
      int dir=create(parent,label,DIR,0500,0,0);
      if(dir<0)return -1;
-     connectiondirs[slot]=dir;nodes[dir].uid=cur->uid;
+     connectiondirs[slot]=dir;NODE(dir).uid=cur->uid;
      for(int j=0;j<NFIELDS;j++){
          int id=create(dir,endpointnames[j],NET,j<2?0600:0400,NEND+slot*NFIELDS+j,0);
          if(id<0){netdir(slot,kind,0);return -1;}
-         nodes[id].uid=cur->uid;
+         NODE(id).uid=cur->uid;
      }
      return 0;
  }
- for(int e=0;e<ND;e++)if(names[e].ino&&names[e].dir==connectiondirs[slot])detach(e);
+ for(uint e=0;e<namecap;e++)if(ENT(e).ino&&ENT(e).dir==connectiondirs[slot])detach(e);
  int e=entry(parent,label);if(e>=0)detach(e);connectiondirs[slot]=0;return 0;
 }
 void networkfiles(void){
  if(!ethernet)return;
  int root=add("/net",DIR,0555,0),eth=create(root,"ether0",DIR,0555,0,0);
- const char*names[]={"addr","status","stats","ip","route","dns"};
- for(int i=0;i<6;i++)create(i<3?eth:root,names[i],NET,i<3?0444:0644,NADDR+i,0);
+ const char*labels[]={"addr","status","stats","ip","route","dns"};
+ for(int i=0;i<6;i++)create(i<3?eth:root,labels[i],NET,i<3?0444:0644,NADDR+i,0);
  create(eth,"type",NET,0444,NTYPE,0);
- for(int i=3;i<6;i++)create(eth,names[i],NET,0644,NADDR+i,0);
+ for(int i=3;i<6;i++)create(eth,labels[i],NET,0644,NADDR+i,0);
  const char*proto[]={"tcp","udp","icmp"};
  for(int i=0;i<3;i++){protocols[i]=create(root,proto[i],DIR,0555,0,0);create(protocols[i],"clone",NET,0444,NTCP+i,0);}
 }
@@ -372,16 +383,16 @@ extern uchar _binary_build_root_start[], _binary_build_root_end[];
 void fsinit(void)
 {
 	wall_valid=rtcepoch(&wall.lo)==0;
-	nodes[1] = (struct inode) {.type = DIR,.mode = 0755,.links = 1 };
-    stamp(nodes+1,7);
+	NODE(1) = (struct inode) {.type = DIR,.mode = 0755,.links = 1 };
+    stamp(nodeat(1),7);
 	const char *dirs[] =
 	    { "/bin", "/dev", "/etc", "/home", "/kern", "/proc", "/tmp", "/usr", "/usr/share", "/usr/share/fonts",
-   "/usr/share/misc", "/usr/share/man", "/usr/include", "/usr/include/sys", "/usr/include/arpa", "/usr/include/netinet", "/usr/include/net", "/usr/lib", "/var", "/var/log", "/var/run", "/etc/mxp", "/etc/mxp/keys", "/var/db", "/var/db/mxp", "/var/cache", "/var/cache/mxp", "/usr/local", "/usr/local/bin", "/usr/local/lib", "/usr/local/share", 0 };
+   "/usr/share/misc", "/usr/share/man", "/usr/include", "/usr/include/sys", "/usr/include/arpa", "/usr/include/netinet", "/usr/include/net", "/usr/lib", "/var", "/var/log", "/var/run", "/etc/cpkg", "/etc/cpkg/keys", "/var/db", "/var/db/cpkg", "/var/cache", "/var/cache/cpkg", "/usr/local", "/usr/local/bin", "/usr/local/lib", "/usr/local/share", 0 };
 	for (int i = 0; dirs[i]; i++)
 		if (add(dirs[i], DIR, 0755, 0) < 0)
 			panic("root directory");
 	int dev = lookup("/dev"), kern = lookup("/kern");
-    nodes[lookup("/tmp")].mode=01777;
+    NODE(lookup("/tmp")).mode=01777;
 	procroot = lookup("/proc");
     ptsdir=create(dev,"pts",DIR,0555,0,0);if(ptsdir<0)panic("pty directory");
 	const char *ds[] = { "cons", "null", "zero", "kbd", "serial", "vga" };
@@ -402,7 +413,7 @@ void fsinit(void)
         if (*knames[i])
 		if (create(kern, knames[i], INFO, (i == 14 || i==15 || i==21) ? 0600 : 0400, i, 0) < 0)
 			panic("kernel information file creation");
-	nodes[dev].mode = nodes[kern].mode = nodes[procroot].mode = 0555;
+	NODE(dev).mode = NODE(kern).mode = NODE(procroot).mode = 0555;
 	uchar *p = _binary_build_root_start, *end = _binary_build_root_end;
 	while (p < end) {
 		uint n;
@@ -414,17 +425,17 @@ void fsinit(void)
 		int id = add((char *)p + 4, REG, p[5] == 'b' ? 0555 : 0444, 0);
 		if (id < 0)
 			panic("root path");
-		nodes[id].rom = p + 68;
-		nodes[id].romsize = n;
-		nodes[id].size = n;
+		NODE(id).rom = p + 68;
+		NODE(id).romsize = n;
+		NODE(id).size = n;
 		p += 68 + n;
 	}
 }
 
 int contents(int i, uint off, void *d, uint n)
 {
-    if(i<1||i>=NN||(nodes[i].type!=REG&&nodes[i].type!=LNK)) return -1;
-    struct inode *f=nodes+i;
+    if(i<1||(uint)i>=nodecap||(NODE(i).type!=REG&&NODE(i).type!=LNK)) return -1;
+    struct inode *f=nodeat(i);
     if(off >= (uint)f->size) return 0;
     if(n > (uint)f->size-off) n=f->size-off;
     if(f->diskino)return diskcontents&&!diskfault?diskcontents(f->diskino,off,d,n):-5;
@@ -448,7 +459,7 @@ int contents(int i, uint off, void *d, uint n)
 
 int executable(int i)
 {
-	return i > 0 && i < NN && nodes[i].type == REG && permitted(nodes+i,1);
+	return i > 0 && (uint)i < nodecap && NODE(i).type == REG && permitted(nodeat(i),1);
 }
 
 static int fdslot(int first)
@@ -468,7 +479,7 @@ static int opened(int node, int flags)
 		if (!files[i].refs) {
 			struct file *f = &files[i];
 			*f = (struct file) {.refs = 1,.node = node,.flags = flags & ~CLOEXEC };
-			struct inode *n = nodes + node;
+			struct inode *n = nodeat(node);
 			if(n->type==NET){f->slot=netopen(n->aux);if(f->slot==-1){f->refs=0;return -1;}}
 			if(n->type==DEV&&n->aux==6&&displayopen()<0){f->refs=0;return -1;}
 			if (n->type == INFO && n->pid && cur->uid) {
@@ -488,28 +499,27 @@ static int opened(int node, int flags)
             cur->cloexec &= ~(1u<<fd);if(flags&CLOEXEC)cur->cloexec|=1u<<fd;
 			return fd;
 		}
-	return -1;
+	return -24;
 }
 
 int sockattach(int slot,int flags)
 {
-    for(int i=2;i<NN;i++)if(!nodes[i].type){
-        nodes[i].type=SOCK;
-        nodes[i].mode=0600;
-        nodes[i].uid=cur->uid;
-        int fd=opened(i,RW|flags);
-        if(fd<0){collect(i);return fd==-1?-23:fd;}
-        files[cur->fd[fd]].slot=slot;
-        return fd;
-    }
-    return -23;
+    int i=newnode();
+    if(i<0)return -23;
+    NODE(i).type=SOCK;
+    NODE(i).mode=0600;
+    NODE(i).uid=cur->uid;
+    int fd=opened(i,RW|flags);
+    if(fd<0){collect(i);return fd==-1?-23:fd;}
+    files[cur->fd[fd]].slot=slot;
+    return fd;
 }
 
 int sockslot(uint fd,int *flags)
 {
     if(fd>=NF||cur->fd[fd]<0)return -9;
     struct file *f=files+cur->fd[fd];
-    if(nodes[f->node].type!=SOCK)return -88;
+    if(NODE(f->node).type!=SOCK)return -88;
     *flags=f->flags;
     return f->slot;
 }
@@ -524,17 +534,17 @@ static void shut(struct proc *p, int fd)
 	if (!--f->refs) {
 		if (f->snap)
 			release(f->snap);
-		if(nodes[f->node].type==SOCK)sockclose(f->slot);
-		if(nodes[f->node].type==NET)netclose(f->slot);
-		if(nodes[f->node].type==DEV&&nodes[f->node].aux==6)displayclose();
-        if(nodes[f->node].type==PTY && f->slot==1){
-            struct pty *p=ptys+nodes[f->node].aux;p->master=0;
+		if(NODE(f->node).type==SOCK)sockclose(f->slot);
+		if(NODE(f->node).type==NET)netclose(f->slot);
+		if(NODE(f->node).type==DEV&&NODE(f->node).aux==6)displayclose();
+        if(NODE(f->node).type==PTY && f->slot==1){
+            struct pty *p=ptys+NODE(f->node).aux;p->master=0;
             if(p->sid){int sid=p->sid,fg=p->fg;p->sid=p->fg=0;ttysignal_session(sid,fg,1);ttysignal_session(sid,fg,18);}
-            for(int j=0;j<ND;j++)if(names[j].ino==f->node&&names[j].dir==ptsdir){detach(j);break;}
+            for(uint j=0;j<namecap;j++)if(ENT(j).ino==f->node&&ENT(j).dir==ptsdir){detach(j);break;}
         }
-		nodes[f->node].refs--;
-        if(nodes[f->node].type==FIFO&&!nodes[f->node].refs&&nodes[f->node].links){
-            clear(f->node);nodes[f->node].aux=0;
+		NODE(f->node).refs--;
+        if(NODE(f->node).type==FIFO&&!NODE(f->node).refs&&NODE(f->node).links){
+            clear(f->node);NODE(f->node).aux=0;
         }
         collect(f->node);
 	}
@@ -558,7 +568,7 @@ static int fifo_resume(void)
 }
 static int fifo_open(int node,int flags)
 {
-    struct inode*n=nodes+node;int mode=flags&3;
+    struct inode*n=nodeat(node);int mode=flags&3;
     if(mode==WR&&(flags&NONBLOCK)&&!fifo_peer(node,1))return -6;
     if(!n->pages[0]){n->pages[0]=(void*)page();if(!n->pages[0])return -12;}
     int fd=opened(node,flags);
@@ -577,7 +587,7 @@ static int fifo_open(int node,int flags)
 void rootfds(struct proc *p)
 {
 	p->cwd = 1;
-	nodes[1].refs++;
+	NODE(1).refs++;
 	for (int i = 0; i < NF; i++)
 		p->fd[i] = -1;
 	if (opened(cons, RD) != 0 || opened(cons, WR) != 1 || opened(cons, WR) != 2)
@@ -587,8 +597,8 @@ void rootfds(struct proc *p)
 void inherit(struct proc *p, struct proc *q)
 {
 	p->cwd = q->cwd;p->root=q->root;p->cloexec=q->cloexec;
-    if(p->root)nodes[p->root].refs++;
-	nodes[p->cwd].refs++;
+    if(p->root)NODE(p->root).refs++;
+	NODE(p->cwd).refs++;
 	for (int i = 0; i < NF; i++) {
 		int k = p->fd[i] = q->fd[i];
 		if (k >= 0)
@@ -602,19 +612,19 @@ void closeall(struct proc *p)
 {
 	for (int i = 0; i < NF; i++)
 		shut(p, i);
-	nodes[p->cwd].refs--;
+	NODE(p->cwd).refs--;
 	collect(p->cwd);
 	p->cwd = 0;
-    if(p->root){int r=p->root;p->root=0;nodes[r].refs--;collect(r);}
+    if(p->root){int r=p->root;p->root=0;NODE(r).refs--;collect(r);}
     p->fifo_pending=p->fifo_ready=0;
 }
 
 void unproc(int pid)
 {
 	for (int pass = 0; pass < 2; pass++)
-		for (int i = 0; i < ND; i++) {
-			int j = names[i].ino;
-			if (j && nodes[j].pid == pid && (nodes[j].type == DIR) == pass)
+		for (uint i = 0; i < namecap; i++) {
+			int j = ENT(i).ino;
+			if (j && NODE(j).pid == pid && (NODE(j).type == DIR) == pass)
 				detach(i);
 		}
 }
@@ -639,11 +649,10 @@ static int pipefd(uint a)
 {
 	if (!valid(a, 8, 1))
 		return -1;
-	int i;
-	for (i = 2; i < NN && nodes[i].type; i++);
-	if (i == NN)
+	int i=newnode();
+	if (i<0)
 		return -1;
-	struct inode *n = nodes + i;
+	struct inode *n = nodeat(i);
 	n->type = FIFO;
 	n->pages[0] = (void *)page();
 	if (!n->pages[0]) {
@@ -764,7 +773,7 @@ static int ptyreadready(struct file*f,struct pty*p,uint count,uint size)
 }
 static int ptyinput(struct file*f,struct pty*p,char*buf,uint size)
 {
-    struct inode*n=nodes+f->node;struct ptyqueue*q=p->q+1,*out=p->q;
+    struct inode*n=nodeat(f->node);struct ptyqueue*q=p->q+1,*out=p->q;
     char*ring=(char*)n->pages[1],*echo=(char*)n->pages[0];uint i=0;int canon=!!(p->term.lflag&TCANON);
     for(;i<size;i++){
         if(canon&&(p->ready||p->eof))break;
@@ -787,7 +796,7 @@ static int ptyinput(struct file*f,struct pty*p,char*buf,uint size)
 }
 static int ptytransfer(struct file *f,int wr,char *buf,uint size)
 {
-    struct inode *n=nodes+f->node;struct pty *p=ptys+n->aux;
+    struct inode *n=nodeat(f->node);struct pty *p=ptys+n->aux;
     int peer=ptypeer(f),which=wr?f->slot:1-f->slot,canon=!!(p->term.lflag&TCANON);
     struct ptyqueue *q=p->q+which;
     if(!size)return 0;
@@ -820,7 +829,7 @@ static int ptytransfer(struct file *f,int wr,char *buf,uint size)
 }
 static int ptyevents(struct file *f,int events)
 {
-    struct pty *p=ptys+nodes[f->node].aux;int peer=ptypeer(f),out=0,canon=!!(p->term.lflag&TCANON);
+    struct pty *p=ptys+NODE(f->node).aux;int peer=ptypeer(f),out=0,canon=!!(p->term.lflag&TCANON);
     if(!peer)out|=MPOLLHUP;
     int readable=p->q[1-f->slot].count!=0;
     if(!f->slot&&canon&&peer)readable=p->ready||p->eof;
@@ -840,7 +849,7 @@ static int ptyopen(uint addr,uint name,uint cap)
     int j;for(j=0;j<NPTY&&ptys[j].node;j++);if(j==NPTY)return -24;
     char tag[2]={'0'+j,0};
     int i=create(ptsdir,tag,PTY,0600,j,0);if(i<0)return -12;
-    struct inode *n=nodes+i;struct pty *p=ptys+j;p->node=i;p->master=1;
+    struct inode *n=nodeat(i);struct pty *p=ptys+j;p->node=i;p->master=1;
     n->uid=cur->uid;n->gid=cur->gid;p->term=term;p->term.iflag=p->term.oflag=p->term.cflag=p->term.lflag=0;p->term.cc[5]=1;p->term.cc[6]=0;
     p->win=(struct mxwinsize){25,80,0,0};
     n->pages[0]=(void*)page();n->pages[1]=(void*)page();
@@ -855,7 +864,7 @@ static int ptyopen(uint addr,uint name,uint cap)
 static int ttynameop(uint fd,uint addr,uint cap)
 {
     if(fd>=NF||cur->fd[fd]<0)return -9;
-    struct file *f=files+cur->fd[fd];struct inode*n=nodes+f->node;
+    struct file *f=files+cur->fd[fd];struct inode*n=nodeat(f->node);
     if(f->node==cons){if(cap<10||!valid(addr,10,1))return -34;memcpy((void*)addr,"/dev/cons",10);return 0;}
     if(n->type!=PTY||f->slot||!ptys[n->aux].master)return -25;
     if(cap<11||!valid(addr,11,1))return -34;
@@ -864,7 +873,7 @@ static int ttynameop(uint fd,uint addr,uint cap)
 static int ptyctl(int op,uint fd,uint addr,uint arg)
 {
     if(fd>=NF||cur->fd[fd]<0)return -25;
-    struct file *f=files+cur->fd[fd];struct inode*n=nodes+f->node;
+    struct file *f=files+cur->fd[fd];struct inode*n=nodeat(f->node);
     if(n->type!=PTY)return -25;
     struct pty *p=ptys+n->aux;
     if(op==PTYWIN){
@@ -908,7 +917,7 @@ void ptysessionexit(struct proc *pr){if(pr->pid!=pr->sid)return;for(int i=0;i<NP
 
 static int transfer(struct file *f, int wr, char *d, uint size)
 {
-	struct inode *n = nodes + f->node;
+	struct inode *n = nodeat(f->node);
 	if ((wr && (f->flags & 3) == RD) || (!wr && (f->flags & 3) == WR) || n->type == DIR)
 		return -1;
 	if (!size)
@@ -1059,7 +1068,7 @@ if(size==4&&d[0]=='h'&&d[1]=='a'&&d[2]=='l'&&d[3]=='t'){for(;;)asm volatile("cli
 			n->size = f->pos;
 	}
 	if(done)stamp(n,6);
-	return done ? (int)done : -1;
+	return done ? (int)done : -12;
 }
 
 void fdinfo(struct buf *b, struct proc *p)
@@ -1079,18 +1088,18 @@ void fsstats(struct buf *b)
 {
 	int n = 0, o = 0, blocks = 0;
 	uint bytes = 0;
-	for (int i = 1; i < NN; i++) {
-		n += !!nodes[i].type;
-		if (nodes[i].type == REG) {
-			bytes = (uint)nodes[i].size > ~0u-bytes ? ~0u : bytes + (uint)nodes[i].size;
-			blocks += countpages(nodes+i);
+	for (uint i = 1; i < nodecap; i++) {
+		n += !!NODE(i).type;
+		if (NODE(i).type == REG) {
+			bytes = (uint)NODE(i).size > ~0u-bytes ? ~0u : bytes + (uint)NODE(i).size;
+			blocks += countpages(nodeat(i));
 		}
 	} for (int i = 0; i < NOPEN; i++)
 		o += !!files[i].refs;
-	uint pipes=0;for(int j=1;j<NN;j++)pipes+=nodes[j].type==FIFO;field(b,"pipes",pipes);
+	uint pipes=0;for(uint j=1;j<nodecap;j++)pipes+=NODE(j).type==FIFO;field(b,"pipes",pipes);
  field(b, "inodes", n);
 	field(b, "open_files", o);
-	field(b, "inode_capacity", NN - 1);
+	field(b, "inode_capacity", nodecap - 1);
 	field(b, "regular_bytes", bytes);
 	field(b, "regular_ram_pages", blocks);
 	field(b, "available_pages", usable - used);
@@ -1100,7 +1109,7 @@ void fsstats(struct buf *b)
 
 static int seekfile(struct file *f, int off, uint whence)
 {
-    struct inode *n=nodes+f->node;
+    struct inode *n=nodeat(f->node);
     if(n->type!=REG) return n->type==FIFO?-29:-1;
     int base;
     switch(whence) {case 0:base=0;break;case 1:base=f->pos;break;case 2:base=n->size;break;default:return -1;}
@@ -1114,7 +1123,7 @@ static int fdmetadata(int op, uint fd, uint dst, uint wide)
 {
     if (fd >= NF || cur->fd[fd] < 0) return -9;
     struct file *f = files + cur->fd[fd];
-    struct inode *n = nodes + f->node;
+    struct inode *n = nodeat(f->node);
     if (op == FSTAT || op == FSTATX) {
         if(op==FSTATX && !valid(dst,sizeof(struct mxstatx),1))return -14;
         if (!valid(dst, sizeof(struct stat), 1)) return -1;
@@ -1127,17 +1136,17 @@ static int fdmetadata(int op, uint fd, uint dst, uint wide)
     if((f->flags&3)==WR)return -9;
     if (op == DIRREWIND) { f->pos = 0; return 0; }
     if (op != READDIRX || wide>1 || !valid(dst,wide?sizeof(struct direntx60):sizeof(struct direntx),1)) return -1;
-    while (f->pos < ND) {
-        struct dent *e = names + f->pos++;
+    while ((uint)f->pos < namecap) {
+        struct dent *e = nameat(f->pos); f->pos++;
         if (e->ino && e->dir == f->node) {
             if(wide){
                 struct direntx60 *out=(void*)dst;
-                memset(out,0,sizeof(*out));out->ino=e->ino;out->type=nodes[e->ino].type;
+                memset(out,0,sizeof(*out));out->ino=e->ino;out->type=NODE(e->ino).type;
                 copy(out->name,e->name,sizeof(out->name));
             }else{
                 if(len(e->name)>31)return -36;
                 struct direntx *out=(void*)dst;
-                memset(out,0,sizeof(*out));out->ino=e->ino;out->type=nodes[e->ino].type;
+                memset(out,0,sizeof(*out));out->ino=e->ino;out->type=NODE(e->ino).type;
                 copy(out->name,e->name,sizeof(out->name));
             }
             return 1;
@@ -1150,10 +1159,10 @@ static int fdmetadata(int op, uint fd, uint dst, uint wide)
 static int reserved_tree(int dir)
 {
     int dev = anchor("dev"), kern = anchor("kern"), net = anchor("net");
-    for (int depth = 0; depth < ND; depth++) {
+    for (uint depth = 0; depth < nodecap; depth++) {
         if (dir == net || dir == dev || dir == kern || dir == procroot) return 1;
         if (dir == 1) return 0;
-        if (dir < 1 || dir >= NN) return 1;
+        if (dir < 1 || (uint)dir >= nodecap) return 1;
         dir = parent(dir);
     }
     return 1;
@@ -1166,66 +1175,66 @@ static int moveentryat(int base,int base2,const char *from,const char *to)
     char a[61], b[61];
     int src = walkat(base,from,1,a), dst = walkat(base2,to,1,b);
     if(src<1)return src;if(dst<1)return dst;
-    if((nodes[src].diskino||nodes[dst].diskino)&&!diskwritable)return -30;
+    if((NODE(src).diskino||NODE(dst).diskino)&&!diskwritable)return -30;
     if(reserved_tree(src)||reserved_tree(dst))return -13;
-    if (!permitted(nodes+src,3) || !permitted(nodes+dst,3)) return -13;
+    if (!permitted(nodeat(src),3) || !permitted(nodeat(dst),3)) return -13;
     int old = entry(src, a), new = entry(dst, b);
     if (old < 0) return -2;
-    int ino = names[old].ino;
-    if(nodes[1].diskino&&((src==1&&(eq(a,".kinix-root")||eq(a,".minixel-root")))||(dst==1&&(eq(b,".kinix-root")||eq(b,".minixel-root")))))return -16;
-    if(new>=0&&names[new].ino==ino)return 0;
-    if(nodes[ino].diskino||(new>=0&&nodes[names[new].ino].diskino)||nodes[src].diskino||nodes[dst].diskino){
+    int ino = ENT(old).ino;
+    if(NODE(1).diskino&&((src==1&&(eq(a,".kinix-root")||eq(a,".minixel-root")))||(dst==1&&(eq(b,".kinix-root")||eq(b,".minixel-root")))))return -16;
+    if(new>=0&&ENT(new).ino==ino)return 0;
+    if(NODE(ino).diskino||(new>=0&&NODE(ENT(new).ino).diskino)||NODE(src).diskino||NODE(dst).diskino){
         if(!diskwritable)return -30;
-        if(!nodes[src].diskino||!nodes[dst].diskino||!nodes[ino].diskino)return -18;
+        if(!NODE(src).diskino||!NODE(dst).diskino||!NODE(ino).diskino)return -18;
         if(!mayremove(src,ino))return -13;
-        if(nodes[ino].type==DIR){
+        if(NODE(ino).type==DIR){
             if(src==1||dst==1)return -16;
-            for(int d=dst,depth=0;d!=1;d=parent(d)){
-                if(d==ino||d<1||d>=NN||++depth>=ND)return -22;
+            for(int d=dst;d!=1;d=parent(d)){
+                if(d==ino||d<1||(uint)d>=nodecap)return -22;
             }
         }
         if(new>=0){
-            int victim=names[new].ino;struct inode *v=nodes+victim;
+            int victim=ENT(new).ino;struct inode *v=nodeat(victim);
             if(!v->diskino)return -18;
             if(!mayremove(dst,victim))return -13;
-            if((v->type==DIR)!=(nodes[ino].type==DIR))return v->type==DIR?-21:-20;
+            if((v->type==DIR)!=(NODE(ino).type==DIR))return v->type==DIR?-21:-20;
             if(v->type==DIR){
                 if(v->refs)return -16;
-                for(int j=0;j<ND;j++)if(names[j].ino&&names[j].dir==victim)return -39;
+                for(uint j=0;j<namecap;j++)if(ENT(j).ino&&ENT(j).dir==victim)return -39;
             }
         }
         return diskmove(src,dst,old,new,a,b);
     }
     if(!mayremove(src,ino))return -13;
-    struct inode *n = nodes + ino;
+    struct inode *n = nodeat(ino);
     if (n->type != REG && n->type != DIR && n->type != LNK && n->type != FIFO) return -1;
     if (n->type == DIR) {
 
         if (src == 1 || dst == 1) return -1;
         int d = dst, depth;
-        for (depth = 0; depth < ND && d != 1; depth++) {
+        for (depth = 0; (uint)depth < namecap && d != 1; depth++) {
             if (d == ino) return -22;
-            if (d < 1 || d >= NN) return -22;
+            if (d < 1 || (uint)d >= nodecap) return -22;
             d = parent(d);
         }
         if (d != 1) return -22;
     }
     if (new >= 0) {
-        int victim = names[new].ino;
+        int victim = ENT(new).ino;
         if(!mayremove(dst,victim))return -13;
-        struct inode *v = nodes + victim;
+        struct inode *v = nodeat(victim);
         if ((v->type==DIR)!=(n->type==DIR)) return v->type==DIR?-21:-20;
         if (v->type!=REG&&v->type!=DIR&&v->type!=LNK&&v->type!=FIFO) return -1;
         if (v->type == DIR) {
             if (v->refs) return -16;
-            for (int j = 0; j < ND; j++)
-                if (names[j].ino && names[j].dir == victim) return -39;
+            for (uint j = 0; j < namecap; j++)
+                if (ENT(j).ino && ENT(j).dir == victim) return -39;
         }
     }
     if (new >= 0) detach(new);
-    names[old].dir = dst;
-    copy(names[old].name, b, sizeof(names[old].name));
-    stamp(nodes+src,6);stamp(nodes+dst,6);stamp(n,4);
+    ENT(old).dir = dst;
+    copy(ENT(old).name, b, sizeof(ENT(old).name));
+    stamp(nodeat(src),6);stamp(nodeat(dst),6);stamp(n,4);
     return 0;
 }
 
@@ -1238,7 +1247,7 @@ static int lockfile(int fd, uint flags)
     int mode=flags&~4u;
     if (mode!=1 && mode!=2 && mode!=8) return -22;
     struct file *f=files+cur->fd[fd];
-    if (nodes[f->node].type!=REG) return -22;
+    if (NODE(f->node).type!=REG) return -22;
     if (mode==8) { f->lock=0; wakeio(); return 0; }
     if (f->lock==mode) return 0;
     if (f->lock) { f->lock=0; wakeio(); }
@@ -1257,7 +1266,7 @@ static int pollevents(int fd,int events)
     if (fd<0) return 0;
     if (fd>=NF || cur->fd[fd]<0) return MPOLLNVAL;
     struct file *f=files+cur->fd[fd];
-    struct inode *n=nodes+f->node;
+    struct inode *n=nodeat(f->node);
     int rd=(f->flags&3)!=WR, wr=(f->flags&3)!=RD, out=0;
     if (n->type==FIFO) {
         int readers=0,writers=0;
@@ -1311,7 +1320,7 @@ static int filectl(uint fd,uint cmd,uint value)
 
 static int setfiletimes(int ino,uint ptr)
 {
-    struct inode *n=nodes+ino;
+    struct inode *n=nodeat(ino);
     struct mxtime t[2]={{0,0,MX_UTIME_NOW},{0,0,MX_UTIME_NOW}};
     if(ptr){if(!valid(ptr,sizeof(t),0))return -14;memcpy(t,(void*)ptr,sizeof(t));}
     for(int j=0;j<2;j++)if(t[j].ns>=1000000000u&&t[j].ns!=MX_UTIME_NOW&&t[j].ns!=MX_UTIME_OMIT)return -22;
@@ -1338,11 +1347,11 @@ static int dirbase(int fd,uint path)
     if(fd==MX_AT_FDCWD)return cur->cwd;
     if(fd<0||fd>=NF||cur->fd[fd]<0)return -9;
     int n=files[cur->fd[fd]].node;
-    return nodes[n].type!=DIR?-20:under(n,pathroot())?n:-13;
+    return NODE(n).type!=DIR?-20:under(n,pathroot())?n:-13;
 }
 static int changeowner(int ino,uint uid,uint gid)
 {
-    struct inode *n=nodes+ino;
+    struct inode *n=nodeat(ino);
     if(n->diskino&&!diskwritable)return -30;
     if(cur->uid || (n->type!=REG && n->type!=DIR && n->type!=LNK && n->type!=FIFO) || (n->type==DIR && reserved_tree(ino)))return -13;
     if((uid!=~0u && uid>2147483647u)||(gid!=~0u && gid>2147483647u))return -22;
@@ -1396,14 +1405,14 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
         return ptyctl(op,a,b,c);
     }
     if(op>=TTYGET&&op<=TTYSETPGRP){
-        if(a<NF&&cur->fd[a]>=0&&nodes[files[cur->fd[a]].node].type==PTY)return ptyctl(op,a,b,c);
+        if(a<NF&&cur->fd[a]>=0&&NODE(files[cur->fd[a]].node).type==PTY)return ptyctl(op,a,b,c);
         return ttyop(op,a,b,c);
     }
     if (op == POLL) return pollfiles(a,b,(int)c);
     if (op == FCTL) return filectl(a,b,c);
     if(op==FTRUNCATE || op==FCHMOD){
         if(a>=NF || cur->fd[a]<0)return -9;
-        struct file *f=files+cur->fd[a];struct inode *n=nodes+f->node;
+        struct file *f=files+cur->fd[a];struct inode *n=nodeat(f->node);
         if(n->diskino&&!diskwritable)return -30;
         if(op==FTRUNCATE){if((f->flags&3)==RD)return -9;if(n->diskino)return diskresize(f->node,b);int r=resizefile(n,b);if(!r)stamp(n,6);return r;}
         if(b>(n->type==DIR?01777u:0777u))return -22;
@@ -1417,8 +1426,8 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
     if (op == FSTAT || op == FSTATX || op == READDIRX || op == DIRREWIND){
         if(op==FSTATX&&c&&!valid(c,3*sizeof(struct mxtime),1))return -14;
         int r=fdmetadata(op,a,b,op==READDIRX?c:0);
-        if(!r&&op==FSTATX&&c)memcpy((void*)c,nodes[files[cur->fd[a]].node].time,3*sizeof(struct mxtime));
-        if(op==READDIRX&&r>0)stamp(nodes+files[cur->fd[a]].node,1);
+        if(!r&&op==FSTATX&&c)memcpy((void*)c,NODE(files[cur->fd[a]].node).time,3*sizeof(struct mxtime));
+        if(op==READDIRX&&r>0)stamp(nodeat(files[cur->fd[a]].node),1);
         return r;
     }
 	if (op == RENAME) {
@@ -1428,7 +1437,7 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 	}
 	char path[PATH], last[61], other[PATH];
 	int d=0, i, e;
-	if(op==READY){if(a>=NF||cur->fd[a]<0)return -1;struct file*f=files+cur->fd[a];struct inode*n=nodes+f->node;
+	if(op==READY){if(a>=NF||cur->fd[a]<0)return -1;struct file*f=files+cur->fd[a];struct inode*n=nodeat(f->node);
  if((b!=RD&&b!=WR)||(b==RD&&(f->flags&3)==WR)||(b==WR&&(f->flags&3)==RD))return -1;
  if(n->type==FIFO){
   int peer=fifo_peer(f->node,b==WR);
@@ -1440,13 +1449,13 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
  if(op==ISATTY){
   if(a>=NF||cur->fd[a]<0)return 0;
   if(files[cur->fd[a]].node==cons)return 1;
-  if(nodes[files[cur->fd[a]].node].type==PTY)return !files[cur->fd[a]].slot;
-  if(files[cur->fd[a]].node<=0||nodes[files[cur->fd[a]].node].type!=FIFO)return 0;
+  if(NODE(files[cur->fd[a]].node).type==PTY)return !files[cur->fd[a]].slot;
+  if(files[cur->fd[a]].node<=0||NODE(files[cur->fd[a]].node).type!=FIFO)return 0;
   for(int j=0;j<NP;j++)if(procs[j].state&&procs[j].pid==cur->session&&procs[j].fd[0]==cur->fd[a])return 1;
   return 0;
  }
 	if (op == LSEEK) {
-		if(a>=NF||cur->fd[a]<0)return -1;
+		if(a>=NF||cur->fd[a]<0)return -9;
 		return seekfile(files+cur->fd[a],(int)b,c);
 	}
 	if (op == PIPE)
@@ -1457,19 +1466,19 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 		rev[at] = 0;
 		i = cur->cwd;
 		if(!under(i,pathroot()))return -2;
-        for (int depth = 0; i != pathroot(); depth++) {
-			if (i < 1 || i >= NN || depth >= ND)
+        for (uint depth = 0; i != pathroot(); depth++) {
+			if (i < 1 || (uint)i >= nodecap || depth >= nodecap)
 				return -1;
-			for (e = 0; e < ND && names[e].ino != i; e++);
-			if (e == ND)
+			for (e = 0; (uint)e < namecap && ENT(e).ino != i; e++);
+			if ((uint)e == namecap)
 				return -1;
-			int l = len(names[e].name);
+			int l = len(ENT(e).name);
 			if (at < l + 1)
-				return -1;
+				return -34;
 			at -= l;
-			memcpy(rev + at, names[e].name, l);
+			memcpy(rev + at, ENT(e).name, l);
 			rev[--at] = '/';
-			i = names[e].dir;
+			i = ENT(e).dir;
 		}
 		if (at == PATH - 1)
 			rev[--at] = '/';
@@ -1482,7 +1491,7 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 	if (op == READ || op == WRITE || op == CLOSE || op == DUP || op == READDIR) {
 		if (a >= NF || cur->fd[a] < 0){if(op==READ)cur->tty_read_active=0;return -1;}
         struct file *f = &files[cur->fd[a]];
-        if(op==READ&&(nodes[f->node].type!=PTY||!c||cur->tty_read_file!=cur->fd[a]))cur->tty_read_active=0;
+        if(op==READ&&(NODE(f->node).type!=PTY||!c||cur->tty_read_file!=cur->fd[a]))cur->tty_read_active=0;
 		if (op == CLOSE) {
 			shut(cur, a);
 			return 0;
@@ -1499,14 +1508,14 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 			return j;
 		}
 		if (op == READDIR) {
-			if (c>1 || !valid(b,c?sizeof(struct dirent60):sizeof(struct dirent),1) || nodes[f->node].type != DIR)
+			if (c>1 || !valid(b,c?sizeof(struct dirent60):sizeof(struct dirent),1) || NODE(f->node).type != DIR)
 				return -1;
-			while (f->pos < ND) {
-				struct dent *en = names + f->pos++;
+			while ((uint)f->pos < namecap) {
+				struct dent *en = nameat(f->pos); f->pos++;
 				if (en->ino && en->dir == f->node) {
 					if(!c&&len(en->name)>31)return -36;
                     copy((char *)b, en->name, c?61:32);
-                    stamp(nodes+f->node,1);
+                    stamp(nodeat(f->node),1);
 					return 1;
 				}
 			}
@@ -1519,23 +1528,23 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 		return op==UTIMENS?-14:-1;
 	if(op==SYMLINK){
         if(ustr(b,other,PATH)<0)return -22;
-        d=walkat(base,path,1,last);if(d<1)return d;if(nodes[d].diskino&&!diskwritable)return -30;if(reserved_tree(d))return -13;
+        d=walkat(base,path,1,last);if(d<1)return d;if(NODE(d).diskino&&!diskwritable)return -30;if(reserved_tree(d))return -13;
         return newlink(base,path,other);
     }
     if(op==READLINK){
         i=walkat(base,path,2,0);if(i<1)return i;
-        if(nodes[i].type!=LNK)return -22;
-        uint n=nodes[i].size;if(n>c)n=c;
+        if(NODE(i).type!=LNK)return -22;
+        uint n=NODE(i).size;if(n>c)n=c;
         if(!c||!valid(b,n,1))return -22;
-        int r=contents(i,0,(void*)b,n);if(r>0)stamp(nodes+i,1);return r;
+        int r=contents(i,0,(void*)b,n);if(r>0)stamp(nodeat(i),1);return r;
     }
     if(op==ACCESSX){
         if(b>7)return -22;
         uint uid=cur->uid,gid=cur->gid;
         if(!(flags&MX_AT_EACCESS)){cur->uid=cur->ruid;cur->gid=cur->rgid;}
-        i=walkat(base,path,flags&MX_AT_NOFOLLOW?2:0,0);int ok=i>0 && permitted(nodes+i,b);
+        i=walkat(base,path,flags&MX_AT_NOFOLLOW?2:0,0);int ok=i>0 && permitted(nodeat(i),b);
         cur->uid=uid;cur->gid=gid;
-        if(i>0&&nodes[i].diskino&&(b&2)&&!diskwritable)return -30;
+        if(i>0&&NODE(i).diskino&&(b&2)&&!diskwritable)return -30;
         return ok?0:i<1?i:-13;
     }
     int nofollow=op==UNLINK||op==RMDIR||op==LSTATX||(op==LINK&&!(flags&MX_AT_FOLLOW))||(flags&MX_AT_NOFOLLOW);
@@ -1546,24 +1555,24 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
         if ((b & EXCL) && !(b & CREATE)) return -22;
         if ((b & EXCL) && walkat(base,path,2,0)>=1) return -17;
         if ((flags&MX_AT_DIRECTORY) && (b&CREATE)) return -22;
-        if ((flags&MX_AT_DIRECTORY) && i>0 && nodes[i].type!=DIR && nodes[i].type!=LNK) return -20;
+        if ((flags&MX_AT_DIRECTORY) && i>0 && NODE(i).type!=DIR && NODE(i).type!=LNK) return -20;
 		if ((b & ~255u) || (b & 3) == 3 || ((b & (TRUNC | APPEND)) && !(b & 3)))
 			return -22;
 		int newfile=0;
 		if (i == -2 && (b & CREATE)) {
 			d = walkat(base,path,3,last);
 			if(d<1)return d;
-            if(nodes[d].diskino&&!diskwritable)return -30;
-        if(reserved_tree(d)||!permitted(nodes+d,3))return -13;
-            if(nodes[d].diskino)i=diskcreate(d,last,REG,extended?(c&~cur->umask):0644,0);
+            if(NODE(d).diskino&&!diskwritable)return -30;
+        if(reserved_tree(d)||!permitted(nodeat(d),3))return -13;
+            if(NODE(d).diskino)i=diskcreate(d,last,REG,extended?(c&~cur->umask):0644,0);
             else i=create(d,last,REG,extended?(c&~cur->umask):0644,0,0);
-            if(i<0)return nodes[d].diskino?i:-28;
+            if(i<0)return NODE(d).diskino?i:-28;
             newfile=1;
-            if(newfile){nodes[i].uid=cur->uid;nodes[i].gid=cur->gid;}
+            if(newfile){NODE(i).uid=cur->uid;NODE(i).gid=cur->gid;}
 		}
 		if (i < 1)
 			return i;
-		struct inode *n = nodes + i;
+		struct inode *n = nodeat(i);
         if(n->type==LNK)return -40;
         if(n->diskino&&(b&3)!=RD&&!diskwritable)return -30;
         if((flags&MX_AT_DIRECTORY)&&n->type!=DIR)return -20;
@@ -1582,27 +1591,27 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 	if (op == MKFIFO) {
         if(b&~0777u||c)return -22;
         d=walkat(base,path,1,last);if(d<1)return d;
-        if(nodes[d].diskino&&!diskwritable)return -30;
-        if(reserved_tree(d)||!permitted(nodes+d,3))return -13;
+        if(NODE(d).diskino&&!diskwritable)return -30;
+        if(reserved_tree(d)||!permitted(nodeat(d),3))return -13;
         if(entry(d,last)>=0)return -17;
-        if(nodes[d].diskino){int r=diskcreate(d,last,FIFO,b&~cur->umask,0);return r<0?r:0;}
+        if(NODE(d).diskino){int r=diskcreate(d,last,FIFO,b&~cur->umask,0);return r<0?r:0;}
         i=create(d,last,FIFO,b&~cur->umask,0,0);if(i<1)return -28;
-        nodes[i].uid=cur->uid;nodes[i].gid=cur->gid;return 0;
+        NODE(i).uid=cur->uid;NODE(i).gid=cur->gid;return 0;
     }
     if (op == MKDIR || op == MKDIRMODE) {
         if (op == MKDIRMODE && (b & ~01777u)) return -22;
 		d = walkat(base,path,1,last);
 		if(d<1)return d;
-        if(nodes[d].diskino&&!diskwritable)return -30;
-        if(reserved_tree(d)||!permitted(nodes+d,3))return -13;
+        if(NODE(d).diskino&&!diskwritable)return -30;
+        if(reserved_tree(d)||!permitted(nodeat(d),3))return -13;
         if(entry(d,last)>=0)return -17;
-        if(nodes[d].diskino){int r=diskcreate(d,last,DIR,op==MKDIRMODE?(b&~cur->umask):0755,0);return r<0?r:0;}
+        if(NODE(d).diskino){int r=diskcreate(d,last,DIR,op==MKDIRMODE?(b&~cur->umask):0755,0);return r<0?r:0;}
         i=create(d,last,DIR,op==MKDIRMODE?(b&~cur->umask):0755,0,0);
-        if(i<1)return -28;nodes[i].uid=cur->uid;nodes[i].gid=cur->gid;return 0;
+        if(i<1)return -28;NODE(i).uid=cur->uid;NODE(i).gid=cur->gid;return 0;
 	}
 	if (i < 1)
 		return i;
-	struct inode *n = nodes + i;
+	struct inode *n = nodeat(i);
 	if(op==UTIMENS)return setfiletimes(i,b);
     if(op==CHROOT){
         if(cur->uid)return -1;
@@ -1611,8 +1620,8 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 
         int old=cur->cwd,oldroot=cur->root;
         n->refs+=2;cur->root=cur->cwd=i;
-        nodes[old].refs--;collect(old);
-        if(oldroot){nodes[oldroot].refs--;collect(oldroot);}
+        NODE(old).refs--;collect(old);
+        if(oldroot){NODE(oldroot).refs--;collect(oldroot);}
         return 0;
     }
 	if (op == CHDIR) {
@@ -1621,7 +1630,7 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 		int old = cur->cwd;
 		n->refs++;
 		cur->cwd = i;
-		nodes[old].refs--;
+		NODE(old).refs--;
 		collect(old);
 		return 0;
 	}
@@ -1650,30 +1659,31 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 		if(n->type!=REG&&n->type!=LNK&&n->type!=FIFO)return -13;
         if(ustr(b,other,PATH)<0)return -14;
         d=walkat(base2,other,1,last);if(d<1)return d;
-        if((nodes[d].diskino||n->diskino)&&!diskwritable)return -30;
-        if(reserved_tree(d)||!permitted(nodes+d,3))return -13;
+        if((NODE(d).diskino||n->diskino)&&!diskwritable)return -30;
+        if(reserved_tree(d)||!permitted(nodeat(d),3))return -13;
         if(entry(d,last)>=0)return -17;
-        if(nodes[d].diskino||n->diskino){if(!nodes[d].diskino||!n->diskino)return -18;return disklink(d,i,last);}
+        if(NODE(d).diskino||n->diskino){if(!NODE(d).diskino||!n->diskino)return -18;return disklink(d,i,last);}
         return attach(d,i,last)>0?0:-28;
 	}
 	if (op == UNLINK || op == RMDIR) {
         if(n->diskino&&!diskwritable)return -30;
 		d = walkat(base,path,1,last);
-        if(d<1 || reserved_tree(d) || (n->type==DIR&&reserved_tree(i)))return -13;
-		if (d < 1 || !permitted(nodes+d,3) || (e = entry(d, last)) < 0 || names[e].ino != i)
-			return -1;
+        if(d<1)return d;
+        if(reserved_tree(d) || (n->type==DIR&&reserved_tree(i)))return -13;
+		if (!permitted(nodeat(d),3))return -13;
+        if((e = entry(d, last)) < 0 || ENT(e).ino != i)return -2;
 		if(!mayremove(d,i))return -13;
-        if(d==1&&nodes[1].diskino&&(n->type==DIR||eq(last,".kinix-root")||eq(last,".minixel-root")))return -16;
+        if(d==1&&NODE(1).diskino&&(n->type==DIR||eq(last,".kinix-root")||eq(last,".minixel-root")))return -16;
 		if (op == RMDIR) {
 			if (n->type != DIR)return -20;
             if(n->refs)return -16;
-			for (int j = 0; j < ND; j++)
-				if (names[j].ino && names[j].dir == i)
+			for (uint j = 0; j < namecap; j++)
+				if (ENT(j).ino && ENT(j).dir == i)
 					return -39;
 		} else if (n->type == DIR)
 			return -21;
         if(n->diskino){
-            if(!nodes[d].diskino)return -16;
+            if(!NODE(d).diskino)return -16;
             return diskremove(d,i,e,last);
         }
         detach(e);
@@ -1687,8 +1697,8 @@ struct saved {
 	uint size;
 	char name[32];
 };
-static ushort savedid[NN];
-static uchar savedent[ND];
+static ushort savedid[NMAX];
+static uchar savedent[EMAX];
 int snapshot(int saving)
 {
 	char data[256];
@@ -1704,11 +1714,11 @@ int snapshot(int saving)
 		int changed;
 		do {
 			changed = 0;
-			for (int e = 0; e < ND; e++) {
-				struct dent *d = names + e;
+			for (uint e = 0; e < namecap; e++) {
+				struct dent *d = nameat(e);
 				if (!d->ino || !savedid[d->dir] || savedent[e])
 					continue;
-				struct inode *n = nodes + d->ino;
+				struct inode *n = nodeat(d->ino);
 				if (n->type != REG && n->type != DIR && n->type!=LNK && n->type!=FIFO)
 					return -1;
 				memset(&rec, 0, sizeof(rec));
@@ -1744,7 +1754,7 @@ int snapshot(int saving)
 	}
 	savedid[1] = home;
     loading_times=1;
-	for (int k = 0; k <= ND; k++) {
+	for (uint k = 0; k <= EMAX; k++) {
 		if (storageio(&rec, sizeof(rec)) < 0)
 			break;
 		if (!rec.id) {
@@ -1752,8 +1762,8 @@ int snapshot(int saving)
 			if (storagefinished()){loading_times=0;return 0;}
 			break;
 		}
-		if (rec.id >= NN || rec.dir >= next || !rec.dir
-		    || nodes[savedid[rec.dir]].type != DIR || rec.mode > ((rec.type&0x3fff)==DIR?01777:0777)
+		if (rec.id >= NMAX || rec.dir >= next || !rec.dir
+		    || NODE(savedid[rec.dir]).type != DIR || rec.mode > ((rec.type&0x3fff)==DIR?01777:0777)
 		    || !*rec.name)
 			break;
 		char fullname[61]={0};memcpy(fullname,rec.name,32);
@@ -1775,7 +1785,7 @@ int snapshot(int saving)
         }
         int d = savedid[rec.dir], i;
 		if (!rec.type) {
-			if (rec.id >= next || (nodes[savedid[rec.id]].type != REG && nodes[savedid[rec.id]].type!=LNK && nodes[savedid[rec.id]].type!=FIFO) || rec.size
+			if (rec.id >= next || (NODE(savedid[rec.id]).type != REG && NODE(savedid[rec.id]).type!=LNK && NODE(savedid[rec.id]).type!=FIFO) || rec.size
 			    || attach(d, savedid[rec.id], fullname) < 0)
 				break;
 			i = savedid[rec.id];
@@ -1786,10 +1796,12 @@ int snapshot(int saving)
 			i = create(d, fullname, rec.type, rec.mode, 0, 0);
 			if (i < 0)
 				break;
-			nodes[i].uid=ids[0];nodes[i].gid=ids[1];memcpy(nodes[i].time,times,sizeof(times));
+			NODE(i).uid=ids[0];NODE(i).gid=ids[1];memcpy(NODE(i).time,times,sizeof(times));
             savedid[next++] = i;
 		}
 		int e = entry(d, fullname);
+		if (e < 0)
+			goto bad;
 		savedent[e] = 1;
 		for (uint off = 0; off < rec.size;) {
 			uint m = rec.size - off;
@@ -1798,15 +1810,15 @@ int snapshot(int saving)
 			uchar *p = (void *)page();
 			if (!p)
 				goto bad;
-			if (putpage(nodes+i,off/PAGE,p)<0) { release(p); goto bad; }
+			if (putpage(nodeat(i),off/PAGE,p)<0) { release(p); goto bad; }
 			if (storageio(p, m) < 0)
 				goto bad;
             if(rec.type==LNK){for(uint j=0;j<m;j++)if(!p[j])goto bad;}
 			off += m;
-			nodes[i].size = off;
+			NODE(i).size = off;
 		}
 	}
-      bad:for (int e = 0; e < ND; e++)
+      bad:for (uint e = 0; e < namecap; e++)
 		if (savedent[e])
 			detach(e);
     loading_times=0;
@@ -1815,8 +1827,8 @@ int snapshot(int saving)
 
 int vfsmeta(int node,struct vfsmeta *m)
 {
-	if(node<1||node>=NN||!nodes[node].type)return -1;
-	struct inode *n=nodes+node;
+	if(node<1||(uint)node>=nodecap||!NODE(node).type)return -1;
+	struct inode *n=nodeat(node);
 	m->type=n->type;m->mode=n->mode;m->size=(uint)n->size;
 	m->uid=n->uid;m->gid=n->gid;
 	m->atime=n->time[0].lo;m->mtime=n->time[1].lo;m->ctime=n->time[2].lo;
@@ -1826,12 +1838,12 @@ int vfsmeta(int node,struct vfsmeta *m)
 int vfsdir(int dir,int index,char *name,int *node)
 {
 	if(index<0)return -1;
-	for(int j=0;j<ND;j++){
-		if(!names[j].ino||names[j].dir!=dir)continue;
+	for(uint j=0;j<namecap;j++){
+		if(!ENT(j).ino||ENT(j).dir!=dir)continue;
 		if(index--==0){
 			int k=0;
-			while(k<60&&names[j].name[k]){name[k]=names[j].name[k];k++;}
-			name[k]=0;*node=names[j].ino;
+			while(k<60&&ENT(j).name[k]){name[k]=ENT(j).name[k];k++;}
+			name[k]=0;*node=ENT(j).ino;
 			return 1;
 		}
 	}
@@ -1857,7 +1869,7 @@ static int minixnode(int dir,const char *name,uint id,const struct minixino *ino
 {
     int type;
     switch(ino->mode&0170000){case 0100000:type=REG;break;case 0040000:type=DIR;break;case 0120000:type=LNK;break;case 0010000:type=FIFO;break;default:return -38;}
-    if(ino->size>PAGES*PAGE||(type==DIR&&(ino->size%64||ino->size>ND*64u))||
+    if(ino->size>PAGES*PAGE||(type==DIR&&(ino->size%64||ino->size>EMAX*64u))||
        (type==LNK&&(!ino->size||ino->size>=PATH))||(type==FIFO&&ino->size))return -38;
     if(type==LNK){
         char target[PATH];
@@ -1866,7 +1878,7 @@ static int minixnode(int dir,const char *name,uint id,const struct minixino *ino
     }
     int node=create(dir,name,type,ino->mode&01777,0,0);
     if(node<0)return -28;
-    struct inode *n=nodes+node;n->diskino=id;n->disklinks=ino->links;
+    struct inode *n=nodeat(node);n->diskino=id;n->disklinks=ino->links;
     n->uid=ino->uid;n->gid=ino->gid;n->size=ino->size;
     n->time[0]=(struct mxtime){ino->atime,0,0};
     n->time[1]=(struct mxtime){ino->mtime,0,0};
@@ -1881,11 +1893,10 @@ int minixmount(uint sectors,int (*readsector)(uint,void *))
     if(minixinode(&minixvolume,1,&ino)<0)return -5;
     int root=minixnode(1,"kinix",1,&ino);if(root<0)return root;
 
-    for(;;){
-        int d=0;
-        for(int i=2;i<NN;i++)if(nodes[i].diskino&&nodes[i].type==DIR&&!nodes[i].aux){d=i;break;}
-        if(!d)break;
-        struct inode *dn=nodes+d;dn->aux=1;
+    for(uint d=2;d<nodecap;d++){
+        struct inode *dn=nodeat(d);
+        if(!dn->diskino||dn->type!=DIR||dn->aux)continue;
+        dn->aux=1;
         struct minixino di;
         if(minixinode(&minixvolume,dn->diskino,&di)<0){r=-5;goto fail;}
         int dot=0,dotdot=0;
@@ -1897,20 +1908,21 @@ int minixmount(uint sectors,int (*readsector)(uint,void *))
             uint k=0;while(k<60&&ent[4+k]){name[k]=ent[4+k];if(name[k]=='/'){r=-5;goto fail;}k++;}name[k]=0;
             if(!k){r=-5;goto fail;}
             if(eq(name,".")){if(dot++||id!=dn->diskino){r=-5;goto fail;}continue;}
-            if(eq(name,"..")){uint expect=d==root?1:nodes[parent(d)].diskino;if(dotdot++||id!=expect){r=-5;goto fail;}continue;}
+            if(eq(name,"..")){uint expect=d==root?1:NODE(parent(d)).diskino;if(dotdot++||id!=expect){r=-5;goto fail;}continue;}
             if(entry(d,name)>=0){r=-5;goto fail;}
-            int existing=0;
-            for(int i=2;i<NN;i++)if(nodes[i].diskino==id){existing=i;break;}
-            if(existing){if(nodes[existing].type==DIR){r=-5;goto fail;}if(attach(d,existing,name)<0){r=-28;goto fail;}continue;}
             if(minixinode(&minixvolume,id,&ino)<0){r=-5;goto fail;}
+            int existing=0;
+            if((ino.mode&0170000)!=0040000&&ino.links>1)
+                for(uint i=2;i<nodecap;i++)if(NODE(i).diskino==id){existing=i;break;}
+            if(existing){if(NODE(existing).type==DIR){r=-5;goto fail;}if(attach(d,existing,name)<0){r=-28;goto fail;}continue;}
             r=minixnode(d,name,id,&ino);if(r<0)goto fail;
         }
         if(!dot||!dotdot){r=-5;goto fail;}
     }
-    for(int i=2;i<NN;i++)if(nodes[i].diskino){
-        struct inode *n=nodes+i;
+    for(uint i=2;i<nodecap;i++)if(NODE(i).diskino){
+        struct inode *n=nodeat(i);
         if(n->type==DIR){
-            uint links=2;for(int j=0;j<ND;j++)if(names[j].ino&&names[j].dir==i&&nodes[names[j].ino].type==DIR)links++;
+            uint links=2;for(uint j=0;j<namecap;j++)if(ENT(j).ino&&ENT(j).dir==(int)i&&NODE(ENT(j).ino).type==DIR)links++;
             if(links!=n->disklinks){r=-5;goto fail;}
         }else if((uint)n->links!=n->disklinks){r=-5;goto fail;}
         n->aux=0;
@@ -1918,7 +1930,7 @@ int minixmount(uint sectors,int (*readsector)(uint,void *))
     diskcontents=minixcontents;return 0;
 fail:
 
-    for(int i=0;i<ND;i++)if(names[i].ino&&nodes[names[i].ino].diskino)detach(i);
+    for(uint i=0;i<namecap;i++)if(ENT(i).ino&&NODE(ENT(i).ino).diskino)detach(i);
     memset(&minixvolume,0,sizeof(minixvolume));return r;
 }
 
@@ -1928,41 +1940,41 @@ fail:
 
 static void discardtree(int id)
 {
-    for(int j=0;j<ND;j++)if(names[j].ino&&names[j].dir==id){
-        if(nodes[names[j].ino].type==DIR)discardtree(names[j].ino);
+    for(uint j=0;j<namecap;j++)if(ENT(j).ino&&ENT(j).dir==id){
+        if(NODE(ENT(j).ino).type==DIR)discardtree(ENT(j).ino);
         detach(j);
     }
 }
 int minixroot(void)
 {
     int e=entry(1,"kinix");if(e<0)return 0;
-    int root=names[e].ino;
-    if(nodes[root].diskino!=1||(entry(root,".kinix-root")<0&&entry(root,".minixel-root")<0))return 0;
+    int root=ENT(e).ino;
+    if(NODE(root).diskino!=1||(entry(root,".kinix-root")<0&&entry(root,".minixel-root")<0))return 0;
     const char *dirs[]={"bin","etc","home","usr","var","tmp",0};
     const char *pseudo[]={"dev","kern","proc",0};
     for(int j=0;dirs[j];j++){
-        int x=entry(root,dirs[j]);if(x<0||nodes[names[x].ino].type!=DIR)return -5;
+        int x=entry(root,dirs[j]);if(x<0||NODE(ENT(x).ino).type!=DIR)return -5;
     }
-    {int x=entry(root,"kinix");if(x<0)x=entry(root,"minixel");if(x<0||nodes[names[x].ino].type!=DIR)return -5;}
-    int bin=names[entry(root,"bin")].ino;
+    {int x=entry(root,"kinix");if(x<0)x=entry(root,"minixel");if(x<0||NODE(ENT(x).ino).type!=DIR)return -5;}
+    int bin=ENT(entry(root,"bin")).ino;
     const char *programs[]={"init","sh",0};
     for(int j=0;programs[j];j++){
-        int x=entry(bin,programs[j]);if(x<0||nodes[names[x].ino].type!=REG||!(nodes[names[x].ino].mode&0100))return -5;
+        int x=entry(bin,programs[j]);if(x<0||NODE(ENT(x).ino).type!=REG||!(NODE(ENT(x).ino).mode&0100))return -5;
     }
     for(int j=0;pseudo[j];j++){
         int old=entry(1,pseudo[j]),x=entry(root,pseudo[j]);
-        if(old<0||nodes[names[old].ino].type!=DIR)return -5;
-        if(x>=0){int id=names[x].ino;if(nodes[id].type!=DIR)return -5;
-            for(int k=0;k<ND;k++)if(names[k].ino&&names[k].dir==id)return -5;}
+        if(old<0||NODE(ENT(old).ino).type!=DIR)return -5;
+        if(x>=0){int id=ENT(x).ino;if(NODE(id).type!=DIR)return -5;
+            for(uint k=0;k<namecap;k++)if(ENT(k).ino&&ENT(k).dir==id)return -5;}
     }
-    for(int j=0;j<ND;j++)if(names[j].ino&&names[j].dir==1&&j!=e){
-        int keep=0;for(int k=0;pseudo[k];k++)if(eq(names[j].name,pseudo[k]))keep=1;
-        if(!keep){if(nodes[names[j].ino].type==DIR)discardtree(names[j].ino);detach(j);}
+    for(uint j=0;j<namecap;j++)if(ENT(j).ino&&ENT(j).dir==1&&(int)j!=e){
+        int keep=0;for(int k=0;pseudo[k];k++)if(eq(ENT(j).name,pseudo[k]))keep=1;
+        if(!keep){if(NODE(ENT(j).ino).type==DIR)discardtree(ENT(j).ino);detach(j);}
     }
     for(int j=0;pseudo[j];j++){int x=entry(root,pseudo[j]);if(x>=0)detach(x);}
-    nodes[1]=nodes[root];nodes[1].links=1;
-    for(int j=0;j<ND;j++)if(names[j].ino&&names[j].dir==root)names[j].dir=1;
-    names[e].ino=0;memset(nodes+root,0,sizeof(nodes[root]));
+    NODE(1)=NODE(root);NODE(1).links=1;
+    for(uint j=0;j<namecap;j++)if(ENT(j).ino&&ENT(j).dir==root)ENT(j).dir=1;
+    ENT(e).ino=0;memset(nodeat(root),0,sizeof(NODE(root)));
     return 1;
 }
 
@@ -1983,7 +1995,7 @@ static int minixfinish(int r)
 }
 static void minixrefresh(int id,const struct minixino *ino)
 {
-    struct inode *n=nodes+id;
+    struct inode *n=nodeat(id);
     n->mode=ino->mode&01777;if(n->type!=FIFO)n->size=ino->size;n->disklinks=ino->links;
     n->uid=ino->uid;n->gid=ino->gid;
     n->time[0]=(struct mxtime){ino->atime,0,0};
@@ -1997,25 +2009,25 @@ static void minixstamp(struct minixino *ino,int data)
 static int minixvwrite(int id,uint off,const void *data,uint n)
 {
     struct minixino ino;
-    if(nodes[id].type!=REG)return -22;
+    if(NODE(id).type!=REG)return -22;
     if(off>PAGES*PAGE||n>PAGES*PAGE-off||off>minixvolume.maxsize||n>minixvolume.maxsize-off)return -27;
-    if(minixinode(&minixvolume,nodes[id].diskino,&ino)<0)return -5;
+    if(minixinode(&minixvolume,NODE(id).diskino,&ino)<0)return -5;
     uint need=0;int r=minixneed(&minixvolume,&ino,off,n,&need);if(r<0)return r;
     r=minixspace(&minixvolume,0,need);if(r<0)return r;
     r=minixstart();if(r<0)return r;
     r=minixwrite(&minixvolume,&ino,off,data,n);
-    if(!r){minixstamp(&ino,1);r=minixsave(&minixvolume,nodes[id].diskino,&ino);}
+    if(!r){minixstamp(&ino,1);r=minixsave(&minixvolume,NODE(id).diskino,&ino);}
     r=minixfinish(r);if(r<0)return r;
     minixrefresh(id,&ino);return n;
 }
 static int minixvresize(int id,uint size)
 {
     struct minixino ino;
-    if(nodes[id].type!=REG||size>PAGES*PAGE||size>minixvolume.maxsize)return -22;
-    if(minixinode(&minixvolume,nodes[id].diskino,&ino)<0)return -5;
+    if(NODE(id).type!=REG||size>PAGES*PAGE||size>minixvolume.maxsize)return -22;
+    if(minixinode(&minixvolume,NODE(id).diskino,&ino)<0)return -5;
     int r=minixstart();if(r<0)return r;
     r=minixresize(&minixvolume,&ino,size);
-    if(!r){minixstamp(&ino,1);r=minixsave(&minixvolume,nodes[id].diskino,&ino);}
+    if(!r){minixstamp(&ino,1);r=minixsave(&minixvolume,NODE(id).diskino,&ino);}
     r=minixfinish(r);if(!r)minixrefresh(id,&ino);return r;
 }
 static int minixvcreate(int dir,const char *name,int type,int mode,const char *target)
@@ -2023,9 +2035,9 @@ static int minixvcreate(int dir,const char *name,int type,int mode,const char *t
     struct minixino parent,ino={0};uint id;
     if(cur->uid>65535||cur->gid>65535)return -22;
     if(type!=DIR&&type!=REG&&type!=LNK&&type!=FIFO)return -38;
-    if(minixinode(&minixvolume,nodes[dir].diskino,&parent)<0)return -5;
+    if(minixinode(&minixvolume,NODE(dir).diskino,&parent)<0)return -5;
     if(type==DIR&&parent.links==65535)return -28;
-    uint need=(type==DIR||type==LNK);int r=minixdirneed(&minixvolume,&parent,&need,ND*64u);if(r<0)return r;
+    uint need=(type==DIR||type==LNK);int r=minixdirneed(&minixvolume,&parent,&need,EMAX*64u);if(r<0)return r;
     r=minixspace(&minixvolume,1,need);if(r<0)return r;
     int v=create(dir,name,type,mode,0,0);if(v<0)return -28;
     ino.mode=(type==DIR?0040000:type==LNK?0120000:type==FIFO?0010000:0100000)|mode;
@@ -2035,104 +2047,104 @@ static int minixvcreate(int dir,const char *name,int type,int mode,const char *t
     r=minixallocino(&minixvolume,&ino,&id);
     if(!r&&type==DIR){
         r=minixdiradd(&minixvolume,&ino,".",id);
-        if(!r)r=minixdiradd(&minixvolume,&ino,"..",nodes[dir].diskino);
+        if(!r)r=minixdiradd(&minixvolume,&ino,"..",NODE(dir).diskino);
         if(!r)parent.links++;
     }
     if(!r&&type==LNK)r=minixwrite(&minixvolume,&ino,0,target,len(target));
     if(!r)r=minixsave(&minixvolume,id,&ino);
     if(!r)r=minixdiradd(&minixvolume,&parent,name,id);
-    if(!r){minixstamp(&parent,1);r=minixsave(&minixvolume,nodes[dir].diskino,&parent);}
+    if(!r){minixstamp(&parent,1);r=minixsave(&minixvolume,NODE(dir).diskino,&parent);}
     r=minixfinish(r);if(r<0){detach(entry(dir,name));return r;}
-    nodes[v].diskino=id;minixrefresh(v,&ino);minixrefresh(dir,&parent);return v;
+    NODE(v).diskino=id;minixrefresh(v,&ino);minixrefresh(dir,&parent);return v;
 }
 
 
 static int minixunlinkino(int id,struct minixino *ino)
 {
-    if(ino->links){minixstamp(ino,0);return minixsave(&minixvolume,nodes[id].diskino,ino);}
-    if(nodes[id].refs){
-        int r=minixsave(&minixvolume,nodes[id].diskino,ino);
+    if(ino->links){minixstamp(ino,0);return minixsave(&minixvolume,NODE(id).diskino,ino);}
+    if(NODE(id).refs){
+        int r=minixsave(&minixvolume,NODE(id).diskino,ino);
         if(!r)diskorphans++;
         return r;
     }
 
 
-    int r=minixsave(&minixvolume,nodes[id].diskino,ino);
+    int r=minixsave(&minixvolume,NODE(id).diskino,ino);
     if(r<0)return r;
-    return minixdropino(&minixvolume,nodes[id].diskino,ino);
+    return minixdropino(&minixvolume,NODE(id).diskino,ino);
 }
 static void minixvcollect(int id)
 {
     if(!diskorphans||!diskwritable)return;
     struct minixino ino;
-    int r=minixinode(&minixvolume,nodes[id].diskino,&ino);
+    int r=minixinode(&minixvolume,NODE(id).diskino,&ino);
     if(!r&&ino.links)r=-5;
-    if(!r)r=minixdropino(&minixvolume,nodes[id].diskino,&ino);
+    if(!r)r=minixdropino(&minixvolume,NODE(id).diskino,&ino);
     diskorphans--;
     minixfinish(r);
 }
 static int minixvremove(int dir,int id,int ent,const char *name)
 {
     struct minixino parent,ino;
-    if(minixinode(&minixvolume,nodes[dir].diskino,&parent)<0||minixinode(&minixvolume,nodes[id].diskino,&ino)<0)return -5;
-    if(!ino.links||(nodes[id].type==DIR&&(ino.links!=2||parent.links<3)))return -5;
+    if(minixinode(&minixvolume,NODE(dir).diskino,&parent)<0||minixinode(&minixvolume,NODE(id).diskino,&ino)<0)return -5;
+    if(!ino.links||(NODE(id).type==DIR&&(ino.links!=2||parent.links<3)))return -5;
     int r=minixstart();if(r<0)return r;
-    r=minixdirdel(&minixvolume,&parent,name,nodes[id].diskino);
+    r=minixdirdel(&minixvolume,&parent,name,NODE(id).diskino);
     if(!r){
-        if(nodes[id].type==DIR){parent.links--;ino.links=0;}else ino.links--;
+        if(NODE(id).type==DIR){parent.links--;ino.links=0;}else ino.links--;
         r=minixunlinkino(id,&ino);
     }
-    if(!r){minixstamp(&parent,1);r=minixsave(&minixvolume,nodes[dir].diskino,&parent);}
+    if(!r){minixstamp(&parent,1);r=minixsave(&minixvolume,NODE(dir).diskino,&parent);}
     r=minixfinish(r);if(r<0)return r;
     minixrefresh(dir,&parent);minixrefresh(id,&ino);
-    if(!nodes[id].refs&&!ino.links)nodes[id].diskino=0;
+    if(!NODE(id).refs&&!ino.links)NODE(id).diskino=0;
     detach(ent);return 0;
 }
 static int minixvlink(int dir,int id,const char *name)
 {
     struct minixino parent,ino;
-    if(minixinode(&minixvolume,nodes[dir].diskino,&parent)<0||minixinode(&minixvolume,nodes[id].diskino,&ino)<0)return -5;
+    if(minixinode(&minixvolume,NODE(dir).diskino,&parent)<0||minixinode(&minixvolume,NODE(id).diskino,&ino)<0)return -5;
     if(ino.links==65535)return -28;
-    uint need=0;int r=minixdirneed(&minixvolume,&parent,&need,ND*64u);if(r<0)return r;
+    uint need=0;int r=minixdirneed(&minixvolume,&parent,&need,EMAX*64u);if(r<0)return r;
     r=minixspace(&minixvolume,0,need);if(r<0)return r;
     if(attach(dir,id,name)<0)return -28;
     r=minixstart();if(r<0){detach(entry(dir,name));return r;}
-    ino.links++;minixstamp(&ino,0);r=minixsave(&minixvolume,nodes[id].diskino,&ino);
-    if(!r)r=minixdiradd(&minixvolume,&parent,name,nodes[id].diskino);
-    if(!r){minixstamp(&parent,1);r=minixsave(&minixvolume,nodes[dir].diskino,&parent);}
+    ino.links++;minixstamp(&ino,0);r=minixsave(&minixvolume,NODE(id).diskino,&ino);
+    if(!r)r=minixdiradd(&minixvolume,&parent,name,NODE(id).diskino);
+    if(!r){minixstamp(&parent,1);r=minixsave(&minixvolume,NODE(dir).diskino,&parent);}
     r=minixfinish(r);if(r<0){detach(entry(dir,name));return r;}
     minixrefresh(dir,&parent);minixrefresh(id,&ino);return 0;
 }
 static int minixvmove(int src,int dst,int ent,int replace,const char *from,const char *to)
 {
-    struct minixino a,b,ino,v;int id=names[ent].ino, victim=replace>=0?names[replace].ino:0;
-    if(minixinode(&minixvolume,nodes[src].diskino,&a)<0||minixinode(&minixvolume,nodes[id].diskino,&ino)<0)return -5;
-    if(src!=dst&&minixinode(&minixvolume,nodes[dst].diskino,&b)<0)return -5;
+    struct minixino a,b,ino,v;int id=ENT(ent).ino, victim=replace>=0?ENT(replace).ino:0;
+    if(minixinode(&minixvolume,NODE(src).diskino,&a)<0||minixinode(&minixvolume,NODE(id).diskino,&ino)<0)return -5;
+    if(src!=dst&&minixinode(&minixvolume,NODE(dst).diskino,&b)<0)return -5;
     struct minixino *target=src==dst?&a:&b;
-    int directory=nodes[id].type==DIR;
-    if(victim&&minixinode(&minixvolume,nodes[victim].diskino,&v)<0)return -5;
+    int directory=NODE(id).type==DIR;
+    if(victim&&minixinode(&minixvolume,NODE(victim).diskino,&v)<0)return -5;
     if(directory&&(a.links<3||(src!=dst&&target->links==65535&&!victim)))return -28;
     if(victim&&(!v.links||(directory&&(v.links!=2||target->links<3))))return -5;
-    if(!victim&&src!=dst){uint need=0;int r=minixdirneed(&minixvolume,target,&need,ND*64u);if(r<0)return r;
+    if(!victim&&src!=dst){uint need=0;int r=minixdirneed(&minixvolume,target,&need,EMAX*64u);if(r<0)return r;
         r=minixspace(&minixvolume,0,need);if(r<0)return r;}
     int r=minixstart();if(r<0)return r;
     if(victim){
-        r=minixdirdel(&minixvolume,target,to,nodes[victim].diskino);
+        r=minixdirdel(&minixvolume,target,to,NODE(victim).diskino);
         if(!r){if(directory){target->links--;v.links=0;}else v.links--;r=minixunlinkino(victim,&v);}
     }
-    if(!r)r=minixdirdel(&minixvolume,&a,from,nodes[id].diskino);
-    if(!r)r=minixdiradd(&minixvolume,target,to,nodes[id].diskino);
+    if(!r)r=minixdirdel(&minixvolume,&a,from,NODE(id).diskino);
+    if(!r)r=minixdiradd(&minixvolume,target,to,NODE(id).diskino);
     if(!r&&directory&&src!=dst){
-        r=minixdirdel(&minixvolume,&ino,"..",nodes[src].diskino);
-        if(!r)r=minixdiradd(&minixvolume,&ino,"..",nodes[dst].diskino);
+        r=minixdirdel(&minixvolume,&ino,"..",NODE(src).diskino);
+        if(!r)r=minixdiradd(&minixvolume,&ino,"..",NODE(dst).diskino);
         if(!r){a.links--;b.links++;}
     }
-    if(!r){minixstamp(&a,1);r=minixsave(&minixvolume,nodes[src].diskino,&a);}
-    if(!r&&src!=dst){minixstamp(&b,1);r=minixsave(&minixvolume,nodes[dst].diskino,&b);}
-    if(!r){minixstamp(&ino,0);r=minixsave(&minixvolume,nodes[id].diskino,&ino);}
+    if(!r){minixstamp(&a,1);r=minixsave(&minixvolume,NODE(src).diskino,&a);}
+    if(!r&&src!=dst){minixstamp(&b,1);r=minixsave(&minixvolume,NODE(dst).diskino,&b);}
+    if(!r){minixstamp(&ino,0);r=minixsave(&minixvolume,NODE(id).diskino,&ino);}
     r=minixfinish(r);if(r<0)return r;
-    if(victim){minixrefresh(victim,&v);if(!nodes[victim].refs&&!v.links)nodes[victim].diskino=0;detach(replace);}
-    names[ent].dir=dst;copy(names[ent].name,to,sizeof(names[ent].name));
+    if(victim){minixrefresh(victim,&v);if(!NODE(victim).refs&&!v.links)NODE(victim).diskino=0;detach(replace);}
+    ENT(ent).dir=dst;copy(ENT(ent).name,to,sizeof(ENT(ent).name));
     minixrefresh(src,&a);if(src!=dst)minixrefresh(dst,&b);minixrefresh(id,&ino);return 0;
 }
 static int minixvmeta(int id,uint mode,uint uid,uint gid,const struct mxtime *times)
@@ -2140,12 +2152,12 @@ static int minixvmeta(int id,uint mode,uint uid,uint gid,const struct mxtime *ti
     struct minixino ino;
     if(uid>65535||gid>65535)return -22;
     if(times&&(times[0].hi||times[1].hi||times[2].hi))return -75;
-    if(minixinode(&minixvolume,nodes[id].diskino,&ino)<0)return -5;
+    if(minixinode(&minixvolume,NODE(id).diskino,&ino)<0)return -5;
     ino.mode=(ino.mode&0170000)|mode;ino.uid=uid;ino.gid=gid;
     if(times){ino.atime=times[0].lo;ino.mtime=times[1].lo;ino.ctime=times[2].lo;}
     else minixstamp(&ino,0);
     int r=minixstart();if(r<0)return r;
-    r=minixfinish(minixsave(&minixvolume,nodes[id].diskino,&ino));
+    r=minixfinish(minixsave(&minixvolume,NODE(id).diskino,&ino));
     if(!r)minixrefresh(id,&ino);
     return r;
 }
