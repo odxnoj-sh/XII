@@ -484,11 +484,9 @@ try:
         test("RTL8139 networking",lambda:network(Guest,tmp,expect,includes))
         from wmtest import graphical, resolutions
         with tempfile.TemporaryDirectory(dir='build') as graphics_tmp:
-            test('8 MiB: framebuffer, PS/2 input, master-stack tiling, Super shortcuts, maximize, minimize, close, shell, scrolling and resource cleanup',lambda:graphical(Guest,graphics_tmp,8,'dist/screenshots'))
-        with tempfile.TemporaryDirectory(dir='build') as graphics_tmp:
-            test('8 MiB: four tiled xsh windows and cleanup',lambda:graphical(Guest,graphics_tmp,8,'dist/screenshots'))
+            test('8 MiB: framebuffer, paw cursor, overlapping windows, focus, move, resize, menu, hide/restore, delete and cleanup',lambda:graphical(Guest,graphics_tmp,8,'dist/screenshots'))
         with tempfile.TemporaryDirectory(dir='build') as mode_tmp:
-            test('32 MiB: selected VGA modes, integer-scaled glyphs, tiling and resource cleanup',lambda:resolutions(Guest,mode_tmp,'dist/screenshots'))
+            test('8 MiB: 640x480 and 320x240 logical screens, boundaries and cleanup',lambda:resolutions(Guest,mode_tmp,'dist/screenshots'))
         test('8 MiB boots, explicit commits, hardlink restore, damaged-bank fallback and unrecognized disk protection',persist)
         test('8 MiB snapshot rejects missing /home and keeps the previous generation',missing_home)
         test('live ISO install writes a bootable disk, removes setup-kinix and preserves the installed root',live_install)
