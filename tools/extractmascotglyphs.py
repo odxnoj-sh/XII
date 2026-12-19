@@ -13,7 +13,7 @@ This script renders each required code point from that file with
 FreeType (via Pillow) at 16px, baseline at row 14 of the 16-row cell
 (matching the Sony fork's FONT_ASCENT=14), and thresholds coverage
 at 96/255 to a 1-bit bitmap. Direct 16px rendering was measured
-against the grayscale host rendering; 96/255 is within a few percent
+against the grayscale host rendering; 64/255 keeps the thin strokes of the mascot glyphs
 of the coverage-optimal threshold (128/255) and keeps the small
 halfwidth rings intact. Glyphs whose ink exceeds the 16-row cell (the fullwidth
 paren) are re-rendered at 15px so the whole curve fits the cell.
@@ -42,7 +42,7 @@ def main():
         "# Extracted 2026-12-15 from VL-Gothic-Regular.ttf (the fontconfig",
         "# fallback urxvt selects for every code point below; Sony Fixed",
         "# itself has no glyphs for them) rendered with FreeType at 16px,",
-        "# baseline row 14, coverage thresholded at 96/255. Not hand-drawn.",
+        "# baseline row 14, coverage thresholded at 64/255. Not hand-drawn.",
         "# Regenerate with tools/extractmascotglyphs.py (system font + Pillow).",
     ]
     for cp in codepoints:
@@ -64,7 +64,7 @@ def main():
         lines.append(f"# unicode U+{cp:04X} cells={cells}")
         ink = 0
         for y in range(16):
-            row = ''.join('#' if pixels[x, y] > 96 else '.' for x in range(cells * 8))
+            row = ''.join('#' if pixels[x, y] > 64 else '.' for x in range(cells * 8))
             ink += row.count('#')
             lines.append(row)
         if not ink:

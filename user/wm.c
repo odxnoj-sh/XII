@@ -1,7 +1,7 @@
 #include "u.h"
 #include "../font/unicode.h"
 static int W=640,H=480,scale=0,COLS=106;
-static int termfont=0,termw=6,termh=10,inkw=5,inkh=7;
+static int termfont=1,termw=8,termh=18,inkw=8,inkh=16;
 static uchar imported[95*24*2];
 static int uifont=3,uiw=8,uih=16,termexplicit,uiexplicit;
 static uchar uiimported[95*24*2];
@@ -113,7 +113,7 @@ static void termglyph(int x,int y,int c,int color){
 	int mag=termscale?termscale:scale;
 	if(termfont==0){
 		const uchar *g=_binary_build_font_start+(c-32)*16;
-		for(int j=0;j<7;j++){uchar bits=g[1+2*j]<<1;bitmaprow(x,y+j*mag,&bits,5,color,mag);}
+		for(int j=0;j<7;j++){uchar bits=g[1+2*j]<<1;bitmaprow(x,y+4*mag+j*mag,&bits,5,color,mag);}
 		return;
 	}
 	for(int j=0;j<inkh;j++){
@@ -161,25 +161,16 @@ static void termglyph_cp(int x,int y,unsigned cp,int cells,int color){
 	if(!cells)return;
 	int mag=termscale?termscale:scale;
 	const struct mxuglyph *g=mx_unicode_find(_binary_build_unicodefont_start,cp);
-	int rows=termfont==0?10:16;
-	int gw=g->cells<cells?g->cells:cells;
+	int gw=g&&g->cells<cells?g->cells:cells;
 	if(g){
-		int top=16,bottom=-1;
-		for(int j=0;j<16;j++)for(int i=0;i<gw*8;i++)
-			if((g->bits[j*2+i/8]>>(7-i%8))&1){if(j<top)top=j;if(j>bottom)bottom=j;}
-		int off=bottom<top?0:top+(bottom-top+1)/2-rows/2;
-		for(int j=0;j<rows;j++){
-			int src=off+j;
-			if(src<0||src>=16)continue;
-			bitmaprow(x,y+j*mag,g->bits+src*2,gw*8,color,mag);
-		}
+		for(int j=0;j<16;j++)bitmaprow(x,y+j*mag,g->bits+j*2,gw*8,color,mag);
 		return;
 	}
-	for(int j=0;j<rows;j++){
+	for(int j=0;j<16;j++){
 		unsigned char rowb[2];
-		if(cells==2){rowb[0]=(j==0||j==rows-1)?0xff:0x80;rowb[1]=(j==0||j==rows-1)?0xff:0x01;}
-		else{rowb[0]=(j==0||j==rows-1)?0xff:0x81;rowb[1]=0;}
-		bitmaprow(x,y+j*mag,rowb,termfont==0?cells*4:cells*8,color,mag);
+		if(cells==2){rowb[0]=(j==0||j==15)?0xff:0x80;rowb[1]=(j==0||j==15)?0xff:0x01;}
+		else{rowb[0]=(j==0||j==15)?0xff:0x81;rowb[1]=0;}
+		bitmaprow(x,y+j*mag,rowb,cells*8,color,mag);
 	}
 }
 static void termrender(int x,int y,const char *row,int bstart,int bend,int c,int color){
@@ -198,7 +189,7 @@ static int fontselect(const char *s){
 	int n=eq(s,"bunix")?0:eq(s,"console")?1:eq(s,"terminal")||eq(s,"dos")?2:eq(s,"fixedsys")||eq(s,"notepad")?3:-1;
 	if(n<0)return -1;
 	termfont=n;
-	if(n==0){termw=6;termh=10;inkw=5;inkh=7;}
+	if(n==0){termw=8;termh=16;inkw=5;inkh=7;}
 	else {termw=8;termh=18;inkw=8;inkh=16;}
 	return 0;
 }
@@ -1072,7 +1063,7 @@ int main(int ac,char**av){
 	if(!defaults){
 		struct stat st;
 		if(stat("/usr/share/fonts/fixedsys.mxf",&st)==0){if(!uiexplicit)uifont=2;}
-		if(!termexplicit)fontselect("bunix");
+		if(!termexplicit)fontselect("console");
 	}
 	if(loadui()<0){put(2,"wm: invalid UI font; import original NT fonts\n");return 2;}
 	if(loadfont()<0){put(2,"wm: selected NT font missing or invalid; import original FON files on host\n");return 2;}

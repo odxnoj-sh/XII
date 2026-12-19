@@ -54,7 +54,7 @@ the config.
 resolution = 640x480
 scale = auto
 font.ui = sony
-font.terminal = bunix
+font.terminal = console
 bind.super+enter = terminal
 bind.super+q = close
 ```
