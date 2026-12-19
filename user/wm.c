@@ -161,16 +161,17 @@ static void termglyph_cp(int x,int y,unsigned cp,int cells,int color){
 	if(!cells)return;
 	int mag=termscale?termscale:scale;
 	const struct mxuglyph *g=mx_unicode_find(_binary_build_unicodefont_start,cp);
-	int rows=termfont==0?8:16;
+	int rows=termfont==0?10:16;
+	int gw=g->cells<cells?g->cells:cells;
 	if(g){
+		int top=16,bottom=-1;
+		for(int j=0;j<16;j++)for(int i=0;i<gw*8;i++)
+			if((g->bits[j*2+i/8]>>(7-i%8))&1){if(j<top)top=j;if(j>bottom)bottom=j;}
+		int off=bottom<top?0:top+(bottom-top+1)/2-rows/2;
 		for(int j=0;j<rows;j++){
-			uchar rowb[4]={0};
-			for(int i=0;i<g->cells*8;i++){
-				int bit=(g->bits[(termfont==0?2*j:j)*2+i/8]>>(7-i%8))&1;
-				if(termfont==0)bit|=((g->bits[(2*j+1)*2+i/8]>>(7-i%8))&1);
-				if(bit)rowb[(termfont==0?i/2:i)/8]|=128>>((termfont==0?i/2:i)%8);
-			}
-			bitmaprow(x,y+j*mag,rowb,termfont==0?g->cells*4:g->cells*8,color,mag);
+			int src=off+j;
+			if(src<0||src>=16)continue;
+			bitmaprow(x,y+j*mag,g->bits+src*2,gw*8,color,mag);
 		}
 		return;
 	}
