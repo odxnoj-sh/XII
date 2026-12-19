@@ -1,4 +1,4 @@
-# Kinix - kitty's minix
+# Kinix - Kitty's minix
 
 Kinix is a small hobby operating system i've been building from scratch.
 It's mostly C and assembly, and it's not Linux or BSD. I named it after
