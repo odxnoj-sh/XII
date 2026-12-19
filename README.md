@@ -1,6 +1,6 @@
-# Kinix
+# Kinix - kitty's minix
 
-Kinix is a small hobby operating system I've been building from scratch.
+Kinix is a small hobby operating system i've been building from scratch.
 It's mostly C and assembly, and it's not Linux or BSD. I named it after
 kitty's MINIX, just to have a name that felt like a thing.
 
@@ -177,3 +177,6 @@ Kinix uses sbase, Picolibc, TinyCC, miniz, lwIP and BearSSL. Font and
 third-party notices are in [font/NOTICE](font/NOTICE), [ports/](ports) and
 [vendor/lwip/COPYING](vendor/lwip/COPYING). Keep them if you redistribute
 this thing.
+
+## Special thanks to
+me
