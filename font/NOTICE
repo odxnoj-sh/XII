@@ -15,7 +15,7 @@ The Latin-1 supplement U+00A1..U+00FF is copied from the same Sony
 Fixed fork BDF (Copyright (c) 1987, 1988 Sony Corp.). One 8x16 cell each.
 
 Sony Fixed has no glyphs for the Japanese code points used by the
-Kinix mascot. For those 9 code points, font/sony-fixed-unicode.txt
+Kinix mascot. For those 11 code points, font/sony-fixed-unicode.txt
 records bitmaps rendered from VL Gothic Regular, the fontconfig
 fallback selected for them on the development host.
 tools/extractmascotglyphs.py documents and reproduces the extraction:
@@ -32,7 +32,7 @@ VL Gothic copyrights:
 
 Licensed under the M+Font, SazanamiFont and BSD-3-Clause terms
 distributed with VL Gothic. No glyphs outside the Latin-1 supplement
-and those 9 code points are included in font/unicode.hex.
+and those 11 code points are included in font/unicode.hex.
 
 The Bitstream Courier bitmap used by earlier releases is not included.
 
