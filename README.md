@@ -16,25 +16,53 @@ kitty's MINIX, just to have a name that felt like a thing.
 | ![wm](screenshots/wm-i686.png) | ![wm](screenshots/wm-amd64.png) |
 | ![menu](screenshots/wm-menu.png) | ![hidden](screenshots/wm-hidden-menu.png) |
 
-Run `wm` in the guest to start it. The window manager follows the rio model:
-overlapping windows on an empty monochrome desktop, with no taskbar, dock,
+Acme file windows:
+
+| file | selection | output |
+| --- | --- | --- |
+| ![file](screenshots/wm-acme-file.png) | ![selection](screenshots/wm-acme-select.png) | ![output](screenshots/wm-acme-output.png) |
+
+Run `wm` in the guest to start it. The window manager puts rio-style
+overlapping monochrome windows on an empty desktop, with no taskbar, dock,
 launcher or wallpaper. Every window has a thin black border and a compact
 title bar. The active window gets a doubled black border and an inverted
-title; inactive windows stay thin and plain.
+title; inactive windows stay thin and plain. Below the title bar each window
+has an Acme tag line with its name and commands.
 
-Windows are created with `Super+Enter` or from the button-3 menu. The menu
-has New, Resize, Move, Delete and Hide, followed by any hidden windows.
-Hiding keeps the window's process and terminal contents alive; selecting
-its label restores it. Deleting closes the process. New, Resize and Move
-enter an explicit rectangle-selection state; a second mouse button or
-Escape cancels and restores the previous geometry.
+File windows are editable text buffers opened by right-clicking a filename
+word (relative names resolve against the window's directory, and `file:line`
+is accepted), or created empty with `New`. The tag line offers New, Cut,
+Paste, Snarf, Undo, Redo, Put, Look and Del. `Put` saves through a temporary
+file in the same directory. Click to place the cursor or drag to select;
+typing, Enter, Backspace/Delete, arrows, Home/End and PageUp/PageDown edit the
+buffer, with Ctrl+A/E/K/U/W line editing, Ctrl+C snarf, Ctrl+X cut, Ctrl+V
+paste, Ctrl+S put, Ctrl+Z undo and Ctrl+Y redo.
+
+Middle-clicking selected text, or the word under the cursor, executes it. In
+a file or output window it runs `/bin/sh -c` in the window's directory and
+shows the output in a new output window; in a terminal window it is sent to
+the shell's input. Right-clicking a word in a file or terminal does Look,
+selecting the next match in that window, or opens the word if it names a
+regular file; right-clicking the title bar or desktop opens the legacy menu.
+Terminal windows carry New,
+Paste, Snarf, Look and Del on their tag line; output windows carry New,
+Snarf, Look and Del.
+
+Windows are also created with `Super+Enter` or from the button-3 menu, which
+opens a terminal. The menu has New, Resize, Move, Delete and Hide, followed
+by any hidden windows. Hiding keeps the window's process and terminal
+contents alive; selecting its label restores it. Deleting closes the
+process. New, Resize and Move enter an explicit rectangle-selection state; a
+second mouse button or Escape cancels and restores the previous geometry.
 
 Mouse:
 
-- Button 1 selects and focuses a window. Dragging the title bar moves it;
-  dragging a border or corner resizes it.
-- Button 3 pressed and held opens the menu. Move over an item and release
-  to choose it.
+- Button 1 selects and focuses a window, places the cursor or selects text.
+  Dragging the title bar moves a window; dragging a border or corner resizes
+  it.
+- Button 2 executes the selected text or word under the cursor.
+- Button 3 opens the legacy menu on the desktop or title bar; in the body or
+  tag line it does Look, or opens a regular file.
 
 The pointer is a small monochrome kitty paw with a contrasting outline.
 Move and resize states add a compact marker but keep the paw; New switches

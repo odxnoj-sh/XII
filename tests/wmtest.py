@@ -194,6 +194,80 @@ def graphical(Guest, tmp, ram, save=None):
         assert 'xsh' not in listing and 'wm' not in listing, listing
         print('WM: overlapping windows, focus, keyboard routing, menu, new/move/resize/hide/restore/delete and cleanup PASS')
 
+def acme(Guest, tmp, ram, save=None):
+    with Guest(tmp, ram) as vm:
+        vm.prompt()
+        vm.cmd('echo alpha beta > /tmp/acme.txt; echo gamma delta >> /tmp/acme.txt')
+        def resources():
+            m = dict(line.split() for line in vm.cmd('mem').splitlines())
+            f = dict(line.split() for line in vm.cmd('df').splitlines())
+            return m['allocated'], f['open_files'], f['pipes'], len(vm.cmd('ls /proc').splitlines())
+        before = resources()
+        vm.p.stdin.write(b'wm --defaults -r 640x480 -s 1\n'); vm.p.stdin.flush()
+        time.sleep(1.2)
+        d = Driver(vm, save)
+        def mid(x, y):
+            d.moveto(x, y); time.sleep(.1)
+            d.btn('middle', True); time.sleep(.15); d.btn('middle', False); time.sleep(.35)
+        def click(x, y):
+            d.moveto(x, y); time.sleep(.1)
+            d.btn('left', True); time.sleep(.1); d.btn('left', False); time.sleep(.2)
+        d.type('cd /tmp\n'); time.sleep(.4)
+        d.type('echo acme.txt\n'); time.sleep(.5)
+        d.moveto(20, 85); time.sleep(.1)
+        d.btn('right', True); time.sleep(.15); d.btn('right', False); time.sleep(.5)
+        assert title(d, 300, 20, True), 'relative file did not open active'
+        assert title(d, 100, 5, False), 'terminal should be inactive'
+        assert d.ink(20, 36, 200, 18) > 20, 'file tag line missing'
+        d.capture('wm-acme-file')
+        d.moveto(639, 479); time.sleep(.2)
+        baseline = d.region(20, 75, 88, 18)
+        d.moveto(76, 83); time.sleep(.1)
+        d.btn('right', True); time.sleep(.15); d.btn('right', False); time.sleep(.4)
+        d.moveto(639, 479); time.sleep(.2)
+        assert d.region(20, 75, 88, 18) != baseline, 'Look did not select match'
+        mid(172, 45)
+        assert d.region(20, 75, 88, 18) != baseline, 'Cut did not remove selection'
+        mid(212, 45)
+        assert d.region(20, 75, 88, 18) == baseline, 'Paste did not restore selection'
+        click(108, 83)
+        d.moveto(639, 479); time.sleep(.2)
+        edit_before = d.region(20, 75, 104, 18)
+        d.sendkey('shift-1'); time.sleep(.3)
+        assert d.region(20, 75, 104, 18) != edit_before, 'typing did not edit file'
+        d.sendkey('ctrl-z'); time.sleep(.3)
+        assert d.region(20, 75, 104, 18) == edit_before, 'undo did not restore text'
+        d.sendkey('ctrl-y'); time.sleep(.3)
+        assert d.region(20, 75, 104, 18) != edit_before, 'redo did not reapply edit'
+        d.sendkey('ctrl-s'); time.sleep(.4)
+        mid(140, 45)
+        assert title(d, 200, 36, True), 'New did not create active file window'
+        assert title(d, 300, 20, False), 'previous file window should be inactive'
+        d.type('echo hi'); time.sleep(.3)
+        d.drag(36, 81, 92, 81)
+        d.capture('wm-acme-select')
+        mid(60, 81)
+        d.moveto(639, 479); time.sleep(.7)
+        d.capture('wm-acme-output')
+        assert title(d, 200, 52, True), 'output window missing'
+        assert d.ink(52, 89, 40, 18) > 4, 'output window has no command output'
+        mid(244, 75)
+        assert title(d, 200, 36, True), 'output Del did not restore file window'
+        mid(396, 61)
+        assert title(d, 300, 20, True), 'file Del did not restore previous window'
+        d.sendkey('meta_l-q'); time.sleep(.5)
+        assert title(d, 100, 5, True), 'terminal not focused after file close'
+        d.sendkey('meta_l-q'); time.sleep(.5)
+        assert d.pixel(300, 5) == WHITE, 'terminal did not close'
+        d.sendkey('meta_l-shift-q'); time.sleep(1.0)
+        vm.prompt()
+        after = resources()
+        assert after == before, f'WM leaked resources: {before} -> {after}'
+        listing = vm.cmd('ps')
+        assert 'xsh' not in listing and 'wm' not in listing, listing
+        assert vm.cmd('cat /tmp/acme.txt') == 'alpha beta\ngamma delta!\n'
+        print('WM: Acme tag line, relative file open, selection, Cut/Paste, edit, undo/redo, Put, New, command output, Del and cleanup PASS')
+
 def resolutions(Guest, tmp, save=None):
     for scale in ('1', '2'):
         with Guest(tmp, 8) as vm:

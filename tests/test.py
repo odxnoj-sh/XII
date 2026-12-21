@@ -482,9 +482,11 @@ try:
             test('trace summary and concise result',lambda:includes(g.cmd('trace -s true; trace true'),'exec 1','exec('))
             test('process self and RTC',lambda:includes(g.cmd('cat /proc/self/maps; date'),'0x40000000','-'))
         test("RTL8139 networking",lambda:network(Guest,tmp,expect,includes))
-        from wmtest import graphical, resolutions
+        from wmtest import graphical, acme, resolutions
         with tempfile.TemporaryDirectory(dir='build') as graphics_tmp:
             test('8 MiB: framebuffer, paw cursor, overlapping windows, focus, move, resize, menu, hide/restore, delete and cleanup',lambda:graphical(Guest,graphics_tmp,8,'dist/screenshots'))
+        with tempfile.TemporaryDirectory(dir='build') as acme_tmp:
+            test('8 MiB: Acme tag line, relative file open, selection, Cut/Paste, edit, undo/redo, Put, New, command output, Del and cleanup',lambda:acme(Guest,acme_tmp,8,'dist/screenshots'))
         with tempfile.TemporaryDirectory(dir='build') as mode_tmp:
             test('8 MiB: 640x480 and 320x240 logical screens, boundaries and cleanup',lambda:resolutions(Guest,mode_tmp,'dist/screenshots'))
         test('8 MiB boots, explicit commits, hardlink restore, damaged-bank fallback and unrecognized disk protection',persist)
