@@ -389,13 +389,18 @@ static void frame(int i){
 	char full[PATHW+80];int flen=tagtext(q,i,full,sizeof(full));
 	int tmax=maxc;if(tmax>flen)tmax=flen;
 	int tagx=x+FRAME+2,tagy=y+TBAR+U(2);
+	int cmdstart=len(nm)+1;
+	if(!q->tag[0]||cmdstart>tmax)cmdstart=tmax;
+	if(cmdstart<tmax)fill(tagx+cmdstart*U(uiw),y+TBAR+U(1),(tmax-cmdstart)*U(uiw),U(uih+2),BLACK);
 	if(q->tagsel){
 		int ts=clamp(q->tags,0,tmax),te=clamp(q->tage,0,tmax);
-		if(te>ts)fill(tagx+ts*U(uiw),y+TBAR+U(1),(te-ts)*U(uiw),U(uih+2),BLACK);
+		for(int k=ts;k<te;k++)fill(tagx+k*U(uiw),y+TBAR+U(1),U(uiw),U(uih+2),k>=cmdstart?WHITE:BLACK);
 	}
 	for(int k=0;k<tmax;k++){
 		char ch[2]={full[k],0};
-		int color=q->tagsel&&k>=q->tags&&k<q->tage?WHITE:BLACK;
+		int cmd=k>=cmdstart;
+		int sel=q->tagsel&&k>=q->tags&&k<q->tage;
+		int color=cmd?(sel?BLACK:WHITE):(sel?WHITE:BLACK);
 		text(tagx+k*U(uiw),tagy,ch,color);
 	}
 	fill(x+FRAME,y+TBAR+TAGH-1,w-2*FRAME,1,BLACK);
@@ -726,9 +731,9 @@ static int newterm(struct rect r){
 	if(p<0)return failterm("xsh: pipe or fork failed");
 	notice=0;return 0;
 }
-static void cascaderect(struct rect*r){
+static void cascaderectw(struct rect*r,int num,int den){
 	static int cascade;
-	int w=W*3/5,h=H*3/5;
+	int w=W*num/den,h=H*3/5;
 	if(w<minw())w=minw();if(h<minh())h=minh();
 	int span=U(16);
 	int maxx=W-w,maxy=H-h;
@@ -738,6 +743,8 @@ static void cascaderect(struct rect*r){
 	r->w=w;r->h=h;
 	*r=fitrect(*r);
 }
+static void cascaderect(struct rect*r){cascaderectw(r,3,5);}
+static void cascadefile(struct rect*r){cascaderectw(r,4,5);}
 static int newapp(const char *path){
 	if(!path||path[0]!='/'||len(path)>=sizeof(launchbuf))return failterm("wm: invalid application path");
 	for(int i=0;(launchbuf[i]=path[i]);i++);
@@ -1112,7 +1119,7 @@ static int newfile(const char*path,const char*base,int line){
 	struct window*q=windows+i;clearwin(q);
 	q->lines=allocfilebuf();if(!q->lines)return failterm("wm: insufficient memory for file");
 	q->used=1;q->kind=W_FILE;q->pid=0;q->input=q->output=-1;
-	struct rect r;cascaderect(&r);q->x=r.x;q->y=r.y;q->w=r.w;q->h=r.h;
+	struct rect r;cascadefile(&r);q->x=r.x;q->y=r.y;q->w=r.w;q->h=r.h;
 	copystr(q->name,sizeof(q->name),full);
 	dirname_of(full,q->dir,sizeof(q->dir));
 	buildtag(q);
@@ -1139,7 +1146,7 @@ static int newempty(void){
 	struct window*q=windows+i;clearwin(q);
 	q->lines=allocfilebuf();if(!q->lines)return failterm("wm: insufficient memory for file");
 	q->used=1;q->kind=W_FILE;q->pid=0;q->input=q->output=-1;
-	struct rect r;cascaderect(&r);q->x=r.x;q->y=r.y;q->w=r.w;q->h=r.h;
+	struct rect r;cascadefile(&r);q->x=r.x;q->y=r.y;q->w=r.w;q->h=r.h;
 	copystr(q->name,sizeof(q->name),full);
 	dirname_of(full,q->dir,sizeof(q->dir));
 	buildtag(q);q->fnrows=1;q->length[0]=0;
@@ -1188,7 +1195,7 @@ static int newout(const char*name,const char*dir,int fd,int pid){
 	struct window*q=windows+i;clearwin(q);
 	q->used=1;q->kind=W_OUT;q->pid=pid;q->input=-1;q->output=fd;
 	q->lines=history+i*HISTORY*TERMW;
-	struct rect r;cascaderect(&r);q->x=r.x;q->y=r.y;q->w=r.w;q->h=r.h;
+	struct rect r;cascadefile(&r);q->x=r.x;q->y=r.y;q->w=r.w;q->h=r.h;
 	copystr(q->name,sizeof(q->name),name);copystr(q->dir,sizeof(q->dir),dir);
 	buildtag(q);
 	order[count++]=i;selectwin(i);clearnotice();return i;

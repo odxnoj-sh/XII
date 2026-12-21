@@ -16,57 +16,47 @@ kitty's MINIX, just to have a name that felt like a thing.
 | ![wm](screenshots/wm-i686.png) | ![wm](screenshots/wm-amd64.png) |
 | ![menu](screenshots/wm-menu.png) | ![hidden](screenshots/wm-hidden-menu.png) |
 
-Acme file windows:
+File windows:
 
 | file | selection | output |
 | --- | --- | --- |
 | ![file](screenshots/wm-acme-file.png) | ![selection](screenshots/wm-acme-select.png) | ![output](screenshots/wm-acme-output.png) |
 
-Run `wm` in the guest to start it. The window manager puts rio-style
-overlapping monochrome windows on an empty desktop, with no taskbar, dock,
-launcher or wallpaper. Every window has a thin black border and a compact
-title bar. The active window gets a doubled black border and an inverted
-title; inactive windows stay thin and plain. Below the title bar each window
-has an Acme tag line with its name and commands.
+Run `wm` to start it. Each window has a title bar and a tag line under it.
+The tag line shows the window name, then the commands in white on black.
+Left-drag to select text in the tag line, and middle-click a command to run
+it. Middle-clicking selected text or the word under the cursor also runs it.
 
-File windows are editable text buffers opened by right-clicking a filename
-word (relative names resolve against the window's directory, and `file:line`
-is accepted), or created empty with `New`. The tag line offers New, Cut,
-Paste, Snarf, Undo, Redo, Put, Look and Del. `Put` saves through a temporary
-file in the same directory. Click to place the cursor or drag to select;
-typing, Enter, Backspace/Delete, arrows, Home/End and PageUp/PageDown edit the
-buffer, with Ctrl+A/E/K/U/W line editing, Ctrl+C snarf, Ctrl+X cut, Ctrl+V
-paste, Ctrl+S put, Ctrl+Z undo and Ctrl+Y redo.
+File windows are for editing text. Open one by right-clicking a filename in a
+terminal, or make a new one with `New`. The file tag line has `New Cut Paste
+Snarf Undo Redo Put Look Del`. Snarf is Acme's word for copy: `Snarf` copies
+the selection, `Paste` puts it back, `Cut` cuts it, `Put` saves the file,
+`Look` searches the window for the selection or word, and `Del` closes the
+window. Click in the body to put the cursor, drag to select, and type. Enter,
+Backspace/Delete, arrows, Home/End and PageUp/PageDown work too. Ctrl+C
+snarf, Ctrl+X cut, Ctrl+V paste, Ctrl+S put, Ctrl+Z undo and Ctrl+Y redo.
 
-Middle-clicking selected text, or the word under the cursor, executes it. In
-a file or output window it runs `/bin/sh -c` in the window's directory and
-shows the output in a new output window; in a terminal window it is sent to
-the shell's input. Right-clicking a word in a file or terminal does Look,
-selecting the next match in that window, or opens the word if it names a
-regular file; right-clicking the title bar or desktop opens the legacy menu.
-Terminal windows carry New,
-Paste, Snarf, Look and Del on their tag line; output windows carry New,
-Snarf, Look and Del.
+Middle-clicking selected text or a word in a file or output window runs it
+with `/bin/sh -c` in that window's directory and opens a new output window
+with the output. In a terminal it just sends the text to the shell.
+Right-clicking a word in the body does Look, or opens it if it's a file.
+Terminal tag lines have `New Paste Snarf Look Del`, and output windows have
+`New Snarf Look Del`.
 
-Windows are also created with `Super+Enter` or from the button-3 menu, which
-opens a terminal. The menu has New, Resize, Move, Delete and Hide, followed
-by any hidden windows. Hiding keeps the window's process and terminal
-contents alive; selecting its label restores it. Deleting closes the
-process. New, Resize and Move enter an explicit rectangle-selection state; a
-second mouse button or Escape cancels and restores the previous geometry.
+Right-click the title bar or desktop for the old menu: New, Resize, Move,
+Delete, Hide, plus any hidden windows. Hiding keeps the process running;
+click its label in the menu to bring it back. New, Resize and Move wait for
+you to drag a box; another mouse button or Esc cancels.
 
 Mouse:
 
-- Button 1 selects and focuses a window, places the cursor or selects text.
-  Dragging the title bar moves a window; dragging a border or corner resizes
-  it.
-- Button 2 executes the selected text or word under the cursor.
-- Button 3 opens the legacy menu on the desktop or title bar; in the body or
-  tag line it does Look, or opens a regular file.
+- Button 1 focuses a window, drags title bars, resizes from borders or
+  corners, and selects text.
+- Button 2 runs tag commands, selected text, or the word under the cursor.
+- Button 3 opens the menu on the title bar or desktop, or does Look/open file
+  in the body.
 
-The pointer is a small monochrome kitty paw with a contrasting outline.
-Move and resize states add a compact marker but keep the paw; New switches
-to a crosshair.
+The cursor is a little kitty paw. New mode uses a crosshair.
 
 Keyboard: `Super+Enter` new, `Super+Q` delete, `Super+H` hide,
 `Super+J`/`Super+K` next/previous, `Super+arrows` move,
