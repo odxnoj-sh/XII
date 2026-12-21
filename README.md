@@ -23,9 +23,9 @@ File windows:
 | ![file](screenshots/wm-acme-file.png) | ![selection](screenshots/wm-acme-select.png) | ![output](screenshots/wm-acme-output.png) |
 
 Run `wm` to start it. Each window has a title bar and a tag line under it.
-The tag line shows the window name, then the commands in white on black.
-Left-drag to select text in the tag line, and middle-click a command to run
-it. Middle-clicking selected text or the word under the cursor also runs it.
+The tag line shows the window name, then the commands in gray. Click or
+middle-click a command to run it, or left-drag to select text. Middle-clicking
+selected text or the word under the cursor also runs it.
 
 File windows are for editing text. Open one by right-clicking a filename in a
 terminal, or make a new one with `New`. The file tag line has `New Cut Paste
@@ -51,8 +51,9 @@ you to drag a box; another mouse button or Esc cancels.
 Mouse:
 
 - Button 1 focuses a window, drags title bars, resizes from borders or
-  corners, and selects text.
-- Button 2 runs tag commands, selected text, or the word under the cursor.
+  corners, selects text, and runs tag commands when clicked.
+- Button 2 also runs tag commands, plus selected text or the word under the
+  cursor.
 - Button 3 opens the menu on the title bar or desktop, or does Look/open file
   in the body.
 

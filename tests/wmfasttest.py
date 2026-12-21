@@ -259,7 +259,13 @@ static void acme_test(void){
  buttons=0;state=S_IDLE;
  mouse((struct mouse_event){0,0,1,0});
  mouse((struct mouse_event){0,0,0,0});
- assert(q->tagsel&&q->tags==lookpos&&q->tage==lookpos+4);
+ assert(q->hassel&&q->sr==0&&q->sc==0&&q->er==0&&q->ec==3&&!q->tagsel);
+ q->hassel=0;q->tagsel=0;
+ mx=q->x+FRAME+2;my=q->y+TBAR+U(2);
+ buttons=0;state=S_IDLE;
+ mouse((struct mouse_event){0,0,1,0});
+ mouse((struct mouse_event){0,0,0,0});
+ assert(q->tagsel&&q->tags==0&&q->tage==6&&!q->hassel);
  int newpos=-1;for(int k=0;k+3<=flen;k++)if(!memcmp(full+k,"New",3)){newpos=k;break;}
  assert(newpos>=0);
  q->tagsel=1;q->tags=newpos;q->tage=newpos+3;

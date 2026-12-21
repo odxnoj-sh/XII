@@ -27,6 +27,7 @@ extern uchar _binary_build_font_start[];
 #define CMD_MAX 2048
 #define KEYQ 128
 #define BLACK 0
+#define GRAY 2
 #define WHITE 7
 #define FRAME_BYTES (W*H)
 #define MENU_MAX (WINDOWS+5)
@@ -391,16 +392,15 @@ static void frame(int i){
 	int tagx=x+FRAME+2,tagy=y+TBAR+U(2);
 	int cmdstart=len(nm)+1;
 	if(!q->tag[0]||cmdstart>tmax)cmdstart=tmax;
-	if(cmdstart<tmax)fill(tagx+cmdstart*U(uiw),y+TBAR+U(1),(tmax-cmdstart)*U(uiw),U(uih+2),BLACK);
 	if(q->tagsel){
 		int ts=clamp(q->tags,0,tmax),te=clamp(q->tage,0,tmax);
-		for(int k=ts;k<te;k++)fill(tagx+k*U(uiw),y+TBAR+U(1),U(uiw),U(uih+2),k>=cmdstart?WHITE:BLACK);
+		if(te>ts)fill(tagx+ts*U(uiw),y+TBAR+U(1),(te-ts)*U(uiw),U(uih+2),BLACK);
 	}
 	for(int k=0;k<tmax;k++){
 		char ch[2]={full[k],0};
 		int cmd=k>=cmdstart;
 		int sel=q->tagsel&&k>=q->tags&&k<q->tage;
-		int color=cmd?(sel?BLACK:WHITE):(sel?WHITE:BLACK);
+		int color=sel?WHITE:(cmd?GRAY:BLACK);
 		text(tagx+k*U(uiw),tagy,ch,color);
 	}
 	fill(x+FRAME,y+TBAR+TAGH-1,w-2*FRAME,1,BLACK);
@@ -1421,6 +1421,13 @@ static void execute_at(int i,int px,int py){
 	}
 	if(n>0)execute_text(q,i,text,n);
 }
+static int tag_command_at(struct window*q,int i,int px,char*buf,int cap){
+	int ws,we;int n=tagword_at(q,i,px,buf,cap,&ws,&we);
+	if(n<=0)return 0;
+	char tmp[16];const char*nm=wname(q,i,tmp,sizeof(tmp));
+	if(ws<len(nm)+1){buf[0]=0;return 0;}
+	return n;
+}
 static int right_look(int i,int px,int py){
 	struct window*q=windows+i;
 	char text[CMD_MAX];int n=0;
@@ -1608,7 +1615,6 @@ static void filekey(int i,uchar k){
 }
 static void start_tagsel(int i,int px){
 	struct window*q=windows+i;
-	q->hassel=0;
 	char full[PATHW+80];int flen=tagtext(q,i,full,sizeof(full));
 	int ci=(px-(q->x+FRAME+2))/U(uiw);
 	if(ci<0)ci=0;if(ci>flen)ci=flen;
@@ -1639,6 +1645,7 @@ static void update_sel(void){
 		if(ci<0)ci=0;if(ci>flen)ci=flen;
 		if(ci!=selanchor)selmoved=1;
 		if(selmoved){
+			q->hassel=0;
 			int a=selanchor,b=ci;
 			if(b<a){q->tags=b;q->tage=a+1;}
 			else{q->tags=a;q->tage=b;}
@@ -1971,10 +1978,19 @@ static void mouse(struct mouse_event e){
 		if(pressed&6){cancelop();break;}
 		if(!(now&1))state=S_IDLE;
 		break;}
-	case S_SELDRAG:
+	case S_SELDRAG:{
 		if(now&1)update_sel();
-		if(!(now&1)||(pressed&6))finish_sel(0);
-		break;
+		if(!(now&1)||(pressed&6)){
+			int wastag=seltag,moved=selmoved,wi=selwin,px=mx;
+			char cmd[CMD_MAX];int n=0;
+			if(wastag&&!moved&&!(pressed&6)&&wi>=0&&wi<WINDOWS)n=tag_command_at(windows+wi,wi,px,cmd,sizeof(cmd));
+			finish_sel(0);
+			if(wastag&&wi>=0&&wi<WINDOWS&&alive(&windows[wi])){
+				if(n>0){windows[wi].tagsel=0;execute_text(windows+wi,wi,cmd,n);}
+				else if(!moved)windows[wi].hassel=0;
+			}
+		}
+		break;}
 	}
 	buttons=now;
 	if(mx!=ox||my!=oy)pointerdirty=1;

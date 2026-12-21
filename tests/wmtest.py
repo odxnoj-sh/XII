@@ -226,9 +226,9 @@ def acme(Guest, tmp, ram, save=None):
         d.btn('right', True); time.sleep(.15); d.btn('right', False); time.sleep(.4)
         d.moveto(639, 479); time.sleep(.2)
         assert d.region(20, 75, 88, 18) != baseline, 'Look did not select match'
-        mid(172, 45)
+        click(172, 45)
         assert d.region(20, 75, 88, 18) != baseline, 'Cut did not remove selection'
-        mid(212, 45)
+        click(212, 45)
         assert d.region(20, 75, 88, 18) == baseline, 'Paste did not restore selection'
         click(108, 83)
         d.moveto(639, 479); time.sleep(.2)
@@ -240,7 +240,7 @@ def acme(Guest, tmp, ram, save=None):
         d.sendkey('ctrl-y'); time.sleep(.3)
         assert d.region(20, 75, 104, 18) != edit_before, 'redo did not reapply edit'
         d.sendkey('ctrl-s'); time.sleep(.4)
-        mid(140, 45)
+        click(140, 45)
         assert title(d, 200, 36, True), 'New did not create active file window'
         assert title(d, 300, 20, False), 'previous file window should be inactive'
         d.type('echo hi'); time.sleep(.3)
