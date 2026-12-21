@@ -16,13 +16,10 @@ kitty's MINIX, just to have a name that felt like a thing.
 | ![wm](screenshots/wm-i686.png) | ![wm](screenshots/wm-amd64.png) |
 | ![menu](screenshots/wm-menu.png) | ![hidden](screenshots/wm-hidden-menu.png) |
 
-Run `wm` in the guest to start it. The window manager follows the rio model:
-overlapping windows on an empty monochrome desktop by default, with no
-taskbar, dock or launcher. A wallpaper can be configured (see below). Every
-window has a thin black border and a compact title bar. The active window gets a doubled black border and an inverted
-title; inactive windows stay thin and plain.
+Run `wm` in the guest to start it. The window manager follows the rio model.
+A wallpaper can be configured (see below).
 
-Windows are created with `Super+Enter` or from the button-3 menu. The menu
+Windows are created with `Super+Enter` or from the right click menu. The menu
 has New, Resize, Move, Delete and Hide, followed by any hidden windows.
 Hiding keeps the window's process and terminal contents alive; selecting
 its label restores it. Deleting closes the process. New, Resize and Move
@@ -36,9 +33,6 @@ Mouse:
 - Button 3 pressed and held opens the menu. Move over an item and release
   to choose it.
 
-The pointer is a small monochrome kitty paw with a contrasting outline.
-Move and resize states add a compact marker but keep the paw; New switches
-to a crosshair.
 
 Keyboard: `Super+Enter` new, `Super+Q` delete, `Super+H` hide,
 `Super+J`/`Super+K` next/previous, `Super+arrows` move,
@@ -87,10 +81,10 @@ bind.super+q = close
 
 ![apex](screenshots/apex.png)
 
-`apex` is the full-screen Acme-style editor. Every file gets a pane with an
+`apex` is the full-screen Acme-style editor. Its inspired by plan0's acme. Every file gets a pane with an
 editable tag line and body. Tag commands are New, Cut, Paste, Snarf, Undo,
 Redo, Put, Look and Del; command output opens in its own pane. The mouse
-places the cursor, drags selections, runs selected text or tag commands with
+drags selections, runs selected text or tag commands with
 the middle button, and opens or searches words with the right button.
 Keyboard equivalents include `Ctrl-S` Put, `Ctrl-Z`/`Ctrl-Y` undo/redo,
 `Ctrl-C` snarf, `Ctrl-X` cut, `Ctrl-V` paste, `Ctrl-R` rename, `Ctrl-G` help
@@ -168,8 +162,7 @@ root prompt, and reboot from the disk. On a terminal it starts an installation
 wizard for the hostname, root password, an optional user account and `may`
 permissions; the same settings are available as command-line options for
 scripted installs. The command writes the boot loader, kernel and a MINIX V3
-root filesystem to the first IDE disk and removes `/bin/setup-kinix`; the
-installed root has no installer. Host-side image creation with
+root filesystem to the first IDE disk. Host-side image creation with
 `tools/install.py` produces the same kind of bootable disk from `build/`.
 
 ## Project structure
