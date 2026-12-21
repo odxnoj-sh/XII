@@ -3,11 +3,11 @@ Full-screen Acme-style text editor for the Kinix terminal.
 Each file gets a pane with an editable tag line and a body; the bottom line
 shows the active file position or a message. Files that do not exist yet
 open empty and are created by Put.
-A pane tag starts with its name followed by commands: New, Cut, Paste,
-Snarf, Undo, Redo, Put, Look and Del. Output panes have New, Snarf, Look
-and Del. Click a command to run it, or click and drag to select it.
-Commands past the right edge are clipped; the keyboard shortcuts below
-always work.
+A pane tag starts with the commands, followed by the pane name: New, Cut,
+Paste, Snarf, Undo, Redo, Put, Look and Del. Output panes have New, Snarf,
+Look and Del. Click a command to run it, or click and drag to select it.
+The name at the right end of the tag is clipped first when the pane is
+narrow; the status line always shows the full name.
 Left-click places the cursor and dragging in the body selects text.
 Middle-click runs the selected text, the selected tag command, or the word
 under the pointer. Right-click opens the word as a file (file:line is
@@ -18,8 +18,10 @@ file, Look searches the selection, tag selection, word, previous search or
 snarf buffer, and Del closes the pane. Closing the last pane exits apex.
 Keys: arrows move, Home/End jump, Backspace/Delete remove, Ctrl-K, Ctrl-U
 and Ctrl-W kill text, Ctrl-C snarfs, Ctrl-X cuts, Ctrl-V pastes, Ctrl-S
-puts, Ctrl-Z undoes, Ctrl-Y redoes and Ctrl-Q quits when every buffer is
-saved.
+puts, Ctrl-Z undoes, Ctrl-Y redoes, Ctrl-R renames the file, Ctrl-G opens
+a help pane and Ctrl-Q quits when every buffer is saved.
+Rename edits the full path in the status line: Enter applies it, Escape
+cancels. The next Put writes to the new name.
 Put writes an exclusive temporary sibling and renames it over the target,
 so an existing file survives a failed write. A command run from a tag or
 selection starts sh -c in the current file's directory and its output

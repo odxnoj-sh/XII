@@ -139,6 +139,10 @@ def inspect():
     vals=dict(line.split() for line in g.cmd('mem').splitlines())
     assert int(vals['free'])+int(vals['allocated'])==int(vals['usable'])
     assert int(vals['usable'])+int(vals['reserved'])==int(vals['total'])
+def imgconvert():
+    g.cmd('printf "P3\\n2 2\\n255\\n255 0 0  0 255 0  0 0 255  255 255 0\\n" > /tmp/i.ppm')
+    expect(g.cmd('img2ppm -a -s 2x2 /tmp/i.ppm /tmp/o.ppm; echo $?; cat /tmp/o.ppm'),
+           '0\nP3\n2 2\n255\n255 0 0 0 255 0\n0 0 255 255 255 0\n')
 def fetch():
     out=g.cmd('fetch -n');includes(out,'root@kinix','os:','kernel:','arch:','cpu:','uptime:','memory:','shell:','procs:')
     assert '/\\__' not in out
@@ -472,6 +476,7 @@ try:
             test('installed manuals',lambda:includes(g.cmd('man ls; man rm; man uname; man missing; echo $?'),'ls [-al]','rm [-rf]','uname [-a | -m]','man: no entry','1\n'))
             cmdtest('pathname expansion and quoting',"mkdir /tmp/glob; cd /tmp/glob; touch ba aa .hidden; echo ?a; echo '*' b* z*; cd /","aa ba\n* ba z*\n")
             test('fetch modes, artwork availability and runtime fields',fetch)
+            test('img2ppm image conversion and ascii PPM output',imgconvert)
             test('bounded recursive removal, copy replacement and directory rename',core_stress)
             cmdtest('ring 3, isolation faults, blocked pipe, preemption, process lifetime, frame reclamation, fd snapshots, kill and malformed ELF','check','CPL3 protection fork wait allocation reclamation snapshots descriptors preemption kill ELF validation passed\n')
             cmdtest('heap allocation, cross-page access and physical exhaustion rollback','check heap','heap and OOM rollback passed\n')
@@ -482,9 +487,11 @@ try:
             test('trace summary and concise result',lambda:includes(g.cmd('trace -s true; trace true'),'exec 1','exec('))
             test('process self and RTC',lambda:includes(g.cmd('cat /proc/self/maps; date'),'0x40000000','-'))
         test("RTL8139 networking",lambda:network(Guest,tmp,expect,includes))
-        from wmtest import graphical, resolutions, apexed
+        from wmtest import graphical, resolutions, apexed, wallpaper
         with tempfile.TemporaryDirectory(dir='build') as graphics_tmp:
             test('8 MiB: framebuffer, paw cursor, overlapping windows, focus, move, resize, menu, hide/restore, delete and cleanup',lambda:graphical(Guest,graphics_tmp,8,'dist/screenshots'))
+        with tempfile.TemporaryDirectory(dir='build') as wallpaper_tmp:
+            test('8 MiB: PPM wallpaper from wm config and named color from -w',lambda:wallpaper(Guest,wallpaper_tmp,8,'dist/screenshots'))
         with tempfile.TemporaryDirectory(dir='build') as apex_tmp:
             test('16 MiB: apex editor in a WM terminal, mouse placement, typing, Put, selection, middle-click execution and cleanup',lambda:apexed(Guest,apex_tmp,16,'dist/screenshots'))
         with tempfile.TemporaryDirectory(dir='build') as mode_tmp:

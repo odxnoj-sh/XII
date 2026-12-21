@@ -201,6 +201,23 @@ static void state_test(void){
  assert(windows[0].x==keep.x&&windows[0].y==keep.y&&windows[0].w==keep.w&&windows[0].h==keep.h);
  puts("state machine: menu move, rectangle resize and cancel: PASS");
 }
+static void wallpaper_test(void){
+ reset();wallpaper=0;wallimage=0;
+ assert(setwall("navy")==0&&wallpaper==3);
+ background(0,0,8,8);
+ assert(pixels[0]==11);
+ assert(setwall("#112233")==0&&wallpaper==8);
+ assert(palette.rgb[16][0]==0x11&&palette.rgb[16][1]==0x22&&palette.rgb[16][2]==0x33);
+ assert(setwall("bogus")<0);
+ reset();wallpaper=0;wallmode=0;wallw=4;wallh=2;
+ for(int i=0;i<W;i++)wallx[i]=i*wallw/W;
+ static uchar img[8]={1,2,3,4,5,6,7,8};
+ wallimage=img;
+ background(0,0,W,H);
+ assert(pixels[0]==1&&pixels[W-1]==4);
+ wallimage=0;wallpaper=0;
+ puts("wallpaper color selection, palette and image sampling: PASS");
+}
 static uchar attrbuf[WINDOWS*HISTORY*320];
 static void drained(struct window*q,char*out,int cap){
  int n=0;
@@ -242,7 +259,7 @@ int main(void){
  testmode("1920x1080",1920,1080,"3",3);
  testmode("320x200",0,0,"1",0);
  testmode("640x480",0,0,"9",0);
- geometry_test();stack_test();menu_test();state_test();cursor_test();damage_test();bindings_test();unicode_test();history_test();escape_test();client_test();
+ geometry_test();stack_test();menu_test();state_test();cursor_test();damage_test();bindings_test();unicode_test();history_test();escape_test();client_test();wallpaper_test();
  return 0;
 }
 '''

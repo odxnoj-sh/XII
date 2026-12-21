@@ -443,6 +443,191 @@ static void savecursor(void){
 	damage(savedx,savedy,savedw,savedh);
 }
 
+static const char *wallnames[]={"black","graphite","slate","navy","teal","forest","wine","sand"};
+static int wallpaper;
+static int wallcolor(void){return wallpaper?8+wallpaper:BLACK;}
+static char wallpath[192];
+static uchar *wallimage;
+static int wallw,wallh,wallmode;
+static int wallleft,walltop,walldw,walldh;
+static ushort wallx[1920],wally[1080];
+static struct fbpalette palette={FB_PALETTE_MAGIC,{
+	{0,0,0},{208,208,208},{136,136,136},{80,80,80},
+	{168,168,168},{48,48,48},{0,0,0},{255,255,255},
+	{0,0,0},{36,36,36},{48,60,72},{16,28,56},
+	{16,56,56},{24,48,32},{64,24,36},{100,88,68}
+}};
+static int palettechanged;
+static int hex(int c){
+	if(c>='0'&&c<='9')return c-'0';
+	if(c>='a'&&c<='f')return c-'a'+10;
+	if(c>='A'&&c<='F')return c-'A'+10;
+	return -1;
+}
+static int rgb(const char *s,uchar *out){
+	if(*s=='#')s++;
+	if(len(s)!=6)return -1;
+	uchar v[3];
+	for(int j=0;j<3;j++){int a=hex(s[2*j]),b=hex(s[2*j+1]);if(a<0||b<0)return -1;v[j]=a*16+b;}
+	for(int j=0;j<3;j++)out[j]=v[j];
+	palettechanged=1;return 0;
+}
+static int setwall(const char *s){
+	if(eq(s,"none")||eq(s,"white")){wallpaper=0;wallpath[0]=0;palettechanged=1;return 0;}
+	if(*s=='/'){
+		if(len(s)>=(int)sizeof(wallpath))return -1;
+		for(int i=0;(wallpath[i]=s[i]);i++);
+		return 0;
+	}
+	if(*s=='#'||len(s)==6){
+		if(rgb(s,palette.rgb[16])==0){wallpaper=8;wallpath[0]=0;return 0;}
+	}
+	for(int i=0;i<8;i++)if(eq(s,wallnames[i])){wallpaper=i;wallpath[0]=0;palettechanged=1;return 0;}
+	return -1;
+}
+static int pnmspace(int c){return c==' '||c=='\t'||c=='\n'||c=='\r';}
+static int ppmword(int fd,char *s,int cap){
+	char c;int n=0;
+	for(;;){
+		if(read(fd,&c,1)!=1)return -1;
+		if(c=='#'){do{if(read(fd,&c,1)!=1)return -1;}while(c!='\n');continue;}
+		if(!pnmspace(c))break;
+	}
+	do{if(n==cap-1)return -1;s[n++]=c;if(read(fd,&c,1)!=1)return -1;}while(!pnmspace(c));
+	s[n]=0;return (uchar)c;
+}
+static void wallgeometry(void){
+	int dh=H;
+	wallleft=walltop=0;walldw=W;walldh=dh;
+	if(wallmode==1||wallmode==2){
+		int wide=W*wallh>dh*wallw;
+		if((wallmode==1&&wide)||(wallmode==2&&!wide))walldw=dh*wallw/wallh;
+		else walldh=W*wallh/wallw;
+	}else if(wallmode==3){walldw=wallw;walldh=wallh;}
+	if(walldw<1)walldw=1;
+	if(walldh<1)walldh=1;
+	wallleft=(W-walldw)/2;
+	walltop=(dh-walldh)/2;
+	if(wallmode){
+		for(int i=0;i<W;i++)wallx[i]=wallmode==4?i%wallw:(i<wallleft||i>=wallleft+walldw)?65535:(i-wallleft)*wallw/walldw;
+		for(int i=0;i<dh;i++)wally[i]=wallmode==4?i%wallh:(i<walltop||i>=walltop+walldh)?65535:(i-walltop)*wallh/walldh;
+	}
+}
+struct wallreader {int fd,pos,end;uchar buf[512];};
+static int wallbyte(struct wallreader *r){
+	if(r->pos==r->end){r->end=read(r->fd,r->buf,sizeof(r->buf));r->pos=0;if(r->end<=0){r->end=0;return -1;}}
+	return r->buf[r->pos++];
+}
+static int walldecode(struct wallreader *r,uchar *dst,int size){
+	int at=0;
+	while(at<size){
+		int t=wallbyte(r);if(t<0)return -1;
+		if(t<128){
+			int n=t+1;if(n>size-at)return -1;
+			while(n--){int c=wallbyte(r);if(c<0||c>=224)return -1;dst[at++]=(uchar)(c+32);}
+		}else{
+			int lo=wallbyte(r),hi=wallbyte(r),n=(t&127)+3;
+			if(lo<0||hi<0)return -1;
+			int distance=lo+256*hi;
+			if(!distance||distance>at||n>size-at)return -1;
+			while(n--){dst[at]=dst[at-distance];at++;}
+		}
+	}
+	if(r->pos!=r->end)return -1;
+	uchar extra;
+	return read(r->fd,&extra,1)==0?0:-1;
+}
+static int loadindexed(int f){
+	struct wallreader r={.fd=f};
+	int a=wallbyte(&r),b=wallbyte(&r),c=wallbyte(&r),d=wallbyte(&r);
+	if(a<0||b<0||c<0||d<0)return -1;
+	wallw=a+256*b;wallh=c+256*d;
+	if(wallw<1||wallh<1||wallw>960||wallh>720||wallw*wallh>691200)return -1;
+	for(int i=32;i<256;i++)for(int j=0;j<3;j++){int k=wallbyte(&r);if(k<0)return -1;palette.rgb[i][j]=k;}
+	wallimage=sbrk(wallw*wallh);
+	if(wallimage==(void*)-1){wallimage=0;return -1;}
+	if(walldecode(&r,wallimage,wallw*wallh)<0){sbrk(-wallw*wallh);wallimage=0;return -1;}
+	for(int i=0;i<W;i++)wallx[i]=i*wallw/W;
+	wallgeometry();palettechanged=1;return 0;
+}
+static int wallfinish(int f){
+	char extra;
+	if(read(f,&extra,1)!=0)return -1;
+	for(int i=0;i<W;i++)wallx[i]=i*wallw/W;
+	wallgeometry();
+	for(int a=0;a<6;a++)for(int b=0;b<6;b++)for(int c=0;c<6;c++){
+		uchar *p=palette.rgb[32+a*36+b*6+c];
+		p[0]=a*51;p[1]=b*51;p[2]=c*51;
+	}
+	palettechanged=1;
+	return 0;
+}
+static int loadwall(void){
+	if(!wallpath[0])return 0;
+	struct stat st;
+	if(stat(wallpath,&st)<0||st.type!=REG||st.size>131072)return -1;
+	int f=open(wallpath,RD);
+	if(f<0)return -1;
+	char s[16];int sep;uchar row[960];
+	if(ppmword(f,s,sizeof(s))<0)goto bad;
+	if(eq(s,"MXW1")){int rc=loadindexed(f);close(f);return rc;}
+	int plain=eq(s,"P3");
+	if(!plain&&!eq(s,"P6"))goto bad;
+	if(ppmword(f,s,sizeof(s))<0)goto bad;
+	wallw=integer(s);
+	if(ppmword(f,s,sizeof(s))<0)goto bad;
+	wallh=integer(s);
+	if(wallw<1||wallw>320||wallh<1||wallh>320||wallw*wallh>43200)goto bad;
+	sep=ppmword(f,s,sizeof(s));
+	if(sep<0||!eq(s,"255"))goto bad;
+	if(sep=='\r')goto bad;
+	wallimage=sbrk(wallw*wallh);
+	if(wallimage==(void*)-1){wallimage=0;goto bad;}
+	if(plain){
+		for(int y=0;y<wallh;y++)for(int x=0;x<wallw;x++){
+			int v[3];
+			for(int j=0;j<3;j++){
+				if(ppmword(f,s,sizeof(s))<0)goto bad;
+				v[j]=integer(s);
+				if(v[j]<0||v[j]>255)goto bad;
+			}
+			int a=(v[0]*5+127)/255,b=(v[1]*5+127)/255,c=(v[2]*5+127)/255;
+			wallimage[y*wallw+x]=32+a*36+b*6+c;
+		}
+	}else for(int y=0;y<wallh;y++){
+		int n=0,r;
+		while(n<3*wallw&&(r=read(f,row+n,3*wallw-n))>0)n+=r;
+		if(n!=3*wallw)goto bad;
+		for(int x=0;x<wallw;x++){
+			uchar *p=row+x*3;
+			int a=(p[0]*5+127)/255,b=(p[1]*5+127)/255,c=(p[2]*5+127)/255;
+			wallimage[y*wallw+x]=32+a*36+b*6+c;
+		}
+	}
+	if(wallfinish(f)<0)goto bad;
+	close(f);
+	return 0;
+	bad:
+	close(f);
+	if(wallimage){sbrk(-wallw*wallh);wallimage=0;}
+	return -1;
+}
+static void background(int x,int y,int w,int h){
+	if(!wallimage){fill(x,y,w,h,wallpaper?wallcolor():WHITE);return;}
+	int left=clamp(x,0,W),right=clamp(x+w,0,W),top=clamp(y,0,H),bottom=clamp(y+h,0,H);
+	for(int j=top;j<bottom;j++){
+		uchar *d=pixels+j*W;
+		if(!wallmode){
+			const uchar *row=wallimage+(j*wallh/H)*wallw;
+			for(int i=left;i<right;i++)d[i]=row[wallx[i]];
+			continue;
+		}
+		if(wally[j]==65535){for(int i=left;i<right;i++)d[i]=wallcolor();continue;}
+		const uchar *row=wallimage+wally[j]*wallw;
+		for(int i=left;i<right;i++)d[i]=wallx[i]==65535?wallcolor():row[wallx[i]];
+	}
+}
+
 static void menubuild(void){
 	menucount=0;
 	const char *ops[]={"New","Resize","Move","Delete","Hide"};
@@ -485,7 +670,7 @@ static void overlay(void){
 static void drawnormal(int fb){
 	if(dirty){
 		savedcursor=0;
-		fill(0,0,W,H,WHITE);
+		background(0,0,W,H);
 		int ids[WINDOWS],n=paintorder(ids);
 		for(int z=0;z<n;z++)frame(ids[z]);
 		overlay();
@@ -496,7 +681,7 @@ static void drawnormal(int fb){
 		restorecursor();
 		if(region){
 			int cl=clamp(rl,0,W),ct=clamp(rt,0,H),cr=clamp(rr,0,W),cb=clamp(rb,0,H);
-			fill(cl,ct,cr-cl,cb-ct,WHITE);
+			background(cl,ct,cr-cl,cb-ct);
 			int ids[WINDOWS],n=paintorder(ids);
 			for(int z=0;z<n;z++){int i=ids[z];struct window*q=windows+i;
 				if(q->x<cr&&q->x+q->w>cl&&q->y<cb&&q->y+q->h>ct)frame(i);
@@ -1114,7 +1299,7 @@ static void defaultbindings(void){
 	addbinding(KEY_WM_BIND_BASE+16+37,BA_QUIT,0,0);
 }
 static void usage(int fd){
-	put(fd,"usage: wm [--defaults] [-r 640x480|1024x768|1280x720|1920x1080] [-s auto|1|2|3]\n");
+	put(fd,"usage: wm [--defaults] [-r 640x480|1024x768|1280x720|1920x1080] [-s auto|1|2|3] [-w NAME|#RRGGBB|/path.ppm]\n");
 }
 static int configline(char *p){
 	while(*p==' '||*p=='\t'||*p=='\r')p++;
@@ -1143,7 +1328,16 @@ static int configline(char *p){
 		if(v[0]!='/'||len(v)>=sizeof(startupapp))return -1;
 		for(int i=0;(startupapp[i]=v[i]);i++);
 	}
-	else if(eq(k,"gap")||eq(k,"master")||eq(k,"layout")||eq(k,"wallpaper")||eq(k,"wallpaper.scale")||eq(k,"float.application")||starts(k,"color."))return 0;
+	else if(eq(k,"wallpaper")){if(setwall(v)<0)return -1;}
+	else if(eq(k,"wallpaper.scale")){
+		int n=eq(v,"stretch")?0:eq(v,"fit")?1:eq(v,"fill")?2:eq(v,"center")?3:eq(v,"tile")?4:-1;
+		if(n<0)return -1;wallmode=n;
+	}
+	else if(eq(k,"color.background")){if(rgb(v,palette.rgb[0])<0)return -1;}
+	else if(eq(k,"color.text")){if(rgb(v,palette.rgb[1])<0)return -1;}
+	else if(eq(k,"color.active")){if(rgb(v,palette.rgb[2])<0)return -1;}
+	else if(eq(k,"color.border")){if(rgb(v,palette.rgb[3])<0)return -1;}
+	else if(eq(k,"gap")||eq(k,"master")||eq(k,"layout")||eq(k,"float.application"))return 0;
 	else return -1;
 	return 0;
 }
@@ -1188,6 +1382,8 @@ static int options(int ac,char**av){
 			else if(eq(r,"2"))scale=2;
 			else if(eq(r,"3"))scale=3;
 			else return -1;
+		}else if(eq(av[i],"-w")&&i+1<ac){
+			if(setwall(av[++i])<0)return -1;
 		}else return -1;
 	}
 	if(!scale)scale=W>=1280?2:1;
@@ -1210,6 +1406,7 @@ int main(int ac,char**av){
 	if(loadfont()<0){put(2,"wm: selected NT font missing or invalid; import original FON files on host\n");return 2;}
 	if(!defaults&&!termscale&&termfont>=2&&W>=1920&&scale==1)termscale=2;
 	COLS=W/CW;
+	if(loadwall()<0){put(2,"wm: invalid or unreadable wallpaper (P6/MXW1)\n");return 2;}
 	history=sbrk(WINDOWS*HISTORY*COLS);
 	if(history==(void*)-1){put(2,"wm: insufficient memory for history\n");return 1;}
 	historyattr=sbrk(WINDOWS*HISTORY*COLS);
@@ -1219,6 +1416,7 @@ int main(int ac,char**av){
 	if(kb<0||ms<0||fb<0){if(fb>=0)close(fb);put(2,"wm: display or input unavailable\n");return 1;}
 	struct fbconfig mode={(uint)W,(uint)H,0};
 	if(write(fb,&mode,sizeof(mode))!=sizeof(mode)){close(fb);put(2,"wm: display rejected selected resolution\n");return 1;}
+	if(palettechanged&&write(fb,&palette,sizeof(palette))!=sizeof(palette)){close(fb);put(2,"wm: palette rejected\n");return 1;}
 	if(startupapp[0]){if(newapp(startupapp)<0){while(count)retire(order[count-1],1);close(fb);put(2,"wm: terminal unavailable\n");return 1;}}
 	else {struct rect r;cascaderect(&r);if(newterm(r)<0){while(count)retire(order[count-1],1);close(fb);put(2,"wm: terminal unavailable\n");return 1;}}
 	while(running){

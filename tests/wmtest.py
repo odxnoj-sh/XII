@@ -224,6 +224,34 @@ def apexed(Guest, tmp, ram, save=None):
         assert got == 'made\n', got
     print('APEX: editor in a WM terminal, mouse cursor placement, typing, Put, drag selection, middle-click command execution and cleanup PASS')
 
+def wallpaper(Guest, tmp, ram, save=None):
+    with Guest(tmp, ram) as vm:
+        vm.prompt()
+        vm.cmd('printf "P3\\n2 2\\n255\\n255 0 0  0 255 0  0 0 255  255 255 0\\n" > /tmp/wall.ppm')
+        vm.cmd('chmod 644 /etc/wm.conf; echo "wallpaper = /tmp/wall.ppm" >> /etc/wm.conf')
+        vm.p.stdin.write(b'wm -r 640x480 -s 1\n'); vm.p.stdin.flush()
+        time.sleep(1.3)
+        d = Driver(vm, save)
+        w, h, img = d.shot()
+        def px(x, y):
+            at = (y * w + x) * 3
+            return img[at:at + 3]
+        assert px(500, 100) == bytes((0, 255, 0)), px(500, 100)
+        assert px(100, 400) == bytes((0, 0, 255)), px(100, 400)
+        assert px(300, 250) == WHITE, px(300, 250)
+        d.capture('wm-wallpaper')
+        d.sendkey('meta_l-shift-q'); time.sleep(1.0)
+        vm.prompt()
+        vm.p.stdin.write(b'wm --defaults -r 640x480 -s 1 -w navy\n'); vm.p.stdin.flush()
+        time.sleep(1.3)
+        d = Driver(vm, save)
+        got = d.pixel(600, 400)
+        want = (16, 28, 56)
+        assert all(abs(got[k] - want[k]) <= 4 for k in range(3)), (got, want)
+        d.sendkey('meta_l-shift-q'); time.sleep(1.0)
+        vm.prompt()
+    print('WM: PPM wallpaper from config, named color from -w and cleanup PASS')
+
 def resolutions(Guest, tmp, save=None):
     for scale in ('1', '2'):
         with Guest(tmp, 8) as vm:

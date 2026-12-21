@@ -17,9 +17,9 @@ kitty's MINIX, just to have a name that felt like a thing.
 | ![menu](screenshots/wm-menu.png) | ![hidden](screenshots/wm-hidden-menu.png) |
 
 Run `wm` in the guest to start it. The window manager follows the rio model:
-overlapping windows on an empty monochrome desktop, with no taskbar, dock,
-launcher or wallpaper. Every window has a thin black border and a compact
-title bar. The active window gets a doubled black border and an inverted
+overlapping windows on an empty monochrome desktop by default, with no
+taskbar, dock or launcher. A wallpaper can be configured (see below). Every
+window has a thin black border and a compact title bar. The active window gets a doubled black border and an inverted
 title; inactive windows stay thin and plain.
 
 Windows are created with `Super+Enter` or from the button-3 menu. The menu
@@ -65,12 +65,19 @@ font.ui = sony
 font.terminal = console
 bind.super+enter = terminal
 bind.super+q = close
+# wallpaper = /usr/share/misc/wallpaper.ppm
+# wallpaper.scale = stretch
 ```
 
 - `resolution` - `640x480` (default), `1024x768`, `1280x720` or `1920x1080`
 - `scale` - `auto` or `1`-`3`
 - `font.ui` - `sony` (default, Sony Fixed Bold), `bunix`, `terminal` or `fixedsys`
 - `font.terminal`, `font.terminal.scale` - terminal bitmap font and scale
+- `wallpaper` - `none`, a named color (`black`, `graphite`, `slate`, `navy`,
+  `teal`, `forest`, `wine`, `sand`), `#RRGGBB`, or an absolute PPM/MXW1 path;
+  `-w` overrides it
+- `wallpaper.scale` - `stretch` (default), `fit`, `fill`, `center` or `tile`
+- `color.background`, `color.text`, `color.active`, `color.border` - `#RRGGBB`
 - `startup` - absolute path of a program to run in the first window
 - `bind.super+KEY = action` - `terminal`, `close`, `hide`, `menu`,
   `focus-next`, `focus-prev`, `move-up/down/left/right`,
@@ -86,8 +93,15 @@ Redo, Put, Look and Del; command output opens in its own pane. The mouse
 places the cursor, drags selections, runs selected text or tag commands with
 the middle button, and opens or searches words with the right button.
 Keyboard equivalents include `Ctrl-S` Put, `Ctrl-Z`/`Ctrl-Y` undo/redo,
-`Ctrl-C` snarf, `Ctrl-X` cut, `Ctrl-V` paste and `Ctrl-Q` quit. It runs in a
-`wm` window or directly on the console.
+`Ctrl-C` snarf, `Ctrl-X` cut, `Ctrl-V` paste, `Ctrl-R` rename, `Ctrl-G` help
+and `Ctrl-Q` quit. It runs in a `wm` window or directly on the console.
+
+`img2ppm` converts images into the PPM wallpapers `wm` reads. It decodes
+PNG (all color types, bit depths and Adam7 interlace), baseline JPEG, and
+PPM/PGM input, then scales to the wallpaper limits:
+
+    img2ppm photo.jpg /usr/share/misc/wallpaper.ppm
+
 
 ## What works
 

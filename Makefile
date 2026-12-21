@@ -58,6 +58,7 @@ hosttest:
 	python3 tests/mouseqtest.py
 	python3 tests/wmfasttest.py
 	python3 tests/apextest.py
+	python3 tests/img2ppmtest.py
 	python3 tests/minixfstest.py
 build/vectors.o: tools/vectors.py | build
 	python3 $< > build/vectors.s
@@ -71,7 +72,7 @@ build/installboot.bin: kernel/boot.S | build
 	$(LD) -m elf_i386 -Ttext 0x8000 --oformat binary build/installboot.stage.o -o $@
 build/installboot.o: build/installboot.bin | build
 	$(LD) -m elf_i386 -r -b binary $< -o $@
-PROGRAMS=panic kcc wm apex help whoami id clear tty man more date time shutdown reboot yes strings ed sync check init setup-kinix su passwd may sh ls cat echo pwd mkdir rmdir rm cp mv ln uname ps kill sleep uptime env true false test grep wc head tail sort uniq cut tr tee find stat du df od cmp touch chmod mem free trace fetch basename dirname printf
+PROGRAMS=panic kcc wm apex img2ppm help whoami id clear tty man more date time shutdown reboot yes strings ed sync check init setup-kinix su passwd may sh ls cat echo pwd mkdir rmdir rm cp mv ln uname ps kill sleep uptime env true false test grep wc head tail sort uniq cut tr tee find stat du df od cmp touch chmod mem free trace fetch basename dirname printf
 SBASE_DEFAULT ?= 1
 SBASE_COMMANDS = cat cmp head uniq echo true false basename dirname sleep pwd printenv unlink link rmdir yes tty env tee comm grep wc split sponge seq
 ifeq ($(SBASE_DEFAULT),1)
@@ -92,9 +93,9 @@ build/crt.o: user/crt.S | build
 build/tool-%.o: user/tools.c user/u.h abi.h $(wildcard user/*.h) | build
 	$(CC) $(CFLAGS) -DPROGRAM=u_$* -c $< -o $@
 build/u-kcc.o: ports/kcc-version.h
-build/bin/kcc build/bin/ed build/bin/apex build/bin/check build/bin/init build/bin/setup-kinix build/bin/sh: build/bin/%: build/u-%.o build/u-rt.o build/crt.o user/link.ld | build/bin
+build/bin/kcc build/bin/ed build/bin/apex build/bin/img2ppm build/bin/check build/bin/init build/bin/setup-kinix build/bin/sh: build/bin/%: build/u-%.o build/u-rt.o build/crt.o user/link.ld | build/bin
 	$(LD) -m elf_i386 -z max-page-size=16 --gc-sections -s -T user/link.ld $(filter %.o,$^) -o $@
-$(filter-out build/bin/kcc build/bin/wm build/bin/ed build/bin/apex build/bin/check build/bin/init build/bin/setup-kinix build/bin/sh,$(BINS)): build/bin/%: build/tool-%.o build/u-rt.o build/crt.o user/link.ld | build/bin
+$(filter-out build/bin/kcc build/bin/wm build/bin/ed build/bin/apex build/bin/img2ppm build/bin/check build/bin/init build/bin/setup-kinix build/bin/sh,$(BINS)): build/bin/%: build/tool-%.o build/u-rt.o build/crt.o user/link.ld | build/bin
 	$(LD) -m elf_i386 -z max-page-size=16 --gc-sections -s -T user/link.ld $(filter %.o,$^) -o $@
 build/font: font/bunix.hex Makefile | build
 	python3 -c "from pathlib import Path; Path('build/font').write_bytes(bytes.fromhex(Path('$<').read_text()))"
@@ -233,7 +234,7 @@ AMD64_RUNTIME = Makefile user/amd64/crt.S user/amd64/runtime.c user/amd64/link.l
 build/amd64/init.elf: user/amd64/check.c $(AMD64_RUNTIME)
 AMD64_TOOLS = find du mem free time yes basename dirname printf test grep od cmp strings fetch echo cat uname true false wc head pwd ls env touch chmod mkdir rmdir rm mv ln help man whoami id date clear tty stat cp tee kill sleep uptime ps tail sort uniq cut tr
 AMD64_EXTRA = seq rev nl expand unexpand fold tac cksum which
-AMD64_APPS = $(addsuffix .elf,$(addprefix build/amd64/,sh supervisor kcc-i686 ed apex wm $(AMD64_TOOLS) $(AMD64_EXTRA)))
+AMD64_APPS = $(addsuffix .elf,$(addprefix build/amd64/,sh supervisor kcc-i686 ed apex img2ppm wm $(AMD64_TOOLS) $(AMD64_EXTRA)))
 $(addsuffix .elf,$(addprefix build/amd64/,$(AMD64_TOOLS))): build/amd64/%.elf: user/tools.c
 $(addsuffix .elf,$(addprefix build/amd64/,$(AMD64_TOOLS))): AMD64_USER_FLAGS += -DPROGRAM=u_$(basename $(notdir $@))
 $(addsuffix .elf,$(addprefix build/amd64/,$(AMD64_EXTRA))): build/amd64/%.elf: user/extra.c
@@ -242,6 +243,7 @@ build/amd64/kcc-i686.elf: user/kcc.c ports/kcc-version.h
 build/amd64/sh.elf: user/sh.c
 build/amd64/ed.elf: user/ed.c
 build/amd64/apex.elf: user/apex.c
+build/amd64/img2ppm.elf: user/img2ppm.c
 build/amd64/supervisor.elf: user/init.c
 $(AMD64_APPS): AMD64_USER_FLAGS += -I. -DKINIX_AMD64
 $(AMD64_APPS): user/rt.c user/u.h abi.h $(AMD64_RUNTIME)

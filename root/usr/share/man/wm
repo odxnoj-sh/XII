@@ -1,4 +1,4 @@
-wm [--defaults] [-r 640x480|1024x768|1280x720|1920x1080] [-s auto|1|2|3]
+wm [--defaults] [-r 640x480|1024x768|1280x720|1920x1080] [-s auto|1|2|3] [-w NAME|#RRGGBB|/path.ppm]
 wm -h
 Show 8-bit indexed Bochs/QEMU VGA graphics with a small window manager.
 640x480 is the default resolution. Scale 1, 2 or 3 magnifies the bitmap
@@ -26,13 +26,23 @@ forwarded instead of being handled by wm. Use the matching l sequence to
 disable a mode. Text writes larger than one pipe (4096 bytes) must be
 split into smaller writes.
 
+Wallpaper: wallpaper = none, black, graphite, slate, navy, teal, forest,
+wine, sand, #RRGGBB, or an absolute path. A file may be an MXW1 image
+(compressed, up to 960x720) or a P6/P3 PPM (up to 320 pixels per side and
+43200 pixels). Files are limited to 128 KiB. wallpaper.scale = stretch
+(default), fit, fill, center or tile. -w overrides the configured
+wallpaper. img2ppm converts PNG, JPEG and PNM images to a PPM wallpaper.
+color.background, color.text, color.active and color.border take #RRGGBB;
+the default palette keeps the monochrome look.
+
 Configuration: /etc/wm.conf (defaults) and /home/.wmrc (overrides).
 One key = value per line; a leading # starts a comment. Keys: resolution,
-scale, font.ui, font.terminal, font.terminal.scale, startup and
-bind.super+KEY = ACTION. Keys are letters, digits or enter; add +shift for
-shifted keys. Actions: terminal, launch:/absolute/path, close, minimize,
-focus-next, focus-prev, move-up, move-down, move-left, move-right,
-resize-up, resize-down, resize-left and resize-right. Super+R rereads the
-bindings. Legacy layout, wallpaper, gap and color keys are accepted and
-ignored so older configuration files still load. Use
-startup = /absolute/program to select the first window's program.
+scale, wallpaper, wallpaper.scale, color.*, font.ui, font.terminal,
+font.terminal.scale, startup and bind.super+KEY = ACTION. Keys are letters,
+digits or enter; add +shift for shifted keys. Actions: terminal,
+launch:/absolute/path, close, minimize, focus-next, focus-prev, move-up,
+move-down, move-left, move-right, resize-up, resize-down, resize-left and
+resize-right. Super+R rereads the bindings. Legacy layout, gap and
+float.application keys are accepted and ignored so older configuration
+files still load. Use startup = /absolute/program to select the first
+window's program. Wallpaper and font settings are read at startup.

@@ -121,10 +121,48 @@ static void bodymouse_test(void){
  inmouse(0,2,by,1);
  assert(q->hassel&&q->sr==0&&q->sc==0&&q->er==0&&q->ec==2);
  q->hassel=0;q->tagsel=0;setpos(q,0,0);
- inmouse(0,1,0,0);
- inmouse(0,1,0,1);
- assert(q->tagsel&&q->tags==0&&q->tage==6);
+ int nameat=len(q->tag)+1;
+ inmouse(0,nameat+1,0,0);
+ inmouse(0,nameat+1,0,1);
+ assert(q->tagsel&&q->tags==nameat&&q->tage==nameat+6);
  puts("body drag selection and tag click without command: PASS");
+}
+static void rename_test(void){
+ reset();start_file("/tmp/t");
+ struct win*q=wins;
+ inkey(18);
+ assert(renaming&&renamepos==renamelen);
+ while(renamelen>0)rename_key(8);
+ const char*name="renamed.txt";
+ for(const char*p=name;*p;p++)rename_key(*p);
+ rename_key('\n');
+ assert(!renaming);
+ assert(eq(q->name,"/tmp/renamed.txt"));
+ inkey(18);
+ rename_key(27);
+ assert(!renaming&&eq(q->name,"/tmp/renamed.txt"));
+ puts("rename mode edit, apply and cancel: PASS");
+}
+static void help_test(void){
+ reset();start_file("/tmp/t");
+ int before=nwins;
+ inkey(7);
+ assert(nwins==before+1);
+ struct win*q=wins+1;
+ assert(q->used&&q->kind==W_OUT);
+ assert(q->length[0]>0&&!memcmp(q->rows[0],"apex keys",9));
+ puts("help pane opens with the key reference: PASS");
+}
+static void render_test(void){
+ reset();start_file("/tmp/t");
+ struct win*q=wins;
+ assert(edit_insert(q,0,0,"a\tb",3));
+ setpos(q,0,0);
+ layout();render();
+ assert(screen[1][0].cp=='a'&&!screen[1][0].skip);
+ for(int x=1;x<8;x++)assert(screen[1][x].cp==' '&&!screen[1][x].skip);
+ assert(screen[1][8].cp=='b'&&!screen[1][8].skip);
+ puts("render places tab stops as separate cells: PASS");
 }
 static void output_test(void){
  reset();
@@ -136,7 +174,7 @@ static void output_test(void){
  puts("output window text append: PASS");
 }
 int main(void){
- tabs_test();edit_test();snarf_test();look_test();tagclick_test();bodymouse_test();output_test();
+ tabs_test();edit_test();snarf_test();look_test();tagclick_test();bodymouse_test();rename_test();help_test();render_test();output_test();
  return 0;
 }
 '''
