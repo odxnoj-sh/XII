@@ -16,52 +16,40 @@ kitty's MINIX, just to have a name that felt like a thing.
 | ![wm](screenshots/wm-i686.png) | ![wm](screenshots/wm-amd64.png) |
 | ![menu](screenshots/wm-menu.png) | ![hidden](screenshots/wm-hidden-menu.png) |
 
-File windows:
+Run `wm` in the guest to start it. The window manager follows the rio model:
+overlapping windows on an empty monochrome desktop, with no taskbar, dock,
+launcher or wallpaper. Every window has a thin black border and a compact
+title bar. The active window gets a doubled black border and an inverted
+title; inactive windows stay thin and plain.
 
-| file | selection | output |
-| --- | --- | --- |
-| ![file](screenshots/wm-acme-file.png) | ![selection](screenshots/wm-acme-select.png) | ![output](screenshots/wm-acme-output.png) |
-
-Run `wm` to start it. Each window has a title bar and a tag line under it.
-The tag line shows the window name, then the commands in gray. Click or
-middle-click a command to run it, or left-drag to select text. Middle-clicking
-selected text or the word under the cursor also runs it.
-
-File windows are for editing text. Open one by right-clicking a filename in a
-terminal, or make a new one with `New`. The file tag line has `New Cut Paste
-Snarf Undo Redo Put Look Del`. Snarf is Acme's word for copy: `Snarf` copies
-the selection, `Paste` puts it back, `Cut` cuts it, `Put` saves the file,
-`Look` searches the window for the selection or word, and `Del` closes the
-window. Click in the body to put the cursor, drag to select, and type. Enter,
-Backspace/Delete, arrows, Home/End and PageUp/PageDown work too. Ctrl+C
-snarf, Ctrl+X cut, Ctrl+V paste, Ctrl+S put, Ctrl+Z undo and Ctrl+Y redo.
-
-Middle-clicking selected text or a word in a file or output window runs it
-with `/bin/sh -c` in that window's directory and opens a new output window
-with the output. In a terminal it just sends the text to the shell.
-Right-clicking a word in the body does Look, or opens it if it's a file.
-Terminal tag lines have `New Paste Snarf Look Del`, and output windows have
-`New Snarf Look Del`.
-
-Right-click the title bar or desktop for the old menu: New, Resize, Move,
-Delete, Hide, plus any hidden windows. Hiding keeps the process running;
-click its label in the menu to bring it back. New, Resize and Move wait for
-you to drag a box; another mouse button or Esc cancels.
+Windows are created with `Super+Enter` or from the button-3 menu. The menu
+has New, Resize, Move, Delete and Hide, followed by any hidden windows.
+Hiding keeps the window's process and terminal contents alive; selecting
+its label restores it. Deleting closes the process. New, Resize and Move
+enter an explicit rectangle-selection state; a second mouse button or
+Escape cancels and restores the previous geometry.
 
 Mouse:
 
-- Button 1 focuses a window, drags title bars, resizes from borders or
-  corners, selects text, and runs tag commands when clicked.
-- Button 2 also runs tag commands, plus selected text or the word under the
-  cursor.
-- Button 3 opens the menu on the title bar or desktop, or does Look/open file
-  in the body.
+- Button 1 selects and focuses a window. Dragging the title bar moves it;
+  dragging a border or corner resizes it.
+- Button 3 pressed and held opens the menu. Move over an item and release
+  to choose it.
 
-The cursor is a little kitty paw. New mode uses a crosshair.
+The pointer is a small monochrome kitty paw with a contrasting outline.
+Move and resize states add a compact marker but keep the paw; New switches
+to a crosshair.
 
 Keyboard: `Super+Enter` new, `Super+Q` delete, `Super+H` hide,
 `Super+J`/`Super+K` next/previous, `Super+arrows` move,
 `Super+Shift+arrows` resize, `Super+Shift+Q` quit.
+
+The terminal also speaks a small client protocol for full-screen programs:
+they can query the text area size (`CSI 18 t`), enable SGR mouse reporting
+(`CSI ? 1000 h` and `CSI ? 1006 h`), use reverse video (`SGR 7`), and ask
+for raw keys (`CSI ? 9001 h`) so Ctrl-C and Page Up/Down reach the program.
+`apex`, the Acme-style full-screen editor, is such a client; run it from a
+window or the console.
 
 ### Config
 
@@ -87,6 +75,19 @@ bind.super+q = close
 - `bind.super+KEY = action` - `terminal`, `close`, `hide`, `menu`,
   `focus-next`, `focus-prev`, `move-up/down/left/right`,
   `resize-up/down/left/right`, `reload`, `quit`, or `launch:/path`
+
+## Editor
+
+![apex](screenshots/apex.png)
+
+`apex` is the full-screen Acme-style editor. Every file gets a pane with an
+editable tag line and body. Tag commands are New, Cut, Paste, Snarf, Undo,
+Redo, Put, Look and Del; command output opens in its own pane. The mouse
+places the cursor, drags selections, runs selected text or tag commands with
+the middle button, and opens or searches words with the right button.
+Keyboard equivalents include `Ctrl-S` Put, `Ctrl-Z`/`Ctrl-Y` undo/redo,
+`Ctrl-C` snarf, `Ctrl-X` cut, `Ctrl-V` paste and `Ctrl-Q` quit. It runs in a
+`wm` window or directly on the console.
 
 ## What works
 

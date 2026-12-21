@@ -1018,64 +1018,6 @@ CMD(free)
 	put(1,"total ");memprint(total);nl();put(1,"allocated ");memprint(used);nl();put(1,"free ");memprint(avail);nl();
 	return 0;
 }
-#define SAY_MAX 8191
-#define SAY_WIDTH 64
-#define SAY_LINES 128
-static char saybuf[SAY_MAX+1],saylines[SAY_LINES][SAY_WIDTH];
-static uchar saylen[SAY_LINES];
-CMD(catsay)
-{
-	uint n=0;
-	if(ac>1){
-		for(int i=1;i<ac;i++){
-			if(i>1){if(n==SAY_MAX)goto too_long;saybuf[n++]=' ';}
-			for(const char*p=av[i];*p;p++){if(n==SAY_MAX)goto too_long;saybuf[n++]=*p;}
-		}
-	}else{
-		char b[256];int r;
-		while((r=read(0,b,sizeof(b)))>0)for(int i=0;i<r;i++){if(n==SAY_MAX)goto too_long;saybuf[n++]=b[i];}
-		if(r<0)return 1;
-	}
-	for(uint i=0;i<SAY_LINES;i++){saylen[i]=0;for(uint j=0;j<SAY_WIDTH;j++)saylines[i][j]=0;}
-	uint rows=1,col=0,width=0;
-	for(uint i=0;i<n;i++){
-		char c=saybuf[i];
-		if(c=='\r'){if(i+1<n&&saybuf[i+1]=='\n')i++;c='\n';}
-		if(c=='\n'){
-			if(saylen[rows-1]>width)width=saylen[rows-1];
-			if(rows==SAY_LINES)goto too_many;
-			rows++;col=0;continue;
-		}
-		if(col==SAY_WIDTH){if(rows==SAY_LINES)goto too_many;rows++;col=0;}
-		saylines[rows-1][col++]=c;saylen[rows-1]=col;
-		if(col>width)width=col;
-	}
-	for(uint i=0;i<width+2;i++)if(put(1,i?"_":" ")<0)return 1;
-	if(put(1,"\n")<0)return 1;
-	for(uint row=0;row<rows;row++){
-		if(put(1,"< ")<0||send(1,saylines[row],saylen[row])<0)return 1;
-		for(uint j=saylen[row];j<width;j++)if(put(1," ")<0)return 1;
-		if(put(1," >\n")<0)return 1;
-	}
-	for(uint i=0;i<width+2;i++)if(put(1,i?"-":" ")<0)return 1;
-	if(put(1,"\n")<0)return 1;
-	{
-		static const char *cat[]={"          /\\       /\\","         /  \\_____/  \\","        /  .       .  \\","   \\--<      ^      >--//","         |   .---.   |","         |  /  |  \\  |","         |  \\__|__/  |","          \\   ||   /","           |  ||  |","          /|__||__|\\____","                         `---)",0};
-		uint cw=30,pad=width+4>cw?(width+4-cw)/2:0;
-		for(uint i=0;cat[i];i++){for(uint j=0;j<pad;j++)if(put(1," ")<0)return 1;if(put(1,cat[i])<0||put(1,"\n")<0)return 1;}
-	}
-	return 0;
-too_long:
-	put(2,"catsay: input exceeds 8191 bytes\n");return 1;
-too_many:
-	put(2,"catsay: too many wrapped lines\n");return 1;
-}
-
-
-
-
-
-
 static int artwidth(const char *s, int *len)
 {
 	unsigned char c0 = (unsigned char)*s;
