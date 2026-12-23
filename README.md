@@ -87,7 +87,7 @@ bind.super+q = close
 
 ![apex](screenshots/apex.png)
 
-`apex` is the full-screen Acme-style editor. Its inspired by plan0's acme. Every file gets a pane with an
+`apex` is the full-screen Acme-style editor. Its inspired by plan9's acme. Every file gets a pane with an
 editable tag line and body. Tag commands are New, Cut, Paste, Snarf, Undo,
 Redo, Put, Look and Del; command output opens in its own pane. The mouse
 drags selections, runs selected text or tag commands with
