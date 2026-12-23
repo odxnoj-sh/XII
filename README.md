@@ -1,8 +1,8 @@
-# XII - Kitty's minix
+# XII
 
 XII is a small hobby operating system i've been building from scratch.
-It's mostly C and assembly, and it's not Linux or BSD. I named it after
-kitty's MINIX, just to have a name that felt like a thing.
+It's mostly C and assembly, and it's not Linux or BSD. The name is just
+twelve, and you say it like that.
 
 yes. we changed the logo and the name for the 4th time.
 
