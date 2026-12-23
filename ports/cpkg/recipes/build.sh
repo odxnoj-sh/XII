@@ -7,6 +7,7 @@ recipe=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 mkdir -p "$out"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+package() { python3 tools/cpkg.py build --url "$REPO_URL" --output "$out" "$@"; }
 "$SDK_BUILD/kcc" -c -I libc/include "$recipe/calweek.c" -o "$tmp/calweek.o"
 "$SDK_BUILD/kcc" --link "$tmp/calweek.o" "$SDK_BUILD/start.o" "$SDK_BUILD/libc.mxa" -o "$tmp/calweek"
 for name in cal tsort calweek make sed sha256sum paste dc expr tar; do
@@ -23,5 +24,11 @@ for name in cal tsort calweek make sed sha256sum paste dc expr tar; do
     tsort) description='Topologically sort a list of pairs';;
     calweek) binary=$tmp/calweek; notice="$recipe/LICENSE"; deps='cal>=1.0.0'; license=ISC; description='Three-month calendar with Monday first';;
     esac
-    python3 tools/cpkg.py build --name "$name" --version 1.0.0 --license "$license" --description "$description" --deps "$deps" --url "$REPO_URL" --notice "$notice" --binary "$binary" --output "$out"
+    package --name "$name" --version 1.0.0 --license "$license" --description "$description" --deps "$deps" --notice "$notice" --binary "$binary"
 done
+if [ "${DOOM_BUILD:-}" ]; then
+    package --name doom --version 1.0.0 --license GPL-2.0-only --description 'Doom engine' --deps 'freedoom-wad>=0.13.0' --notice "$DOOM_BUILD/doom-license" --binary "$DOOM_BUILD/doom"
+fi
+if [ "${FREEDOOM:-}" ]; then
+    package --data --name freedoom-wad --version 0.13.0 --license BSD-3-Clause --description 'Freedoom Phase 1 game data' --notice "$FREEDOOM/COPYING.txt" --binary "$FREEDOOM/freedoom1.wad"
+fi

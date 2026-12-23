@@ -1,5 +1,5 @@
-#ifndef MX_KINIX_H
-#define MX_KINIX_H
+#ifndef MX_XII_H
+#define MX_XII_H
 
 int mx_call(int,unsigned int,unsigned int,unsigned int);
 extern char **environ;

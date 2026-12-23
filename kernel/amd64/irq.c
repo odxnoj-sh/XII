@@ -59,7 +59,7 @@ int timer_start(void)
 
 		out(0x21,255); out(0xa1,255);
 		io_write(io,index,route|(1u<<16)); io_write(io,index+1,dest);
-		out(0x43,0x36); out(0x40,11932&255); out(0x40,11932>>8);
+		out(0x43,0x34); out(0x40,11932&255); out(0x40,11932>>8);
 		io_write(io,index,route);
 		return 1;
 	}
@@ -138,6 +138,7 @@ int kbd_init(void)
 	kbd_ok = 1;
 	return 0;
 }
+int kbd_present(void) { return kbd_ok; }
 static uint8_t keys[128];
 static unsigned kr, kw;
 static int shift, ctrl, extended;
@@ -192,6 +193,7 @@ static void mousepush(struct mouse_event e){
  }
  mouseq[mw++%MOUSEQ]=e;
 }
+void mousemove(int dx,int dy,int buttons,int wheel){mousepush((struct mouse_event){dx,dy,buttons|(super?MOUSE_SUPER:0),wheel});}
 static void mousebyte(int b){
  if(packetcount&&(uint)(kernel_ticks()-packettime)>10)packetcount=0;
  if(!packetcount&&!(b&8))return;
@@ -203,7 +205,7 @@ static void mousebyte(int b){
  if(packet[0]&128)y=packet[0]&32?-255:255;
  int wheel=0;
  if(mousewheel){wheel=(signed char)((packet[3]&15)<<4)>>4;wheel=-wheel;}
- mousepush((struct mouse_event){x,-y,(packet[0]&7)|(super?MOUSE_SUPER:0),wheel});
+ mousemove(x,-y,packet[0]&7,wheel);
 }
 int mouseread(void *d,uint n){
  if(n<sizeof(struct mouse_event))return -1;
@@ -224,7 +226,7 @@ static void keypush(int c)
  if (kw - kr < sizeof(keys))
 	keys[kw++ % sizeof(keys)] = (uint8_t)c;
 }
-static void keybyte(int k)
+void keybyte(int k)
 {
  static const char normal[] =
 	    "\0\0331234567890-=\b\tqwertyuiop[]\n\0asdfghjkl;'\140\0\\zxcvbnm,./\0*\0 ";
@@ -284,6 +286,7 @@ static void keybyte(int k)
 		keypush((shift ? shifted : normal)[k]);
 }
 static void kbd_drain(void){
+ usb_poll();
  if(!kbd_ok)return;
  for(int i=0;i<32;i++){
   int status=inb(0x64);

@@ -2,7 +2,8 @@ img2ppm [-a] [-s WxH] input [output]
 Convert an image into a PPM wallpaper for wm.
 Input formats: PNG (all color types and bit depths, palette and alpha,
 non-interlaced or Adam7), baseline JPEG (grayscale and YCbCr, 4:4:4,
-4:2:2 and 4:2:0 subsampling, restart markers) and PNM (P6, P5, P3, P2).
+4:2:2 and 4:2:0 subsampling, restart markers), GIF (first frame, transparent
+pixels become white) and PNM (P6, P5, P3, P2).
 Progressive JPEG is rejected with a message.
 The output is a binary P6 PPM, or P3 text with -a. Without an output name
 the input extension is replaced by .ppm; input and output must differ.

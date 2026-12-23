@@ -70,6 +70,8 @@ struct fbupdate { uint pixels,count; struct fbrect rect[FB_DAMAGE_MAX]; };
 #define FB_BANKED 1u
 struct fbconfig { uint width,height,flags; };
 
+struct fbinfo { uint width,height,maxwidth,maxheight; };
+
 struct mxwinsize { ushort rows, cols, xpixels, ypixels; };
 
 

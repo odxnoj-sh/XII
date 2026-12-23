@@ -1,8 +1,8 @@
 /*
- * Kinix glue, derived from upstream sbase
+ * XII glue, derived from upstream sbase
  * libutil/reallocarray.c at c546c3a5724c81cee9a11d816a38ccdf17472129.
  *
- * Kinix's libc already supplies POSIX reallocarray(3). The static library
+ * XII's libc already supplies POSIX reallocarray(3). The static library
  * model would otherwise report a duplicate definition when both this
  * object and libc's temp.o are pulled into one command. Only the public
  * BSD spelling is renamed; the checked implementation and the

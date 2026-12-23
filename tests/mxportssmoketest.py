@@ -17,9 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.parse_args()
-    iso = ROOT / 'dist/kinix.iso'
+    iso = ROOT / 'dist/xii.iso'
     if not iso.is_file():
-        raise SystemExit('Build dist/kinix.iso with SBASE_SMOKE=1 first')
+        raise SystemExit('Build dist/xii.iso with SBASE_SMOKE=1 first')
     if not shutil.which('qemu-system-i386'):
         raise SystemExit('QEMU missing: native smoke test NOT RUN')
     p = subprocess.Popen(['qemu-system-i386', '-accel', 'tcg', '-cpu', 'pentium3',
@@ -92,7 +92,7 @@ def main():
         expect('sbase-cut -d: -f2 /tmp/sc; echo $?', 'b\n0\n')
         expect('cat /tmp/sm | sbase-tr a-z A-Z; echo $?', 'ONE\nTWO\n0\n')
         expect('sbase-date -u -d 0 +%Y-%m-%d; echo $?', '1970-01-01\n0\n')
-        expect('sbase-uname -s; echo $?', 'Kinix\n0\n')
+        expect('sbase-uname -s; echo $?', 'XII\n0\n')
         expect('echo 2 3 + p | sbase-dc; echo $?', '5\n0\n')
         expect("sbase-printf '%s %d\\n' hello 42; echo $?", 'hello 42\n0\n')
         expect('sbase-test -f /tmp/sm; echo $?', '0\n')
@@ -127,7 +127,7 @@ def main():
         expect('sbase-hostname mx-smoke; echo $?', '0\n')
         expect('sbase-hostname; echo $?', 'mx-smoke\n0\n')
         expect('sbase-uname -n; echo $?', 'mx-smoke\n0\n')
-        expect('sbase-hostname kinix; echo $?', '0\n')
+        expect('sbase-hostname xii; echo $?', '0\n')
         expect('mkdir /tmp/jail; echo $?', '0\n')
         expect('sbase-cp /bin/true /tmp/jail/true; echo $?', '0\n')
         expect('sbase-chroot /tmp/jail /true; echo $?', '0\n')

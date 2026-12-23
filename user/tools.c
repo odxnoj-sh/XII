@@ -325,11 +325,6 @@ CMD(uptime)
 	return show("/kern/uptime");
 }
 
-CMD(df)
-{
-	return show("/kern/files");
-}
-
 static int get(const char *path, char *b, int cap)
 {
 	int f = open(path, RD);
@@ -364,7 +359,7 @@ CMD(uname)
 	}
 	if (ac != 1)
 		return 2;
-	put(1, "Kinix\n");
+	put(1, "XII\n");
 	return 0;
 }
 
@@ -978,7 +973,7 @@ static char *value(char *s, const char *key)
 	return 0;
 }
 
-#ifdef KINIX_AMD64
+#ifdef XII_AMD64
 typedef unsigned long long memval;
 #define MEMVAL_MAX (~0ULL)
 #else
@@ -996,10 +991,10 @@ static int memnumber(const char *s,memval *v)
 	}
 	*v=n;return 0;
 }
-static void memprint(memval v)
+static void memprint(memval v,int unit)
 {
 	static const char *units[]={"B","KiB","MiB","GiB","TiB"};
-	memval scale=1;int u=0;
+	memval scale=1;int u=unit;
 	while(u<4&&v/scale>=1024){scale*=1024;u++;}
 	memval q=v/scale,r=v%scale;char digits[24];int n=24;
 	do{digits[--n]='0'+q%10;q/=10;}while(q);
@@ -1015,7 +1010,22 @@ CMD(free)
 	   copystr(c,sizeof(c),raw)<0||memnumber(value(a,"total"),&total)<0||
 	   memnumber(value(b,"allocated"),&used)<0||memnumber(value(c,"free"),&avail)<0||
 	   used>total||avail>total-used)return 1;
-	put(1,"total ");memprint(total);nl();put(1,"allocated ");memprint(used);nl();put(1,"free ");memprint(avail);nl();
+	put(1,"total ");memprint(total,0);nl();put(1,"allocated ");memprint(used,0);nl();put(1,"free ");memprint(avail,0);nl();
+	return 0;
+}
+CMD(df)
+{
+	if(ac!=1)return 2;
+	char raw[512],a[512];memval total,avail;const char *name="disk";int unit=1;
+	if(get("/kern/files",raw,sizeof(raw))<0||copystr(a,sizeof(a),raw)<0)return 1;
+	if(memnumber(value(a,"capacity_kib"),&total)<0||memnumber(value(raw,"free_kib"),&avail)<0){
+		name="memory";unit=0;
+		if(get("/kern/memory",raw,sizeof(raw))<0||copystr(a,sizeof(a),raw)<0||
+		   memnumber(value(a,"total"),&total)<0||memnumber(value(raw,"free"),&avail)<0)return 1;
+	}
+	if(avail>total)return 1;
+	put(1,"root on ");put(1,name);put(1,"\ntotal ");memprint(total,unit);
+	put(1,"\nused ");memprint(total-avail,unit);put(1,"\nfree ");memprint(avail,unit);nl();
 	return 0;
 }
 static int artwidth(const char *s, int *len)
@@ -1049,6 +1059,26 @@ static int artwidth(const char *s, int *len)
 	return mx_cpwidth(cp);
 }
 
+static int starts(const char *s, const char *prefix)
+{
+	while (*prefix)
+		if (*s++ != *prefix++)
+			return 0;
+	return 1;
+}
+static char *cpuname(char *s)
+{
+	char *out = s;
+	for (char *p = s; p && *p && !starts(p, " w/ ") && !starts(p, " with ") && !starts(p, " @ ");) {
+		int mark = starts(p, "(R)") ? 3 : starts(p, "(TM)") ? 4 : 0;
+		p += mark;
+		if (!mark)
+			*out++ = *p++;
+	}
+	if (s)
+		*out = 0;
+	return s;
+}
 CMD(fetch)
 {
 	int no = ac == 2 && eq(av[1], "-n"), only = ac == 2 && eq(av[1], "-l");
@@ -1080,8 +1110,11 @@ CMD(fetch)
 		v[2] = vers;
 	if (get("/kern/arch", arch, 32) >= 0)
 		v[3] = arch;
-	if (get("/kern/cpu", cpu, 128) >= 0)
-		v[4] = value(cpu, "vendor");
+	if (get("/kern/cpu", cpu, 128) >= 0) {
+		v[4] = cpuname(value(cpu, "model"));
+		if (!v[4])
+			v[4] = value(cpu, "vendor");
+	}
 	if (get("/kern/uptime", up, 96) >= 0)
 		v[5] = value(up, "seconds");
 	if (get("/kern/memory", mem, 256) >= 0)
@@ -1153,7 +1186,7 @@ CMD(fetch)
 			}
 			if (i == 8)
 				number(1, count);
-			else if(i==6){char duplicate[256];copystr(duplicate,256,mem);char*a=value(duplicate,"allocated"),*t=value(mem,"total");if(a&&t){number(1,integer(a)/1024);put(1," / ");number(1,integer(t)/1024);put(1," KiB");}}
+			else if(i==6){char duplicate[256];copystr(duplicate,256,mem);char*a=value(duplicate,"allocated"),*t=value(mem,"total");memval used,all;if(!memnumber(a,&used)&&!memnumber(t,&all)){memprint(used,0);put(1," / ");memprint(all,0);}}
  else put(1, v[i]);
 			if (i == 5)
 				put(1, " s");
@@ -1229,12 +1262,12 @@ CMD(help)
 		put(2, "usage: help [topic]\n");
 		return 2;
 	}
-	put(1, "Kinix commands\n");
+	put(1, "XII commands\n");
 	put(1, "* = manual page; use \"help NAME\" or \"man NAME\" to read it.\n");
-	int setup = open("/bin/setup-kinix", RD);
+	int setup = open("/bin/setup-xii", RD);
 	if (setup >= 0) {
 		close(setup);
-		put(1, "To install Kinix, run \"setup-kinix\".\n");
+		put(1, "To install XII, run \"setup-xii\".\n");
 	}
 	nl();
 	int count = 0, f = open("/bin", RD);

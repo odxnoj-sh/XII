@@ -1,6 +1,6 @@
 #include <signal.h>
 #include <errno.h>
-#include <kinix.h>
+#include <xii.h>
 #include <mxabi.h>
 struct action_wire { unsigned int handler,mask,restorer,flags; };
 static void trampoline(int sig,sighandler_t handler){handler(sig);mx_call(MX_SYS_SIGRETURN,0,0,0);_exit(127);}

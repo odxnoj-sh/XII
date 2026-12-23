@@ -50,7 +50,8 @@ struct proc {
 extern struct proc procs[NP], *cur;
 extern uint ticks, irqs[16], calls[NSYS], switches, memtotal, usable, used, limit;
 extern uint uptime_seconds;
-extern char cpu[16];
+extern char cpu[16], cpumodel[49];
+void cpubrand(char *);
 extern char hostname[65];
 void fpinit(uint);
 void fpsave(struct proc *);
@@ -77,6 +78,7 @@ void copy(char *, const char *, int);
 void panic(const char *) __attribute__((noreturn));
 void panictrap(const struct frame *) __attribute__((noreturn));
 extern int serial_available, kbd_available;
+void kbdraw(int);
 void console(int, int);
 void vgaconsole(int);
 int input(int);
@@ -127,6 +129,7 @@ void word(struct buf *, const char *);
 void num(struct buf *, uint);
 void field(struct buf *, const char *, uint);
 void fsstats(struct buf *);
+void diskstats(struct buf *);
 void fdinfo(struct buf *, struct proc *);
 int procdir(int);
 void unproc(int);
@@ -155,6 +158,7 @@ void netinit(void);void netpoll(void);int netopen(int);void netclose(int);
 int netio(int,int,int,char*,uint,int*);void netinfo(struct buf*);
 int netdir(int,int,int);void networkfiles(void);
 void netirq(uint);
+const char *netdriver(void);
 int hwentropy(uint,uint);
 int socketcall(uint,uint,uint);
 int sockattach(int,int);
@@ -167,12 +171,11 @@ extern uint schedules;int grow(int);
 int memcmp(const void*,const void*,uint);void rtcinfo(struct buf*);
 extern int hasfb,hasmouse,graphics;
 void fontload(void);void displayprobe(void);int displayopen(void);
-void displayclose(void);int displaywrite(char*,uint);
+void displayclose(void);int displaywrite(char*,uint);int displayread(char*,uint);
 int mouseread(void*,uint);int inputready(int);
 
 
-#define VGA_LFB 0xe0000000u
-int mapvga(uint);
+void *mapio(uint, uint);
 
 int takebreak(void);
 void serialpoll(void);

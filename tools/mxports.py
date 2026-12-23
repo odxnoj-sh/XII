@@ -204,12 +204,12 @@ def miniz(kcc,crt,lib,d,upstream):
     objects=[]
     for n in ('miniz','miniz_tdef','miniz_tinfl','mz'):
         o=d/(n+'.o');print('KCC compiling',n,flush=True)
-        opts=('-I',ROOT/'libc/include','-I',s,s/(n+'.c'))
-        try:invoke(kcc,'-c',*opts,'-o',o)
+        opts=('-I',ROOT/'libc/include','-I','.',n+'.c')
+        try:invoke(kcc,'-c',*opts,'-o',o,cwd=s)
         except RuntimeError as error:
             pp=d/(n+'.i')
             try:
-                invoke(kcc,'-E',*opts,'-o',pp)
+                invoke(kcc,'-E',*opts,'-o',pp,cwd=s)
                 match=re.search(r'kcc: line (\d+):',str(error))
                 print('Preprocessed source:',pp,flush=True)
                 if match:
@@ -230,8 +230,8 @@ def miniz(kcc,crt,lib,d,upstream):
     return {'mz':exe}
 
 def mztest(exe):
-    def run(mode,data,existing=None,expected=0):
-        c=CPU(exe.read_bytes(),argv=[b'mz',mode.encode(),b'/a',b'/b']);k=Kernel(c)
+    def run(mode,data,existing=None,expected=0,dest=b'/b'):
+        c=CPU(exe.read_bytes(),argv=[b'mz',mode.encode(),b'/a',dest]);k=Kernel(c)
 
         k.cap=2*1024*1024;k.heap.extend(bytes(k.cap-len(k.heap)))
         for i,(lo,hi,buf,flags) in enumerate(c.mem):
@@ -241,14 +241,19 @@ def mztest(exe):
         status,output=c.run(limit=30000000,syscall=k.call)
         assert status==expected,(mode,status,output)
         assert not k.fds,(mode,k.fds)
+        if dest==b'-':return output
         if expected:
             if existing is None:assert '/b' not in k.files
             else:assert bytes(k.files['/b'])==existing
             return b''
         return bytes(k.files['/b'])
-    payload=b'KINIX\x00'*20+bytes(range(64))
+    payload=b'XII\x00'*20+bytes(range(64))
     compressed=run('c',payload);assert zlib.decompress(compressed)==payload
     assert run('d',zlib.compress(payload,6))==payload
+    assert run('d',zlib.compress(payload),dest=b'-')==payload
+    large=bytes(range(256))*16
+    assert run('d',zlib.compress(large))==large
+    run('d',zlib.compress(large+b'x'),expected=1)
     assert zlib.decompress(run('c',b''))==b''
     assert run('d',zlib.compress(b''))==b''
     run('d',zlib.compress(payload)[:-1],expected=1)
@@ -285,6 +290,28 @@ def bearssl(kcc,crt,lib,d,archive):
     invoke(kcc,'-c',*flags,ROOT/'ports/cpkg/cpkg.c','-o',d/'cpkg.o')
     invoke(kcc,'--link',d/'cpkg.o',crt,lib,*libs,'-o',d/'cpkg')
     return {'httpsget':d/'httpsget','cpkg':d/'cpkg'}
+
+def doom(kcc,crt,lib,d,archive):
+    import tarfile
+    if hashlib.sha256(archive.read_bytes()).hexdigest()!='26f8f60daa6c6e4d3c01e5eac9fb700d592dede803d13ac848154ff356b2a2e7':
+        raise RuntimeError('doomgeneric e257a095 archive checksum mismatch')
+    with tarfile.open(archive) as tar:
+        tar.extractall(d,filter='data')
+    top=next(d.glob('doomgeneric-*'));source=top/'doomgeneric'
+    names=re.search(r'^SRC_DOOM = (.*)$',(source/'Makefile').read_text(),re.M)[1].split()
+    flags=['-I',ROOT/'libc/include','-I',source,'-DCMAP256','-DNORMALUNIX']
+    objects=[]
+    for f in [source/(n[:-2]+'.c') for n in names if n!='doomgeneric_xlib.o']+[ROOT/'ports/doom/xii.c']:
+        o=d/('doom-'+f.stem+'.o')
+        invoke(kcc,'-c',*flags,f,'-o',o)
+        objects.append(o)
+    libs=[]
+    for i in range(0,len(objects),32):
+        libs.append(d/f'doom-{i}.mxa')
+        invoke(kcc,'--archive',*objects[i:i+32],'-o',libs[-1])
+    invoke(kcc,'--link',objects[-1],crt,lib,*libs,'-o',d/'doom')
+    shutil.copy(top/'LICENSE',d/'doom-license')
+    return {'doom':d/'doom'}
 
 def publish(out,dest,replace=False,strip_prefix=False,backup=False):
     if dest.is_symlink() or any(p.is_symlink() for p in dest.parents if p!=ROOT):
@@ -325,7 +352,7 @@ def publish(out,dest,replace=False,strip_prefix=False,backup=False):
 
 
 def main():
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--only',choices=['sbase','miniz','bearssl'],default='sbase');ap.add_argument('--miniz-source',type=Path);ap.add_argument('--bearssl-archive',type=Path);ap.add_argument('--stage',action='store_true');ap.add_argument('--replace-staged',action='store_true');ap.add_argument('--output-dir',type=Path);ap.add_argument('--all',action='store_true',help='build every non-network sbase command (isolated output only)');ap.add_argument('--sanitize',action='store_true');a=ap.parse_args()
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--only',choices=['sbase','miniz','bearssl','doom'],default='sbase');ap.add_argument('--miniz-source',type=Path);ap.add_argument('--bearssl-archive',type=Path);ap.add_argument('--doom-archive',type=Path);ap.add_argument('--stage',action='store_true');ap.add_argument('--replace-staged',action='store_true');ap.add_argument('--output-dir',type=Path);ap.add_argument('--all',action='store_true',help='build every non-network sbase command (isolated output only)');ap.add_argument('--sanitize',action='store_true');a=ap.parse_args()
     if a.all and a.only!='sbase':ap.error('--all is for sbase')
     if a.all and (a.stage or not a.output_dir):ap.error('--all requires --output-dir and cannot stage')
     if a.replace_staged and not a.stage:ap.error('--replace-staged requires --stage')
@@ -333,12 +360,14 @@ def main():
     if a.output_dir and a.only!='sbase':ap.error('--output-dir is for sbase')
     if a.output_dir and not (ROOT/a.output_dir).resolve().is_relative_to(ROOT/'build'):ap.error('--output-dir must be within build/')
     if a.only=='bearssl' and not a.bearssl_archive:ap.error('--bearssl-archive is required')
+    if a.only=='doom' and (not a.doom_archive or a.stage):ap.error('doom requires --doom-archive and is only packaged, not staged')
     if a.only=='miniz' and a.miniz_source is None:ap.error('--miniz-source is required for miniz')
 
     parent=ROOT/'build/ports';parent.mkdir(parents=True,exist_ok=True);d=Path(tempfile.mkdtemp(prefix=a.only+'-',dir=parent)).resolve();print('build directory:',d,flush=True)
     kcc,crt,lib=build(d,a.sanitize)
     if a.only=='sbase':out=sbase(kcc,crt,lib,d,SBASE_ALL if a.all else SBASE_DEFAULT);sbtest(out)
     elif a.only=='bearssl':out=bearssl(kcc,crt,lib,d,a.bearssl_archive)
+    elif a.only=='doom':out=doom(kcc,crt,lib,d,a.doom_archive)
     else:out=miniz(kcc,crt,lib,d,a.miniz_source.resolve())
     if a.stage:
         publish(out,ROOT/'root/bin',replace=a.replace_staged,backup=True)

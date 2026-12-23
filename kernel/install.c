@@ -3,14 +3,9 @@
 
 #define KERNEL_START 0x100000u
 #define KERNEL_LBA 5u
-#define ROOT_SECTORS 16384u
-#define ROOT_BLOCKS (ROOT_SECTORS/2u)
-#define ROOT_INODES 1024u
-#define ROOT_IMAP 1u
-#define ROOT_ZMAP 1u
-#define ROOT_TABLE 4u
-#define ROOT_FIRST (ROOT_TABLE+(ROOT_INODES*64u+1023u)/1024u)
-#define BOOT_MAGIC "KINIXBP1"
+#define ROOT_MIN 8192u
+#define ROOT_MAX 131072u
+#define BOOT_MAGIC "XIIBOOT1"
 
 extern uchar image_end[];
 extern uchar bend[];
@@ -21,7 +16,6 @@ extern uchar _binary_build_installboot_bin_end[];
 
 static uint installbase;
 static uchar installbuf[1024];
-static uchar installmap[1024];
 static uchar installbootbuf[2048];
 
 static void put32(uchar *p,uint v)
@@ -141,7 +135,7 @@ static int builddir(struct minixfs *fs,struct minixino *dir,uint id,uint parent,
 	if(r<0)return r;
 	int subdirs=0;
 	if(isroot){
-		r=makedir(fs,dir,id,"kinix",&self,1,&subdirs);
+		r=makedir(fs,dir,id,"xii",&self,1,&subdirs);
 		if(r<0)return r;
 	}
 	if(!skip){
@@ -153,7 +147,7 @@ static int builddir(struct minixfs *fs,struct minixino *dir,uint id,uint parent,
 			if(!r)break;
 			struct vfsmeta m;
 			if(vfsmeta(child,&m)<0)return -5;
-			if(isbin&&eq(name,"setup-kinix"))continue;
+			if(isbin&&eq(name,"setup-xii"))continue;
 			if(m.type==DIR){
 				struct minixino sub;
 				uint sid;
@@ -187,51 +181,55 @@ static int builddir(struct minixfs *fs,struct minixino *dir,uint id,uint parent,
 		setinode(&ino,0100000u|0444,1,&marker);
 		r=minixallocino(fs,&ino,&mid);
 		if(r<0)return r;
-		r=addentry(fs,dir,mid,".kinix-root");
+		r=addentry(fs,dir,mid,".xii-root");
 		if(r<0)return r;
-		r=writebytes(fs,mid,&ino,"KINIX root v1\n",14);
+		r=writebytes(fs,mid,&ino,"XII root v1\n",12);
 		if(r<0)return r;
 	}
 	dir->links=2+subdirs;
 	return minixsave(fs,id,dir);
 }
 
-static int formatroot(void)
+static int formatmap(uint block,uint count,uint bits)
+{
+	for(uint lba=block*2,bit=0;lba<(block+count)*2;lba++){
+		memset(installbuf,0,512);
+		for(uint i=0;i<4096;i++,bit++)
+			if(!bit||bit>bits)installbuf[i>>3]|=1u<<(i&7);
+		if(installwrite(lba,installbuf)<0)return -5;
+	}
+	return 0;
+}
+
+static int formatroot(uint blocks)
 {
 	struct minixfs fs;
 	memset(&fs,0,sizeof(fs));
-	fs.sectors=ROOT_SECTORS;
-	fs.inodes=ROOT_INODES;
-	fs.imap=ROOT_IMAP;
-	fs.zmap=ROOT_ZMAP;
-	fs.first=ROOT_FIRST;
-	fs.itable=ROOT_TABLE;
+	fs.sectors=blocks*2;
+	fs.inodes=blocks/32<1024?1024:blocks/32;
+	fs.imap=(fs.inodes+8192)/8192;
+	fs.zmap=(blocks+8191)/8192;
+	fs.itable=2+fs.imap+fs.zmap;
+	fs.first=fs.itable+fs.inodes/16;
 	fs.maxsize=0x7fffffffu;
-	fs.zones=ROOT_BLOCKS;
+	fs.zones=blocks;
 	fs.sector=installsector;
 	fs.write=installwrite;
 	uchar super[512];
 	memset(super,0,sizeof(super));
-	put32(super,ROOT_INODES);
-	put16(super+6,ROOT_IMAP);
-	put16(super+8,ROOT_ZMAP);
-	put16(super+10,ROOT_FIRST);
+	put32(super,fs.inodes);
+	put16(super+6,fs.imap);
+	put16(super+8,fs.zmap);
+	put16(super+10,fs.first);
 	put16(super+12,0);
-	put32(super+16,0x7fffffffu);
-	put32(super+20,ROOT_BLOCKS);
+	put32(super+16,fs.maxsize);
+	put32(super+20,blocks);
 	put16(super+24,0x4d5a);
 	put16(super+28,1024);
 	if(installwrite(2,super)<0)return -5;
 	if(installwrite(3,super)<0)return -5;
-	memset(installmap,0xff,sizeof(installmap));
-	for(uint bit=1;bit<=ROOT_INODES;bit++)installmap[bit>>3]&=~(1u<<(bit&7));
-	if(installwrite(4,installmap)<0||installwrite(5,installmap+512)<0)return -5;
-	memset(installmap,0xff,sizeof(installmap));
-	for(uint bit=1;bit<=ROOT_BLOCKS-ROOT_FIRST;bit++)installmap[bit>>3]&=~(1u<<(bit&7));
-	if(installwrite(6,installmap)<0||installwrite(7,installmap+512)<0)return -5;
-	memset(installbuf,0,sizeof(installbuf));
-	for(uint lba=ROOT_TABLE*2;lba<ROOT_FIRST*2;lba++)
-		if(installwrite(lba,installbuf)<0)return -5;
+	if(formatmap(2,fs.imap,fs.inodes)<0||formatmap(2+fs.imap,fs.zmap,blocks-fs.first)<0)return -5;
+	if(writezeros(installbase+fs.itable*2,(fs.first-fs.itable)*2)<0)return -5;
 	struct vfsmeta rootmeta;
 	if(vfsmeta(1,&rootmeta)<0)return -5;
 	uint id;
@@ -268,19 +266,23 @@ int installrun(void)
 	uint klen=(uint)(image_end-(uchar *)KERNEL_START);
 	uint ksecs=(klen+511)/512;
 	uint kblocks=(klen+2047)/2048;
-	uint rootlba=(KERNEL_LBA+ksecs+2047)&~2047u;
+	uint rootlba=(KERNEL_LBA+kblocks*4+JOURNAL_SECTORS+2047)&~2047u;
 	if(!capacity||kblocks>8192||rootlba<2048)return -5;
-	if(capacity<rootlba+ROOT_SECTORS||rootlba+ROOT_SECTORS>0x10000000u)return -28;
+	if(capacity<rootlba+ROOT_MIN*2)return -28;
+	uint blocks=(capacity-rootlba)/2;
+	if(blocks>ROOT_MAX)blocks=ROOT_MAX;
 	uint required=(uint)bend;
 	if(required<0x100000u||required>0x10000000u)return -5;
 	installbase=rootlba;
-	int r=formatroot();
+	int r=formatroot(blocks);
 	if(r<0)return r;
 	r=writesectors(KERNEL_LBA,(const void *)KERNEL_START,klen);
 	if(r<0)return r;
 	uint kend=KERNEL_LBA+kblocks*4;
 	uint ksec=KERNEL_LBA+ksecs;
 	r=writezeros(ksec,kend-ksec);
+	if(r<0)return r;
+	r=writezeros(rootlba-JOURNAL_SECTORS,1);
 	if(r<0)return r;
 	r=patchboot(kblocks,required);
 	if(r<0)return r;
@@ -289,12 +291,13 @@ int installrun(void)
 	if(mlen!=512)return -28;
 	memcpy(mbr,_binary_build_mbr_bin_start,512);
 	memset(mbr+446,0,64);
+	put32(mbr+440,rootlba-JOURNAL_SECTORS);
 	mbr[446]=0x80;
 	mbr[447]=0xfe;mbr[448]=0xff;mbr[449]=0xff;
 	mbr[450]=0x81;
 	mbr[451]=0xfe;mbr[452]=0xff;mbr[453]=0xff;
 	put32(mbr+454,rootlba);
-	put32(mbr+458,ROOT_SECTORS);
+	put32(mbr+458,blocks*2);
 	if(writesectors(0,mbr,sizeof(mbr))<0)return -5;
 	return storageflush();
 }

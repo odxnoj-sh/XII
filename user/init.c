@@ -34,7 +34,7 @@ int main(int ac,char **av)
         for(int i=0;i<n;i++)if((uchar)host[i]<33||(uchar)host[i]>126)ok=0;
         if(ok)S(HOSTNAME,host,n,1);
     }
-    if(have_tty)put(1,"Kinix 0.1\nType help for available commands.\n");
+    if(have_tty)put(1,"XII 0.1\nType help for available commands.\n");
     for (;;) {
         if(have_tty){S(TTYSETPGRP,0,S(GETPID,0,0,0),0);S(TTYSET,0,&baseline,delay?2:0);}
         uint start=(uint)S(MONOTICKS,0,0,0);

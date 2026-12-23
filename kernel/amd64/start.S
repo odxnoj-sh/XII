@@ -3,7 +3,7 @@
 header:
 .long 0xe85250d6,0,header_end-header,-(0xe85250d6+header_end-header)
 .short 5,1
-.long 20,800,600,32
+.long 20,0,0,32
 .balign 8
 .short 0,0
 .long 8

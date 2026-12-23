@@ -244,12 +244,12 @@ gdt: .quad 0,0x00cf9a000000ffff,0x00cf92000000ffff
      .quad 0x00009a000000ffff,0x000092000000ffff
 gd: .word 39
 .long gdt
-errmsg: .asciz "Kinix: BIOS read or E820 failure"
-memmsg: .asciz "Kinix: insufficient contiguous kernel RAM"
-a20msg: .asciz "Kinix: A20 gate failure"
+errmsg: .asciz "XII: BIOS read or E820 failure"
+memmsg: .asciz "XII: insufficient contiguous kernel RAM"
+a20msg: .asciz "XII: A20 gate failure"
 drive: .byte 0
 .align 4
-boot_params: .ascii "KINIXBP1"
+boot_params: .ascii "XIIBOOT1"
 blocks: .word KBLOCKS
 .word 0
 boot_required: .long required_end

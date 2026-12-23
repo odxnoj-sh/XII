@@ -10,7 +10,7 @@
 
 struct mx_file {
  int fd,mode,err,eof,owned,pushed,pushbyte;
- int started,policy,bufowned,dir;
+ int started,chosen,policy,bufowned,dir;
  size_t cap,at,used;
  unsigned char *buf;
  struct mx_file *next;
@@ -76,11 +76,11 @@ static size_t memwrite(FILE*f,const char*b,size_t total){
 }
 static int flushout(FILE*f){size_t i=0;while(i<f->used){int r=write(f->fd,f->buf+i,f->used-i);if(r<=0){if(!r)errno=EIO;f->err=1;if(i){memmove(f->buf,f->buf+i,f->used-i);f->used-=i;}return EOF;}i+=r;}f->at=f->used=0;return 0;}
 static size_t unread(FILE*f){return (f->dir==1?f->used-f->at:0)+f->pushed;}
-static int syncin(FILE*f){size_t n=unread(f);if(n&&lseek(f->fd,-(long)n,SEEK_CUR)<0){f->err=1;return EOF;}f->at=f->used=0;f->pushed=0;return 0;}
-static int flushone(FILE*f){if(!usable(f)){errno=EINVAL;return EOF;}if(f->memkind)return mempublish(f);if(f->dir==2)return flushout(f);if(f->dir==1)return syncin(f);return 0;}
+static int syncin(FILE*f){size_t n=unread(f);if(n&&lseek(f->fd,-(long)n,SEEK_CUR)<0&&errno!=ESPIPE){f->err=1;return EOF;}f->at=f->used=0;f->pushed=0;return 0;}
+static int flushone(FILE*f){if(!usable(f)){errno=EINVAL;return EOF;}if(f->memkind)return mempublish(f);if(f->dir==2)return flushout(f);if(f->dir==1)return lseek(f->fd,0,SEEK_CUR)<0&&errno==ESPIPE?0:syncin(f);return 0;}
 int fflush(FILE*f){if(f)return flushone(f);int err=0,saved=0;FILE*a[3]={stdin,stdout,stderr};for(int i=0;i<3;i++)if(a[i]->fd>=0&&a[i]->dir==2&&flushout(a[i])<0){err=EOF;saved=errno;}for(FILE*p=streams;p;p=p->next)if((p->memkind==2?mempublish(p):p->dir==2?flushone(p):0)<0){err=EOF;saved=errno;}if(err)errno=saved;return err;}
 int setvbuf(FILE*f,char*b,int mode,size_t n){if(!usable(f)||f->started||(mode!=_IONBF&&mode!=_IOFBF&&mode!=_IOLBF)||((mode!=_IONBF)&&(!n||n>1048576U))){errno=EINVAL;return -1;}
- if(f->memkind){f->policy=mode;return 0;}unsigned char*p=0;int own=0;if(mode!=_IONBF){p=(unsigned char*)b;if(!p){p=malloc(n);if(!p)return -1;own=1;}}
+ f->chosen=1;if(f->memkind){f->policy=mode;return 0;}unsigned char*p=0;int own=0;if(mode!=_IONBF){p=(unsigned char*)b;if(!p){p=malloc(n);if(!p)return -1;own=1;}}
  if(f->bufowned)free(f->buf);f->buf=p;f->bufowned=own;f->cap=mode==_IONBF?0:n;f->policy=mode;return 0;
 }
 void setbuf(FILE*f,char*b){setvbuf(f,b,b?_IOFBF:_IONBF,BUFSIZ);}
@@ -92,23 +92,30 @@ FILE *freopen(const char*p,const char*m,FILE*f){if(!usable(f)||f->memkind){errno
  if(fd!=old){if(dup2(fd,old)<0){int e=errno;close(fd);if(f->owned){delist(f);free(f);}errno=e;return NULL;}close(fd);fd=old;}
  int own=f->owned;FILE*next=f->next;memset(f,0,sizeof(*f));f->owned=own;f->next=next;f->fd=fd;f->mode=mode;return f;
 }
+static void start(FILE*f){
+ if(f->started)return;
+ f->started=1;if(f->chosen||f->memkind||f==stderr)return;
+ int saved=errno;f->buf=malloc(BUFSIZ);
+ if(f->buf){f->cap=BUFSIZ;f->bufowned=1;f->policy=isatty(f->fd)?_IOLBF:_IOFBF;}
+ errno=saved;
+}
 size_t fread(void*p,size_t z,size_t n,FILE*f){if(!z||!n)return 0;if(!usable(f)||!(f->mode&1)||n>2147483647U/z){errno=EINVAL;if(f)f->err=1;return 0;}
- f->started=1;if(f->memkind){f->dir=1;return memread(f,p,z*n)/z;}if(f->dir==2&&flushout(f)<0)return 0;f->dir=1;size_t total=z*n,i=0;char*b=p;if(f->pushed){b[i++]=f->pushbyte;f->pushed=0;}
+ start(f);if(f->memkind){f->dir=1;return memread(f,p,z*n)/z;}if(f->dir==2&&flushout(f)<0)return 0;f->dir=1;size_t total=z*n,i=0;char*b=p;if(f->pushed){b[i++]=f->pushbyte;f->pushed=0;}
  while(i<total){if(f->at<f->used){size_t m=f->used-f->at;if(m>total-i)m=total-i;memcpy(b+i,f->buf+f->at,m);f->at+=m;i+=m;continue;}
-  f->at=f->used=0;if(f->eof)break;int r;if(f->cap){r=read(f->fd,f->buf,f->cap);if(r>0){f->used=r;continue;}}else{r=read(f->fd,b+i,total-i);if(r>0){i+=r;continue;}}
+  f->at=f->used=0;if(f->eof)break;int r;if(f->policy==_IOLBF&&stdout->dir==2&&stdout->policy==_IOLBF)flushout(stdout);if(total-i<f->cap){r=read(f->fd,f->buf,f->cap);if(r>0){f->used=r;continue;}}else{r=read(f->fd,b+i,total-i);if(r>0){i+=r;continue;}}
   if(r<0)f->err=1;else f->eof=1;break;
  }return i/z;
 }
 size_t fwrite(const void*p,size_t z,size_t n,FILE*f){if(!z||!n)return 0;if(!usable(f)||!(f->mode&2)||n>2147483647U/z){errno=EINVAL;if(f)f->err=1;return 0;}
- f->started=1;if(f->memkind){f->dir=2;f->eof=0;return memwrite(f,p,z*n)/z;}if(f->dir==1&&syncin(f)<0)return 0;f->dir=2;f->eof=0;size_t total=z*n,i=0;const char*b=p;
- while(i<total){if(!f->cap){int r=write(f->fd,b+i,total-i);if(r<=0){if(!r)errno=EIO;f->err=1;break;}i+=r;continue;}
+ start(f);if(f->memkind){f->dir=2;f->eof=0;return memwrite(f,p,z*n)/z;}if(f->dir==1&&syncin(f)<0)return 0;f->dir=2;f->eof=0;size_t total=z*n,i=0;const char*b=p;
+ while(i<total){if(!f->cap||(!f->used&&f->policy==_IOFBF&&total-i>=f->cap)){int r=write(f->fd,b+i,total-i);if(r<=0){if(!r)errno=EIO;f->err=1;break;}i+=r;continue;}
   if(f->used==f->cap&&flushout(f)<0)break;size_t m=f->cap-f->used;if(m>total-i)m=total-i;int line=0;
   if(f->policy==_IOLBF){const char*q=memchr(b+i,'\n',m);if(q){m=q-(b+i)+1;line=1;}}
   memcpy(f->buf+f->used,b+i,m);f->used+=m;i+=m;if((line||f->used==f->cap)&&flushout(f)<0)break;
  }return i/z;
 }
-int fgetc(FILE*f){unsigned char c;return fread(&c,1,1,f)==1?c:EOF;}
-int fputc(int c,FILE*f){unsigned char b=c;return fwrite(&b,1,1,f)==1?b:EOF;}
+int fgetc(FILE*f){unsigned char c;if(f&&f->dir==1&&f->at<f->used&&!f->pushed)return f->buf[f->at++];return fread(&c,1,1,f)==1?c:EOF;}
+int fputc(int c,FILE*f){unsigned char b=c;if(f&&f->dir==2&&f->policy==_IOFBF&&f->used+1<f->cap)return f->buf[f->used++]=b;return fwrite(&b,1,1,f)==1?b:EOF;}
 char *fgets(char*s,int n,FILE*f){if(n<=0)return NULL;int i=0;while(i<n-1){int c=fgetc(f);if(c==EOF){if(!i||ferror(f))return NULL;break;}s[i++]=c;if(c=='\n')break;}s[i]=0;return s;}
 int fputs(const char*s,FILE*f){size_t n=strlen(s);return fwrite(s,1,n,f)==n?0:EOF;}
 int getchar(void){return fgetc(stdin);}int putchar(int c){return fputc(c,stdout);}int puts(const char*s){if(fputs(s,stdout)<0||fputc('\n',stdout)<0)return EOF;return 0;}

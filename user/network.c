@@ -401,22 +401,23 @@ static int httpbody(struct httpin *in,int out,int length,int chunked){
  }
  return 0;
 }
-static int response(int fd,int include,int out,char *location,int locsize){
- struct httpin in={.fd=fd};char header[8192],line[1024],version[16];int h=0,status=0,length=-1,chunked=0;
+static int response(int fd,int include,int anystatus,int out,char *location,int locsize){
+ static char header[16384],line[2100];struct httpin in={.fd=fd};char version[16];int h=0,status=0,length=-1,chunked=0;
  while(h<4||header[h-4]!='\r'||header[h-3]!='\n'||header[h-2]!='\r'||header[h-1]!='\n'){
-  if(h==sizeof(header)-1||httpbyte(&in,header+h)<0)return -1;h++;
+  if(h==(int)sizeof(header)-1||httpbyte(&in,header+h)<0)return -1;h++;
  }
  header[h]=0;
  int vlen=0;while(header[vlen]&&header[vlen]!=' '&&vlen<15){version[vlen]=header[vlen];vlen++;}
  version[vlen]=0;
  if((!eq(version,"HTTP/1.0")&&!eq(version,"HTTP/1.1"))||header[vlen]!=' ')return -1;
  char *code=header+vlen+1;
- if(code[0]<'0'||code[0]>'9'||code[1]<'0'||code[1]>'9'||code[2]<'0'||code[2]>'9'||code[3]!=' ')return -1;
+ if(code[0]<'0'||code[0]>'9'||code[1]<'0'||code[1]>'9'||code[2]<'0'||code[2]>'9'||(code[3]!=' '&&code[3]!='\r'))return -1;
  status=(code[0]-'0')*100+(code[1]-'0')*10+code[2]-'0';
  char *p=nfind(header,"\r\n");if(!p)return -1;p+=2;
  while(*p&&*p!='\r'){
   char *end=nfind(p,"\r\n");if(!end)return -1;
-  int n=end-p;if(n>=(int)sizeof(line))return -1;ncopy(line,p,n);line[n]=0;
+  int n=end-p;if(n>=(int)sizeof(line)){p=end+2;continue;}
+  ncopy(line,p,n);line[n]=0;
   if(prefix(line,"content-length:")){
    char *v=line+15;while(*v==' '||*v=='\t')v++;int x;
    if(httpnumber(v,&x)<0||(length>=0&&length!=x))return -1;length=x;
@@ -431,16 +432,16 @@ static int response(int fd,int include,int out,char *location,int locsize){
   p=end+2;
  }
  if(chunked&&length>=0)return -1;
- if(status==301||status==302||status==303||status==307||status==308)return *location?1:-1;
- if(status<200||status>=300)return -status;
+ if(!anystatus&&(status==301||status==302||status==303||status==307||status==308))return *location?1:-1;
+ if(!anystatus&&(status<200||status>=300))return -status;
  if(include&&httpwrite(out,header,h)<0)return -1;
+ if(status==204||status==304)return 0;
  return httpbody(&in,out,length,chunked);
 }
 static int urlcopy(char *dst,int cap,const char *src){int n=len(src);if(n<=0||n>=cap)return -1;ncopy(dst,src,n+1);return 0;}
 #include "httpurl.h"
-static int httpsrun(char *url,char *temp,char *file,int include,int limit)
+static int httpsrun(char *url,char *temp,char *file,int include,int anystatus,int limit)
 {
- if(include)return -1;
  int channel[2];
  if(S(PIPE,channel,0,0)<0)return -1;
  int out=file?open(temp,WR|CREATE|EXCL):1;
@@ -451,7 +452,10 @@ static int httpsrun(char *url,char *temp,char *file,int include,int limit)
   close(channel[1]);
   if(channel[0]!=0){if(dup(channel[0],0)<0)exit(126);close(channel[0]);}
   if(file&&out!=1){if(dup(out,1)<0)exit(126);close(out);}
-  char *args[]={"/bin/httpsget","-R",count,"-",0};exec(args[0],args,env);exit(127);
+  char *args[7]={"/bin/httpsget","-R",count};int n=3;
+  if(include)args[n++]="-i";
+  if(anystatus)args[n++]="-n";
+  args[n]="-";exec(args[0],args,env);exit(127);
  }
  close(channel[0]);
  if(file)close(out);
@@ -467,10 +471,11 @@ static int httpsrun(char *url,char *temp,char *file,int include,int limit)
 }
 CMD(httpget)
 {
- int headers=0,i=1;char *file=0;
- while(i<ac-1){if(eq(av[i],"-i"))headers=1;else if(eq(av[i],"-o")&&i+2<ac)file=av[++i];else return failure("usage: httpget [-i] [-o file] URL",2);i++;}
- if(i!=ac-1)return failure("usage: httpget [-i] [-o file] URL",2);
- char url[768],host[192],path[512],port[8],ip[16],location[768],next[768],temp[256];
+ int headers=0,anystatus=0,i=1;char *file=0;
+ while(i<ac-1){if(eq(av[i],"-i"))headers=1;else if(eq(av[i],"-n"))anystatus=1;else if(eq(av[i],"-o")&&i+2<ac)file=av[++i];else return failure("usage: httpget [-i] [-n] [-o file] URL",2);i++;}
+ if(i!=ac-1)return failure("usage: httpget [-i] [-n] [-o file] URL",2);
+ static char url[2048],path[2048],location[2048],next[2048];
+ char host[192],port[8],ip[16],temp[256];
  if(urlcopy(url,sizeof(url),av[i])<0)return failure("httpget: URL too long",2);
  for(char*p=url;*p;p++)if((uchar)*p<33||(uchar)*p>126||*p=='#')return failure("httpget: invalid URL character",2);
  if(file){int n=len(file);if(n>220)return failure("httpget: output path too long",2);
@@ -478,7 +483,7 @@ CMD(httpget)
   char pid[16];decimal(pid,S(GETPID,0,0,0));if(add(temp,sizeof(temp),pid))return failure("httpget: output path too long",2);
  }
  for(int redirects=0;redirects<=5;redirects++){
-  if(prefix(url,"https://")){int r=httpsrun(url,temp,file,headers,5-redirects);return r?failure("httpget: HTTPS request failed",1):0;}
+  if(prefix(url,"https://")){int r=httpsrun(url,temp,file,headers,anystatus,5-redirects);return r?failure("httpget: HTTPS request failed",1):0;}
   if(!prefix(url,"http://"))return failure("httpget: unsupported URL scheme",2);
   char *s=url+7;host[0]=0;
   while(*s&&*s!='/'&&*s!='?'&&*s!='#'){
@@ -499,10 +504,10 @@ CMD(httpget)
   struct chan c;if(dial(&c,"tcp",ip,port))return failure("httpget: connection failed",1);
   int sent=put(c.fd,"GET ")||put(c.fd,path)||put(c.fd," HTTP/1.0\r\nHost: ")||put(c.fd,host);
   if(!sent&&!eq(port,"80"))sent=put(c.fd,":")||put(c.fd,port);
-  if(!sent)sent=put(c.fd,"\r\nConnection: close\r\n\r\n");
+  if(!sent)sent=put(c.fd,"\r\nUser-Agent: httpget/0.1\r\nConnection: close\r\n\r\n");
   int out=1;
   if(file){out=open(temp,WR|CREATE|EXCL);if(out<0){done(&c);return failure("httpget: cannot create temporary file",1);}}
-  int r=sent?-1:response(c.fd,headers,out,location,sizeof(location));
+  int r=sent?-1:response(c.fd,headers,anystatus,out,location,sizeof(location));
   done(&c);if(file)close(out);
   if(r==1){
    if(file)S(UNLINK,temp,0,0);

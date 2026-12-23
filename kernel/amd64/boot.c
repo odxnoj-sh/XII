@@ -40,7 +40,7 @@ void hex(uint64_t value)
 
 _Noreturn void fail(const char *why)
 {
-	put("Kinix amd64 FAIL ");
+	put("XII amd64 FAIL ");
 	put(why);
 	put("\n");
 	for (;;) asm volatile("cli; hlt");
@@ -97,6 +97,8 @@ static void boot_map(uintptr_t addr)
 			uint64_t bytes, base = framebuffer_init(t,t->size,phys_limit,&bytes);
 			if (base) region(base,bytes,0);
 		}
+		if (t->type == 2) info_loader((const char *)(t+1),t->size-8);
+		if (t->type == 12) info_efi();
 		if (t->type == 14 || t->type == 15) firmware_root(t+1,t->size-8);
 		if (t->type == 3) {
 			const uint32_t *m = (void *)(t+1);
@@ -201,7 +203,8 @@ void amd64_boot(uintptr_t info)
 	asm volatile("invlpg (%0)" :: "r"(p) : "memory");
 	include(&free_pages, frame, frame+PAGE);
 	if (count_pages() != pages) fail("free count");
-	put("Kinix amd64 PASS frame="); hex(frame); put(" pages="); hex(pages); put("\n");
+	put("XII amd64 PASS frame="); hex(frame); put(" pages="); hex(pages); put("\n");
+	info_init();
 	discover_firmware();
 	run_userspace();
 }

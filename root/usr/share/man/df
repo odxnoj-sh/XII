@@ -1,0 +1,12 @@
+DF(1)
+
+NAME
+     df - show root filesystem capacity
+
+SYNOPSIS
+     df
+
+DESCRIPTION
+     Prints the total, used and free space of the root filesystem. When the
+     root lives in memory only, the figures are physical memory, which is
+     what limits file storage on a live system.

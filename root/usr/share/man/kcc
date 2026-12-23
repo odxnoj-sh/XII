@@ -6,9 +6,9 @@ kcc --archive file.o ... -o library.mxa
 kcc --version
 
 KCC 0.1 is a bounded native C subset compiler, preprocessor,
-static linker and archive writer for Kinix i386. No external cpp,
+static linker and archive writer for XII i386. No external cpp,
 assembler, linker, libc or libgcc is used by generated programs. The
-compiler itself uses Kinix's existing native runtime. Output files are
+compiler itself uses XII's existing native runtime. Output files are
 not overwritten. Default executable output is a.out. -E writes to stdout
 or a new file. -c emits MXO3; --link emits ELF32 with RX text and RW data.
 
@@ -23,7 +23,7 @@ x87; literals are converted with bounded integer/rational arithmetic.
 Integer 64-bit division and other wide operations use embedded helpers.
 Alignment of 64-bit scalars is four bytes, as in the tested GCC i386 layout.
 
-Scalar, explicit nested aggregate and limited designated initializers,
+Scalar, nested aggregate and designated initializers, with optional inner braces,
 inferred array lengths, local compound literals, static storage,
 extern incomplete arrays, tentative definitions of known size, constant
 expressions and address initializers with addends are supported.
@@ -36,14 +36,15 @@ Object/function/variadic macros, recursion protection, stringification,
 token paste, nested macro expansion, #include, #define, #undef, #if,
 #ifdef, #ifndef, #elif, #else, #endif, #error, #line, #pragma once,
 64-bit conditional arithmetic, trigraphs, line splicing, comments,
-__FILE__, __LINE__, __KINIX__, __KCC__, -I, -D, -U and -E.
+__FILE__, __LINE__, __XII__, __KCC__, -I, -D, -U and -E.
 Quoted includes search the physical including directory first, then -I,
 then /usr/include. Angle includes search -I then /usr/include.
 Standard headers are not supplied. Expanded compiler diagnostics refer
 to expanded source. This is not full ISO preprocessing conformance.
 
 FUNCTIONS AND LINKER
-Direct/indirect calls, prototypes, recursion, struct/union-by-value
+Direct/indirect calls, prototypes, declarations inside blocks, () as an
+unspecified parameter list in declarations, recursion, struct/union-by-value
 parameters and return values, scalar variadic arguments with integer
 and float-to-double default promotions, code/data relocations, internal
 linkage, symbol fingerprints, selective static archive extraction and
@@ -67,19 +68,23 @@ Built-in puts(string literal) and putchar(int) remain available; standard
 libc and standard headers are a separate project stage.
 
 LIMITS
-64 KiB source/expanded source, 128 KiB object/executable/archive, 64 KiB
-global data, 256 functions, 128 global/static symbols, 512 types, 1024
-members, 64 local slots, 16 arguments, 4 KiB automatic storage and 4 KiB
-argument storage per function, 4096 relocations. Archives: 128 members,
-32 archive inputs. Preprocessing: 512 macro identities, 32 parameters,
-8192 tokens per expansion chunk, 8 include levels and bounded heap usage.
+256 KiB source, 2 MiB object/executable/archive, 1 MiB global data,
+2048 functions, 2048 global/static symbols, 256 local variables, 2048 types,
+4096 members, 16 arguments, 16 KiB automatic storage per function, 32768
+relocations. Archives: 256 members, 32 inputs. Preprocessing: 1024 macros, 32 parameters, 16 include levels
+and bounded heap usage.
 Not full ISO C: long double, VLAs, complex types, some declarators,
 initializers, typedef shadowing and preprocessor features remain absent.
 No standard libc or standard ABI is claimed.
 
+KCC compiles its own source to identical objects and an identical executable,
+but only when built with 4 MiB data and object limits: the installed
+compiler is over its own 1 MiB global data limit.
+
 TESTS
   python3 tests/kccfulltest.py [--sanitize]
   python3 tests/editorcompilertest.py
+  python3 tests/kccselftest.py  (QEMU)
   python3 tests/mxlibctest.py [--sanitize]
   python3 tests/test.py  (built ISO and QEMU required)
 Host tests compile actual KCC and interpret emitted machine code with a

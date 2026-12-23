@@ -37,7 +37,7 @@ void wakeio(void){}
 static int sig_sid,sig_group,sig_no;
 void ttysignal_session(int sid,int group,int sig){sig_sid=sid;sig_group=group;sig_no=sig;}
 int retry(void){return -99;}
-int displayopen(void){abort();}void displayclose(void){abort();}
+int displayopen(void){abort();}void displayclose(void){abort();}void kbdraw(int on){(void)on;}
 int ethernet=0;
 void sockclose(int a){abort();}
 int sockevents(int a,int b){abort();}
@@ -196,7 +196,7 @@ def main():
  with tempfile.TemporaryDirectory() as t:
   d=Path(t);s=(ROOT/'kernel/fs.c').read_text()
   code=s[s.index('#define NN'):s.index('extern uchar _binary_build_root_start')]+s[s.index('int contents('):s.index('void rootfds(')]
-  code+=s[s.index('#define TCANON'):s.index('static uchar ttybuf')]+s[s.index('/* Anonymous master and named slave.'):s.index('static int transfer(')]
+  code+=s[s.index('#define TCANON'):s.index('static uchar ttybuf')]+s[s.index('static int ptypeer('):s.index('static int transfer(')]
   p=d/'h.c';p.write_text(HEADER+code+HARNESS);subprocess.run(['cc','-O2','-no-pie','-Wno-int-to-pointer-cast','-I',str(ROOT),str(p),'-o',str(d/'h')],check=True);subprocess.run([str(d/'h')],check=True)
   if '--kernel-only' in __import__('sys').argv:return
   kcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(kcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');c=CPU((d/'t.elf').read_bytes());k=Model(c);res=c.run(limit=10000000,syscall=k.call);assert res==(42,b''),res;print('KCC VFS, stdio and PTY wrappers: 12 checks PASS (syscall model)')

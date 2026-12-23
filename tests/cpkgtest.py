@@ -42,8 +42,11 @@ def run(Guest,expect,includes):
         tsort=Path(os.environ.get('SBASE_BUILD','build/sbase-all'))/'tsort'
         rows=command('sh','ports/cpkg/recipes/build.sh',pub,env=dict(os.environ,SDK_BUILD=sdk,REPO_URL=url))
 
+        payload=d/'blob';payload.write_bytes(os.urandom(2500000)+bytes(500000))
+        def data(version):return command('python3','tools/cpkg.py','build','--data','--name','blob','--version',version,'--license','ISC','--description','Data fixture','--url',url,'--notice','ports/cpkg/recipes/LICENSE','--binary',payload,'--output',pub)
+        blobs=data('1.0.0')
         third=command('python3','tools/cpkg.py','build','--name','fixture','--version','1.2.0','--license','MIT','--description','Dependency fixture','--deps','calweek>=1.0.0','--url',url,'--notice','ports/sbase/LICENSE','--binary',tsort,'--output',pub)
-        testing=d/'testing';testing.write_bytes(third)
+        testing=d/'testing';testing.write_bytes(third+blobs)
         command('python3','tools/cpkg.py','sign','testing','1',testing,key,pub/'testing')
         records=d/'records';records.write_bytes(rows)
         def sign(seq):command('python3','tools/cpkg.py','sign','test',str(seq),records,key,pub/'index')
@@ -113,9 +116,9 @@ int main(int argc,char **argv){
             for k,v in additions.items():out.write(struct.pack('<I64s',len(v),k.encode())+v)
         installer=runpy.run_path('tools/install.py');disk=d/'disk.img'
         installer['main'].__globals__['ROOT']=d
-        sys.argv=['install',str(disk),'--fs-mib','12'];installer['main']()
+        sys.argv=['install',str(disk),'--fs-mib','20'];installer['main']()
         def boot():return Guest(d,int(os.environ.get("CPKG_RAM","32")),disk=disk,network=True,cpu='max',timeout=120,diskboot=True)
-        def ok(vm,s):expect(vm.cmd(s+'; echo $?'),'0\n')
+        def ok(vm,s):expect(vm.cmd(s+'; echo $?').splitlines()[-1],'0')
         with boot() as vm:
             vm.prompt();includes(vm.cmd('cat /kern/storage'),'minix-v3-readwrite')
             vm.cmd('dhclient ether0')
@@ -123,7 +126,7 @@ int main(int argc,char **argv){
 
             ok(vm,'cpkg update')
             includes(vm.cmd('cpkg search'),'tsort 1.0.0')
-            includes(vm.cmd('cpkg info make'),'make|1.0.0|')
+            includes(vm.cmd('cpkg info make'),'Name          make','Version       1.0.0','Installed     no')
             for name in ('make','sed','paste','sha256sum'):ok(vm,'cpkg install '+name)
             expect(vm.cmd("printf 'all:\n\techo built\n' > /tmp/M; make -s -f /tmp/M".replace('\n','\\n').replace('\t','\\t')),'built\n')
             expect(vm.cmd("echo cat | sed s/cat/dog/ > /tmp/result; paste /tmp/result"),'dog\n')
@@ -142,6 +145,11 @@ int main(int argc,char **argv){
             ok(vm,'cpkg install fixture')
             listing=vm.cmd('cpkg list');includes(listing,'fixture 1.2.0-1 M','calweek 1.0.0-1 A','cal 1.0.0-1 A')
             ok(vm,'cpkg remove fixture');ok(vm,'cpkg install calweek')
+            ok(vm,'testfill blocks');includes(vm.cmd('cpkg install blob; echo $?'),'not enough disk space','1\n');ok(vm,'rm /home/fill')
+            includes(vm.cmd('cpkg install blob; echo $?'),'blob 1.0.0-1 100%','installed blob 1.0.0-1','0\n')
+            includes(vm.cmd('sha256sum /usr/local/share/blob || cpkg install sha256sum && sha256sum /usr/local/share/blob'),digest(payload.read_bytes()))
+            expect(vm.cmd('ls /usr/local/bin/blob; echo $?').splitlines()[-1],'1');ok(vm,'cpkg verify')
+            ok(vm,'cpkg remove blob');ok(vm,'cpkg remove sha256sum');expect(vm.cmd('ls /usr/local/share'),'');ok(vm,'cpkg clean')
             includes(vm.cmd('cpkg list'),'cal 1.0.0-1 A','calweek 1.0.0-1 M')
             ok(vm,'calweek > /tmp/output')
             ok(vm,'cpkg verify')
@@ -175,6 +183,7 @@ int main(int argc,char **argv){
             ok(vm,'testfill inodes')
             includes(vm.cmd('cpkg install /home/local.cpkg; echo $?'),'1\n')
             ok(vm,'testfill clear')
+            ok(vm,'cpkg clean')
             pause.add('/'+row[9]+'.cpkg')
             vm.p.stdin.write(b'cpkg install tsort\n');vm.p.stdin.flush()
             assert waiting.wait(20),'did not reach payload transfer'
@@ -188,6 +197,10 @@ int main(int argc,char **argv){
             extra=command('python3','tools/cpkg.py','build','--name','tsort','--version','1.10.0','--license','MIT','--description','Topological sort','--url',url,'--notice','ports/sbase/LICENSE','--binary',tsort,'--output',pub)
             records.write_bytes(rows+extra);sign(6);ok(vm,'cpkg update');ok(vm,'cpkg upgrade')
             includes(vm.cmd('cpkg list'),'tsort 1.10.0-1 M')
+            ok(vm,'cpkg rollback tsort');includes(vm.cmd('cpkg list'),'tsort 1.0.0-1 M');ok(vm,'cpkg verify')
+            includes(vm.cmd('cpkg info tsort'),'Version       1.10.0','Installed     1.0.0-1')
+            ok(vm,'cpkg upgrade');includes(vm.cmd('cpkg list'),'tsort 1.10.0-1 M')
+            includes(vm.cmd('cpkg rollback cal; echo $?'),'no previous version','1\n')
             ok(vm,'mv /etc/cpkg/keys/test /home/saved-key')
             includes(vm.cmd('cpkg update; echo $?'),'keys/test','1\n')
             ok(vm,'mv /home/saved-key /etc/cpkg/keys/test')

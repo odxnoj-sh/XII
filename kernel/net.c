@@ -1,4 +1,5 @@
 #include "k.h"
+#include "kernel/nic.h"
 #include "lwip/init.h"
 #include "lwip/netif.h"
 #include "lwip/etharp.h"
@@ -13,63 +14,26 @@
 #include "netif/ethernet.h"
 #include <string.h>
 static struct netif nic;
-static uchar rx[8192 + 16 + 1536] __attribute__((aligned(256)));
-static uchar tx[4][1536] __attribute__((aligned(16)));
-static uint io, rxpos, txnext, rxframes, txframes, drops;
+static const struct nic *hardware;
+static uchar frame[NIC_FRAME + 4];
+static uint rxframes, txframes, drops;
 int ethernet;
 static uint irqline = 16;
 static int rxpending;
-static uint rd32(ushort p)
-{
-	uint v;
-	asm volatile ("inl %1,%0":"=a" (v):"d"(p));
-	return v;
-}
-
-static void wr32(ushort p, uint v)
-{
-	asm volatile ("outl %0,%1"::"a" (v), "d"(p));
-}
-
-static ushort rd16(ushort p)
-{
-	ushort v;
-	asm volatile ("inw %1,%0":"=a" (v):"d"(p));
-	return v;
-}
-
-static void wr16(ushort p, ushort v)
-{
-	asm volatile ("outw %0,%1"::"a" (v), "d"(p));
-}
-
-void netirq(uint line)
-{
-    if(line!=irqline)return;
-    ushort status=rd16(io+0x3e);
-    if(status){
-        rxpending=1;
-        wr16(io+0x3e,status);
-    }
-}
 
 static err_t sendframe(struct netif *n, struct pbuf *p)
 {
+	static uchar buf[NIC_FRAME];
+	uint len = p->tot_len;
 	(void) n;
-	uint slot = txnext % 4, len = p->tot_len;
-	if (len < 14 || len > 1514)
-		return ERR_BUF;
-	if (!(rd32(io + 0x10 + 4 * slot) & 0x2000))
-		return ERR_MEM;
-	if (pbuf_copy_partial(p, tx[slot], len, 0) != len)
+	if (len < 14 || len > 1514 || pbuf_copy_partial(p, buf, len, 0) != len)
 		return ERR_BUF;
 	if (len < 60) {
-		memset(tx[slot] + len, 0, 60 - len);
+		memset(buf + len, 0, 60 - len);
 		len = 60;
 	}
-	asm volatile ("":::"memory");
-	wr32(io + 0x10 + 4 * slot, len);
-	txnext++;
+	if (hardware->send(buf, len) < 0)
+		return ERR_MEM;
 	txframes++;
 	return ERR_OK;
 }
@@ -79,8 +43,6 @@ static err_t iface(struct netif *n)
 	n->name[0] = 'e';
 	n->name[1] = 't';
 	n->hwaddr_len = 6;
-	for (int i = 0; i < 6; i++)
-		n->hwaddr[i] = in(io + i);
 	n->mtu = 1500;
 	n->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET;
 	n->output = etharp_output;
@@ -90,95 +52,73 @@ static err_t iface(struct netif *n)
 
 void netinit(void)
 {
+	static const struct nic *const drivers[] = { &rtl8139, &e1000 };
 	lwip_init();
-	for (uint dev = 0; dev < 32; dev++) {
-		uint cfg = 0x80000000 | (dev << 11);
-		wr32(0xcf8, cfg);
-		if (rd32(0xcfc) != 0x813910ec)
+	for (const struct pcidev *d = pcifind(0x020000, 0); d; d = pcifind(0x020000, d)) {
+		for (uint i = 0; i < 2 && !hardware; i++)
+			if (drivers[i]->start(d, nic.hwaddr) == 0)
+				hardware = drivers[i];
+		if (!hardware)
 			continue;
-		wr32(0xcf8, cfg + 16);
-		uint bar = rd32(0xcfc);
-		if (!(bar & 1) || (bar & ~3u) < 0x100 || (bar & ~3u) > 0xff00)
-			return;
-		io = bar & ~3u;
-		wr32(0xcf8, cfg + 4);
-		wr16(0xcfc, rd16(0xcfc) | 5);
-		out(io + 0x52, 0);
-		out(io + 0x37, 16);
-		int timeout = 100000;
-		while ((in(io + 0x37) & 16) && --timeout);
-		if (!timeout)
-			return;
-		wr16(io + 0x3c, 0);
-		wr32(io + 0x30, (uint) rx);
-		for (int i = 0; i < 4; i++)
-			wr32(io + 0x20 + 4 * i, (uint) tx[i]);
-		out(io + 0x37, 12);
-		wr32(io + 0x44, 0x8a);
-		wr32(io + 0x40, 0x03000700);
-		wr16(io + 0x3e, 0xffff);
-
 		if (!netif_add(&nic, 0, 0, 0, 0, iface, ethernet_input))
 			return;
 		netif_set_default(&nic);
 		netif_set_up(&nic);
-		if(!(in(io+0x58)&4))netif_set_link_up(&nic);
-		wr32(0xcf8, cfg + 0x3c);
-        uint line = rd32(0xcfc) & 255;
-        if (line >= 3 && line < 16) {
-            irqline = line;
-            ushort pic = line < 8 ? 0x21 : 0xa1;
-            out(pic, in(pic) & ~(1u << (line % 8)));
-            if(line >= 8) out(0x21, in(0x21) & ~4u);
-            wr16(io+0x3c, 5);
-        }
-        ethernet = 1;
+		if (hardware->link())
+			netif_set_link_up(&nic);
+		uint line = pciread(d, 0x3c) & 255;
+		if (line >= 3 && line < 16) {
+			irqline = line;
+			ushort pic = line < 8 ? 0x21 : 0xa1;
+			out(pic, in(pic) & ~(1u << (line % 8)));
+			if (line >= 8)
+				out(0x21, in(0x21) & ~4u);
+		}
+		ethernet = 1;
 		return;
 	}
+}
+
+static void drain(void)
+{
+	int n = 0;
+	for (int packet = 0; packet < 32 && (n = hardware->receive(frame)); packet++) {
+		struct pbuf *p = n > 0 ? pbuf_alloc(PBUF_RAW, n, PBUF_POOL) : 0;
+		if (!p) {
+			drops++;
+			continue;
+		}
+		pbuf_take(p, frame, n);
+		rxframes++;
+		if (nic.input(p, &nic) != ERR_OK)
+			pbuf_free(p);
+	}
+	rxpending = !!n;
+}
+
+void netirq(uint line)
+{
+	if (line == irqline && hardware->interrupt())
+		drain();
 }
 
 void netpoll(void)
 {
 	netif_poll_all();
 	sys_check_timeouts();
-	if(ticks%10==0)socktimeouts();
+	if (ticks % 10 == 0)
+		socktimeouts();
 	if (!ethernet)
 		return;
-	if((ticks%10)==0){int link=!(in(io+0x58)&4);if(link&&!netif_is_link_up(&nic))netif_set_link_up(&nic);else if(!link&&netif_is_link_up(&nic))netif_set_link_down(&nic);}
-
-    if(irqline!=16&&!rxpending&&ticks%10)return;
-    rxpending=0;
-    for (int packet = 0; packet < 8 && !(in(io + 0x37) & 1); packet++) {
-		asm volatile ("":::"memory");
-		ushort *h = (void *) (rx + rxpos);
-		uint size = h[1];
-		if (size == 0xfff0)
-			break;
-		if (size < 4 || size > 1518) {
-			drops++;
-			out(io + 0x37, 4);
-			wr32(io + 0x30, (uint) rx);
-			rxpos = 0;
-			out(io + 0x37, 12);
-			wr32(io + 0x44, 0x8a);
-			break;
-		}
-		if ((h[0] & 1) && size >= 18) {
-			struct pbuf *p = pbuf_alloc(PBUF_RAW, size - 4, PBUF_POOL);
-			if (p) {
-				pbuf_take(p, rx + rxpos + 4, size - 4);
-				rxframes++;
-				if (nic.input(p, &nic) != ERR_OK)
-					pbuf_free(p);
-			} else
-				drops++;
-		} else
-			drops++;
-		rxpos = ((rxpos + size + 7) & ~3u) % 8192;
-		wr16(io + 0x38, rxpos - 16);
+	if (ticks % 10 == 0) {
+		int up = hardware->link();
+		if (up && !netif_is_link_up(&nic))
+			netif_set_link_up(&nic);
+		else if (!up && netif_is_link_up(&nic))
+			netif_set_link_down(&nic);
 	}
-	rxpending=!(in(io+0x37)&1);
-    if(irqline==16)wr16(io + 0x3e, rd16(io + 0x3e));
+	if (irqline == 16 || rxpending || ticks % 10 == 0)
+		drain();
 }
 
 struct conn {
@@ -345,11 +285,18 @@ static void addr(struct buf *b, const ip_addr_t *ip)
 	word(b, ip4addr_ntoa_r(ip, s, sizeof(s)));
 }
 
+const char *netdriver(void)
+{
+	return hardware->name;
+}
+
 void netinfo(struct buf *b)
 {
 	field(b, "interfaces", ethernet);
 	if (ethernet) {
-		word(b, "driver rtl8139\n");
+		word(b, "driver ");
+		word(b, hardware->name);
+		word(b, "\n");
 		field(b, "rx_frames", rxframes);
 		field(b, "tx_frames", txframes);
 		field(b, "rx_dropped", drops);
@@ -568,7 +515,7 @@ int netio(int id, int slot, int wr, char *d, uint n, int *pos)
 	} else if (id == NSTATS) {
 		netinfo(&b);
 	} else if(id==NTYPE){word(&b,"ethernet");} else if (id == NSTATUS) {
-		word(&b, (in(io + 0x58) & 4) ? "link down" : "link up");
+		word(&b, netif_is_link_up(&nic) ? "link up" : "link down");
 		struct dhcp *lease=netif_dhcp_data(&nic);
 		int state=lease?lease->state:DHCP_STATE_OFF;
 		word(&b,state==DHCP_STATE_BOUND?"\nlease bound":

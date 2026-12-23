@@ -25,9 +25,9 @@ class Http(socketserver.BaseRequestHandler):
             body=self.server.test_bundle
             self.request.sendall(b'HTTP/1.0 200 OK\r\nContent-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body)
         elif wire.startswith(b'GET /redirect-https '):
-            self.request.sendall(b'HTTP/1.0 302 Found\r\nLocation: /kinix\r\nContent-Length: 0\r\n\r\n')
+            self.request.sendall(b'HTTP/1.0 302 Found\r\nLocation: /xii\r\nContent-Length: 0\r\n\r\n')
         elif wire.startswith(b'GET /tls-redirect-relative '):
-            self.request.sendall(b'HTTP/1.0 307 Temporary Redirect\r\nLocation: kinix\r\nContent-Length: 0\r\n\r\n')
+            self.request.sendall(b'HTTP/1.0 307 Temporary Redirect\r\nLocation: xii\r\nContent-Length: 0\r\n\r\n')
         elif wire.startswith(b'GET /downgrade '):
             self.request.sendall(b'HTTP/1.0 302 Found\r\nLocation: http://example.test/\r\nContent-Length: 0\r\n\r\n')
         elif wire.startswith(b'GET /tls-chunked '):
@@ -49,25 +49,32 @@ class Http(socketserver.BaseRequestHandler):
             self.request.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok')
         elif wire.startswith(b'GET /short '):
             self.request.sendall(b'HTTP/1.0 200 OK\r\nContent-Length: 12\r\n\r\nshort')
-        elif wire.startswith(b'GET /kinix HTTP/1.'):
+        elif wire.startswith(b'GET /page '):
+            self.request.sendall(b'HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n<title>t</title><link rel=stylesheet href=page.css><h1>Page</h1><p>a <a href=x>b</a><p class=off>no</p><ul><li>c</ul>')
+        elif wire.startswith(b'GET /page.css '):
+            self.request.sendall(b'HTTP/1.0 200 OK\r\nContent-Type: text/css\r\n\r\n.off{display:none}')
+        elif wire.startswith(b'GET /to-page '):
+            self.request.sendall(b'HTTP/1.0 302 Found\r\nLocation: page\r\nContent-Length: 0\r\n\r\n')
+        elif wire.startswith(b'GET /gone '):
+            self.request.sendall(b'HTTP/1.0 404 Not Found\r\nContent-Type: text/html\r\n\r\n<p>gone')
+        elif wire.startswith(b'GET /xii HTTP/1.'):
             self.request.sendall(b'HTTP/1.0 200 OK\r\nContent-Length: 20000\r\n\r\n'+b'x'*20000)
 class DNS(socketserver.BaseRequestHandler):
     def handle(self):
         b,s=self.request
-        if b[12:]==b'\x05kinix\x04test\0\0\1\0\1':
+        if b[12:]==b'\x03xii\x04test\0\0\1\0\1':
             s.sendto(b[:2]+bytes.fromhex('81800001000100000000')+b[12:]+bytes.fromhex('c00c000100010000001e0004')+bytes([10,0,2,2]),self.client_address)
         elif b'broken' in b:
             s.sendto(b[:2]+bytes.fromhex('81800001000100000000c00c'),self.client_address)
-def drop_syn(vm,tmp,port,expect):
+def drop_syn(vm,tmp,port,expect,cmd,want,ports=1):
     path=str((Path(tmp)/'discard.sock').resolve())
     with socket.socket(socket.AF_UNIX) as listener:
-        listener.bind(path);listener.listen(1);listener.settimeout(5)
+        listener.bind(path);listener.listen(1);listener.settimeout(5);seen=set()
         vm.qmp('chardev-add',{'id':'discard','backend':{'type':'socket','data':{
             'addr':{'type':'unix','data':{'path':path}},'server':False}}})
         with listener.accept()[0] as conn:
-            conn.settimeout(5)
+            conn.settimeout(10)
             vm.qmp('object-add',{'qom-type':'filter-redirector','id':'loss','netdev':'lan','queue':'rx','outdev':'discard'})
-            cmd=f'httpget http://10.0.2.2:{port}/chunked'
             vm.p.stdin.write((cmd+'\n').encode());vm.p.stdin.flush()
             try:
                 with conn.makefile('rb') as wire:
@@ -76,11 +83,13 @@ def drop_syn(vm,tmp,port,expect):
                         packet=wire.read(size)
                         if packet[12:14]!=b'\x08\x00' or packet[23]!=6:continue
                         tcp=14+4*(packet[14]&15)
-                        if int.from_bytes(packet[tcp+2:tcp+4],'big')==port and packet[tcp+13]&2:break
+                        if int.from_bytes(packet[tcp+2:tcp+4],'big')==port and packet[tcp+13]&2:seen.add(packet[tcp:tcp+2])
+                        if len(seen)==ports:break
             finally:
                 vm.qmp('object-del',{'id':'loss'})
         vm.qmp('chardev-remove',{'id':'discard'})
-    expect(vm.prompt(),cmd+'\nhello world')
+    Path(path).unlink()
+    expect(vm.prompt(),cmd+'\n'+want)
 
 def network(Guest,tmp,expect,includes):
     with contextlib.ExitStack() as stack:
@@ -109,14 +118,14 @@ def network(Guest,tmp,expect,includes):
             includes(vm.cmd('route -n'),'10.0.2.0 0.0.0.0 255.255.255.0 ether0','0.0.0.0 10.0.2.2')
             includes(vm.cmd('ifconfig'),'ether0','ether 52:54:','inet 10.0.2.15 netmask 255.255.255.0','link up')
             includes(vm.cmd('ping -c 0 10.0.2.2; echo $?'),'usage: ping','2\n')
-            expect(vm.cmd(f'host kinix.test 10.0.2.2!{ports[2]}'),'10.0.2.2\n')
+            expect(vm.cmd(f'host xii.test 10.0.2.2!{ports[2]}'),'10.0.2.2\n')
             expect(vm.cmd(f'host broken.test 10.0.2.2!{ports[2]}; echo $?'),'1\n')
             expect(vm.cmd(f'echo payload | nc 10.0.2.2 {ports[0]}'),'payload\n')
-            drop_syn(vm,tmp,ports[1],expect)
+            drop_syn(vm,tmp,ports[1],expect,f'httpget http://10.0.2.2:{ports[1]}/chunked','hello world')
             n=len(b'HTTP/1.0 200 OK\r\nContent-Length: 20000\r\n\r\n')+20000
-            expect(vm.cmd(f'httpget -i http://10.0.2.2:{ports[1]}/kinix | wc -c'),str(n)+'\n')
-            expect(vm.cmd(f'httpget -i http://10.0.2.2:{ports[1]}/kinix | head -2'),'HTTP/1.0 200 OK\nContent-Length: 20000\n')
-            expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/kinix | wc -c'),'20000\n')
+            expect(vm.cmd(f'httpget -i http://10.0.2.2:{ports[1]}/xii | wc -c'),str(n)+'\n')
+            expect(vm.cmd(f'httpget -i http://10.0.2.2:{ports[1]}/xii | head -2'),'HTTP/1.0 200 OK\nContent-Length: 20000\n')
+            expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/xii | wc -c'),'20000\n')
             expect(vm.cmd(f'httpget -o /tmp/download http://10.0.2.2:{ports[1]}/binary && cmp /tmp/download /bin/kcc; echo $?'),'0\n')
             expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/redirect-absolute | wc -c'),'11\n')
             expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/redirect-relative | wc -c'),'11\n')
@@ -124,7 +133,11 @@ def network(Guest,tmp,expect,includes):
             expect(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/chunked | wc -c'),'11\n')
             includes(vm.cmd(f'httpget http://10.0.2.2:{ports[1]}/redirect-loop; echo $?'),'redirect limit exceeded','1\n')
             includes(vm.cmd(f'echo keep > /tmp/short; httpget -o /tmp/short http://10.0.2.2:{ports[1]}/short; echo $?; cat /tmp/short'),'interrupted response','1\nkeep\n')
-            includes(vm.cmd('httpget https://kinix.test/; echo $?'),'httpget:', 'HTTPS request failed','1\n')
+            expect(vm.cmd(f'web -d http://10.0.2.2:{ports[1]}/to-page; echo $?'),'Page\n\na b\n\n  * c\n0\n')
+            expect(vm.cmd(f'web -d http://10.0.2.2:{ports[1]}/gone; echo $?'),'gone\n0\n')
+            includes(vm.cmd(f'web -d http://10.0.2.2:{ports[1]}/short; echo $?'),'Cannot open page','interrupted response','\n1\n')
+            expect(vm.cmd('ls /tmp | grep web; echo $?'),'1\n')
+            includes(vm.cmd('httpget https://xii.test/; echo $?'),'httpget:', 'HTTPS request failed','1\n')
             expect(vm.cmd(f'host silent.test 10.0.2.2!{ports[2]}; echo $?'),'1\n')
             includes(vm.cmd('ifconfig 10.0.2.40 255.255.255.0; route 10.0.2.2; ping 10.0.2.2'),'1 packets transmitted, 1 received')
             includes(vm.cmd('netstat'),'connections 0\n','driver rtl8139')
@@ -198,12 +211,16 @@ def dhcp_timer(Guest,tmp,expect,includes):
 def letsencrypt(Guest,tmp,expect,includes):
     with Guest(tmp,64,network=True,cpu='max',timeout=120) as vm:
         vm.prompt();includes(vm.cmd('dhclient ether0'),'10.0.2.15')
-        for host in ('letsencrypt.org','valid-isrgrootx1.letsencrypt.org'):
+        for host in ('letsencrypt.org','wiby.me','example.com'):
             out=vm.cmd(f'httpsget https://{host}/ > /tmp/page; echo $?; wc -c < /tmp/page')
             status,size=out.splitlines()
             expect(status,'0')
             assert int(size)>0,host
             print(f'{host}: verified HTTPS, {size} bytes',flush=True)
+        for host in ('expired','wrong.host','self-signed','untrusted-root'):
+            out=vm.cmd(f'httpsget https://{host}.badssl.com/ > /tmp/page; echo $?; wc -c < /tmp/page')
+            includes(out,'httpsget:','\n1\n0\n')
+            print(f'{host}.badssl.com: rejected',flush=True)
 
 def github_release(Guest,tmp,expect,includes):
     with Guest(tmp,64,network=True,cpu='max',timeout=120) as vm:
@@ -292,16 +309,16 @@ def tls_tests(Guest,tmp,expect,includes,stack):
     def openssl(*args):
         subprocess.run(['openssl',*args],cwd=tmp,check=True,capture_output=True)
     openssl('req','-x509','-newkey','rsa:2048','-nodes','-keyout','ca.key','-out','ca.pem',
-            '-subj','/CN=KINIX test root','-days','2','-addext','basicConstraints=critical,CA:TRUE')
+            '-subj','/CN=XII test root','-days','2','-addext','basicConstraints=critical,CA:TRUE')
     openssl('x509','-in','ca.pem','-outform','DER','-out','ca.der')
     openssl('req','-x509','-newkey','rsa:2048','-nodes','-keyout','other.key','-out','other.pem',
             '-subj','/CN=unrelated test root','-days','2','-addext','basicConstraints=critical,CA:TRUE')
     openssl('x509','-in','other.pem','-outform','DER','-out','other.der')
-    openssl('req','-new','-newkey','rsa:2048','-nodes','-keyout','leaf.key','-out','leaf.csr','-subj','/CN=kinix.test')
-    (tmp/'ext').write_text('subjectAltName=DNS:kinix.test\nbasicConstraints=critical,CA:FALSE\n')
+    openssl('req','-new','-newkey','rsa:2048','-nodes','-keyout','leaf.key','-out','leaf.csr','-subj','/CN=xii.test')
+    (tmp/'ext').write_text('subjectAltName=DNS:xii.test\nbasicConstraints=critical,CA:FALSE\n')
     (tmp/'ca.ext').write_text('basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n')
     for name,parent,parentkey,serial in [('int1','ca','ca.key','18'),('int2','int1','int1.key','19')]:
-        openssl('req','-new','-newkey','rsa:2048','-nodes','-keyout',name+'.key','-out',name+'.csr','-subj','/CN=KINIX '+name)
+        openssl('req','-new','-newkey','rsa:2048','-nodes','-keyout',name+'.key','-out',name+'.csr','-subj','/CN=XII '+name)
         openssl('x509','-req','-in',name+'.csr','-CA',parent+'.pem','-CAkey',parentkey,'-set_serial',serial,
                 '-extfile','ca.ext','-days','1','-out',name+'.pem')
     def serve(days=None):
@@ -341,19 +358,20 @@ def tls_tests(Guest,tmp,expect,includes,stack):
         expect(vm.cmd('kcc -I /usr/include -c /tmp/w.c -o /tmp/w.o && kcc --link /tmp/w.o /usr/lib/crt0.o /usr/lib/libc.mxa -o /tmp/w; echo $?'),'0\n')
         expect(vm.cmd('/tmp/w; echo $?'),'0\n')
         command='httpsget -C /tmp/ca -a 10.0.2.2'
-        url=f'https://kinix.test:{good}/kinix'
+        url=f'https://xii.test:{good}/xii'
         actual=vm.cmd(f'{command} {url} > /tmp/body; echo $?; wc -c < /tmp/body')
         if actual.startswith('142\n'):
 
             print('HTTPS page fault; raw guest trace:',flush=True)
             print(vm.cmd(f'trace -r {command} {url}'),flush=True)
         expect(actual,'0\n20000\n')
+        drop_syn(vm,tmp,good,expect,f'{command} {url} | wc -c','20000\n',2)
         multi='httpsget -C /tmp/other-ca -C /tmp/ca -a 10.0.2.2'
-        expect(vm.cmd(f'{multi} https://kinix.test:{good}/redirect-https | wc -c'),'20000\n')
-        expect(vm.cmd(f'{multi} https://kinix.test:{good}/tls-redirect-relative | wc -c'),'20000\n')
-        expect(vm.cmd(f'{multi} https://kinix.test:{good}/tls-chunked | wc -c'),'11\n')
-        expect(vm.cmd(f'httpsget -C /tmp/ca-bundle -a 10.0.2.2 https://kinix.test:{good}/kinix | wc -c'),'20000\n')
-        includes(vm.cmd(f'{multi} https://kinix.test:{good}/downgrade; echo $?'),'invalid or insecure redirect','1\n')
-        for name,port in [('wrong.test',good),('kinix.test',expired)]:
-            includes(vm.cmd(f'{command} https://{name}:{port}/kinix; echo $?'),'httpsget:', '1\n')
-        includes(vm.cmd(f'httpsget -a 10.0.2.2 https://kinix.test:{good}/kinix; echo $?'),'httpsget:', '1\n')
+        expect(vm.cmd(f'{multi} https://xii.test:{good}/redirect-https | wc -c'),'20000\n')
+        expect(vm.cmd(f'{multi} https://xii.test:{good}/tls-redirect-relative | wc -c'),'20000\n')
+        expect(vm.cmd(f'{multi} https://xii.test:{good}/tls-chunked | wc -c'),'11\n')
+        expect(vm.cmd(f'httpsget -C /tmp/ca-bundle -a 10.0.2.2 https://xii.test:{good}/xii | wc -c'),'20000\n')
+        includes(vm.cmd(f'{multi} https://xii.test:{good}/downgrade; echo $?'),'invalid or insecure redirect','1\n')
+        for name,port in [('wrong.test',good),('xii.test',expired)]:
+            includes(vm.cmd(f'{command} https://{name}:{port}/xii; echo $?'),'httpsget:', '1\n')
+        includes(vm.cmd(f'httpsget -a 10.0.2.2 https://xii.test:{good}/xii; echo $?'),'httpsget:', '1\n')

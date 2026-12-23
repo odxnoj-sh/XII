@@ -2,7 +2,7 @@
 """Behavioural host-model checks for non-default upstream sbase commands.
 
 The binaries are KCC i386 machine code executed by the project's interpreter
-with a modelled Kinix filesystem.  This is not QEMU and not a conformance
+with a modelled XII filesystem.  This is not QEMU and not a conformance
 suite; it exercises representative paths of commands that are not part of the
 curated default set.  Run tools/mxports.py --only sbase --all --output-dir
 build/sbase-all first.
@@ -33,8 +33,8 @@ class Fs(Kernel):
         self.now = (1709210096, 0)
         self.umask = 0o022
         self.cwd = '/'
-        self.addfile('/kern/version', b'Kinix 0.1\n')
-        self.addfile('/kern/hostname', b'kinix\n')
+        self.addfile('/kern/version', b'XII 0.1\n')
+        self.addfile('/kern/hostname', b'xii\n')
         self.addfile('/kern/arch', b'i686\n')
         self.addfile('/kern/rtc', b'2024-02-29 12:34:56\n')
         self.addfile('/proc/self/stat', b'pid 2\ncpu_ticks 42\n')
@@ -690,7 +690,7 @@ def main():
     case('find', ['/d', '-name', 'f', '-type', 'f'], want=b'/d/f\n',
          dirs=[('/d', 0o755)], files={'/d/f': b'x'})
     case('fold', ['-w', '4', '/a'], want=b'abcd\nef\n', data=b'abcdef\n')
-    case('hostname', [], want=b'kinix\n')
+    case('hostname', [], want=b'xii\n')
     case('join', ['/a', '/b'], want=b'1 a b\n2 c d\n',
          data=b'1 a\n2 c\n', other=b'1 b\n2 d\n')
     case('ls', ['-1', '/d'], want=b'alpha\nbeta\n', dirs=[('/d', 0o755)],
@@ -779,7 +779,7 @@ def main():
     enc = b'begin-base64 644 name\naGVsbG8K\n====\n'
     case('uudecode', ['/a'], want=b'', data=enc,
          verify=lambda k: bytes(k.files.get('name', b'')) == b'hello\n')
-    case('uname', ['-s'], want=b'Kinix\n')
+    case('uname', ['-s'], want=b'XII\n')
     case('uname', ['-m'], want=b'i686\n')
     case('unexpand', ['-a', '/a'], want=b'\tx\n', data=b'        x\n')
     case('uuencode', ['-m', '/a', 'name'],

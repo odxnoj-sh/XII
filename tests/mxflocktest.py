@@ -21,6 +21,7 @@ struct inode {int type;};
 struct file {int refs,node,lock;};
 struct proc {int fd[NF];};
 static struct inode nodes[4]={{0},{REG},{REG},{2}};
+#define NODE(i) nodes[i]
 static struct file files[NOPEN];
 static struct proc proc,*cur=&proc;
 static int wakes;

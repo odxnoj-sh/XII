@@ -1,5 +1,5 @@
-#ifndef KINIX_ACCOUNT_H
-#define KINIX_ACCOUNT_H
+#ifndef XII_ACCOUNT_H
+#define XII_ACCOUNT_H
 
 struct account {
     char name[33];

@@ -1,4 +1,4 @@
-"""Build deterministic Kinix packages and sign static repository indexes."""
+"""Build deterministic XII packages and sign static repository indexes."""
 import argparse
 import hashlib
 import io
@@ -15,9 +15,11 @@ def digest(data):
 
 def build(args):
     data=args.binary.read_bytes()
-    if len(data)<52 or data[:4]!=b'\x7fELF' or data[5:7]!=bytes((1,1)):
+    if args.data:
+        arch,default_abi='any',0
+    elif len(data)<52 or data[:4]!=b'\x7fELF' or data[5:7]!=bytes((1,1)):
         raise ValueError('invalid ELF header')
-    if data[4]==1 and data[16:20]==bytes((2,0,3,0)):
+    elif data[4]==1 and data[16:20]==bytes((2,0,3,0)):
         arch,default_abi='i686',84
     elif len(data)>=64 and data[4]==2 and data[7:9]==bytes((255,1)) and data[16:20]==bytes((2,0,62,0)):
         arch,default_abi='x86_64',1
@@ -33,17 +35,17 @@ def build(args):
     if not (0<=args.revision<=2147483647 and 0<=args.abi<=2147483647):raise ValueError('invalid revision or ABI')
     if not args.url.startswith('https://') or any(ord(c)<=32 or ord(c)>=127 or c=='|' for c in args.url):
         raise ValueError('invalid HTTPS asset directory')
-    if len(data)>1048576:raise ValueError('executable exceeds client limit')
+    if len(data)>(33554432 if args.data else 2097152):raise ValueError('payload exceeds client limit')
     meta='|'.join(fields)
-    payload='usr/local/bin/'+args.name
+    payload=('usr/local/share/' if args.data else 'usr/local/bin/')+args.name
     stream=io.BytesIO()
     with tarfile.open(fileobj=stream,mode='w',format=tarfile.USTAR_FORMAT) as tar:
         for name,content in [('META',(meta+'\n').encode()),('LICENSE',args.notice.read_bytes()),('MANIFEST',(digest(data)+' '+payload+'\n').encode()),(payload,data)]:
-            entry=tarfile.TarInfo(name);entry.size=len(content);entry.mode=0o755 if name==payload else 0o644
+            entry=tarfile.TarInfo(name);entry.size=len(content);entry.mode=0o755 if name==payload and not args.data else 0o644
             tar.addfile(entry,io.BytesIO(content))
     package=zlib.compress(stream.getvalue(),9);asset=digest(package)+'.cpkg'
     record='|'.join([meta,str(len(package)),digest(package),digest(data),args.url.rstrip('/')+'/'+asset])
-    if len(record)>511 or len(stream.getvalue())>2097152 or len(package)>1048576:raise ValueError('package exceeds protocol limits')
+    if len(record)>511 or len(stream.getvalue())>33554432 or len(package)>16777216:raise ValueError('package exceeds protocol limits')
     dest=args.output/asset
     try:
         with dest.open('xb') as out:out.write(package)
@@ -56,7 +58,7 @@ def main():
     b=sub.add_parser('build')
     for name in ('name','version','license','description','url'):b.add_argument('--'+name,required=True)
     for name in ('binary','notice','output'):b.add_argument('--'+name,type=Path,required=True)
-    b.add_argument('--abi',type=int);b.add_argument('--revision',type=int,default=1);b.add_argument('--deps',default='-')
+    b.add_argument('--abi',type=int);b.add_argument('--revision',type=int,default=1);b.add_argument('--deps',default='-');b.add_argument('--data',action='store_true')
     s=sub.add_parser('sign');s.add_argument('repository');s.add_argument('sequence',type=int);s.add_argument('records',type=Path);s.add_argument('key',type=Path);s.add_argument('output',type=Path)
     args=parser.parse_args()
     if args.cmd=='build':return build(args)

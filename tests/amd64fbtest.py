@@ -2,7 +2,7 @@
 """Pixel-level framebuffer Unicode acceptance test for AMD64.
 
 Boots the ISO with a QMP socket, drives the shell over serial, and
-verifies the mirrored GRUB framebuffer (800x600, 8x16 cells) itself:
+verifies the mirrored GRUB framebuffer (8x16 cells) itself:
 every non-ASCII mascot glyph, Latin-1 accented glyphs, fetch label
 alignment at cell 18, mixed ASCII/Unicode text, invalid UTF-8 handling,
 right-edge wrapping and scrolling. Test data lines are fed to head(1) reading raw stdin and
@@ -75,7 +75,7 @@ class Guest:
         cmd = ["qemu-system-x86_64", "-accel", os.environ.get("MX_ACCEL", "tcg"), "-cpu", "qemu64",
                "-m", "256", "-display", "none", "-serial", "stdio", "-monitor", "none", "-nic", "none",
                "-no-reboot", "-object", "memory-backend-ram,id=ram,size=256M,reserve=off",
-               "-machine", "memory-backend=ram", "-cdrom", str(ROOT / 'dist/kinix-amd64-dev.iso'),
+               "-machine", "memory-backend=ram", "-cdrom", str(ROOT / 'dist/xii-amd64-dev.iso'),
                "-boot", "d", "-qmp", f"unix:{self.dir}/qmp,server=on,wait=off"]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.sel = selectors.DefaultSelector()
@@ -129,7 +129,7 @@ class Guest:
             execute({'execute': 'screendump', 'arguments': {'filename': str(self.dir / 'fb.ppm')}})
         fmt, dims, maxval, img = (self.dir / 'fb.ppm').read_bytes().split(b'\n', 3)
         w, h = map(int, dims.split())
-        assert fmt == b'P6' and maxval == b'255' and (w, h) == (800, 600)
+        assert fmt == b'P6' and maxval == b'255' and w >= 800 and h >= 600 and w % 8 == 0
         return w, h, img
 
     def sendkey(self, keys):
@@ -157,8 +157,8 @@ class Guest:
 def main():
     g = Guest()
     try:
-        assert g.wait_prompt(60) and b'Kinix amd64 USER PASS' in g.buf, g.buf[-1000:]
-        assert b'Kinix 0.1' in g.buf
+        assert g.wait_prompt(60) and b'XII amd64 USER PASS' in g.buf, g.buf[-1000:]
+        assert b'XII 0.1' in g.buf
         g.send(b'fetch\n')
         w, h, img = g.screendump()
         arch_band = None
@@ -203,10 +203,10 @@ def main():
         g.via_file(b'X\xe3\x81Y')
         w, h, img = g.screendump()
         assert len(find_rows(w, h, img, 'XY')) >= 2, 'invalid UTF-8 corrupted following characters'
-        g.via_file(b'x' * 99 + "／END".encode('utf-8'))
+        g.via_file(b'x' * (w // 8 - 1) + "／END".encode('utf-8'))
         w, h, img = g.screendump()
         wrapped = find_rows(w, h, img, '／END')
-        xs = find_rows(w, h, img, 'x' * 99)
+        xs = find_rows(w, h, img, 'x' * (w // 8 - 1))
         assert wrapped and xs and xs[0] + 16 == wrapped[0], (wrapped, xs)
         g.send(b'seq 1 40\n')
         g.via_file("MARK／".encode('utf-8'))

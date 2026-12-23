@@ -12,15 +12,17 @@
 
 #define DB "/var/db/cpkg/"
 #define CACHE "/var/cache/cpkg/"
-#define BIN "/usr/local/bin/"
 #define LIMIT 1048576
+#define PROGRAM_MAX 2097152
+#define PACKED_MAX 16777216
+#define UNPACKED_MAX 33554432
 #define LINE 512
 struct pkg {char line[LINE],fields[LINE],*v[12];int version[4],visit,color;char address[16];};
 static struct pkg *catalog,*installed;
-static int nc,ni,catalogcap,installedcap,envcap;
-static unsigned char *archive,*envelope;
-static char cache[192],path[192],record[192],owner[192],license[96];
-static char staged[96],metadata[96],notice[96];
+static int nc,ni,catalogcap,installedcap,envcap,downgrade;
+static unsigned char *envelope,block[4096];
+static char cache[192],path[192],record[192],owner[192],license[96],previous[96];
+static char staged[96],metadata[96],notice[96],superseded[96];
 static void fail(const char *s){fprintf(stderr,"cpkg: %s\n",s);exit(1);}
 static void namecheck(const char *p){
     if(*p<'a'||*p>'z'||strlen(p)>24)fail("invalid name");
@@ -49,6 +51,7 @@ static void growpkg(struct pkg **p,int *cap,int need){
     while(n<need)n*=2;
     *p=realloc(*p,n*sizeof(**p));
     if(!*p)fail("out of memory");
+    for(int i=0;i<need-1;i++){strcpy((*p)[i].fields,(*p)[i].line);split((*p)[i].fields,(*p)[i].v,12);}
     *cap=n;
 }
 static int loadindex(const char *file){
@@ -63,18 +66,28 @@ static void save(const char *p,void *buf,int len,int mode){
     if(fchmod(fd,mode)||close(fd))fail(p);
 }
 static void drop(const char *p){if(unlink(p)&&errno!=ENOENT)fail(p);}
-static void hash(void *buf,int n,unsigned char *sum){
-    br_sha256_context c;br_sha256_init(&c);br_sha256_update(&c,buf,n);br_sha256_out(&c,sum);
+static void hexsum(br_sha256_context *c,char *out){
+    unsigned char h[32];br_sha256_out(c,h);for(int i=0;i<32;i++)sprintf(out+2*i,"%02x",(unsigned)h[i]);
 }
-static int matches(void *buf,int n,const char *hex){
-    unsigned char h[32];char out[65];hash(buf,n,h);
-    for(int i=0;i<32;i++)sprintf(out+2*i,"%02x",(unsigned)h[i]);return !strcmp(out,hex);
+static int hashfile(const char *p,char *out){
+    br_sha256_context c;br_sha256_init(&c);int fd=open(p,O_RDONLY),n,total=0;if(fd<0)fail(p);
+    while((n=read(fd,block,sizeof(block)))>0){br_sha256_update(&c,block,n);total+=n;}
+    if(n<0||close(fd))fail(p);hexsum(&c,out);return total;
 }
-static void inflate(void){
-    int pid=fork(),st;if(pid==0){execl("/bin/mz","mz","d",DB".packed",DB".tar","2097152",(char*)0);_exit(127);}
-    if(pid<0||waitpid(pid,&st,0)!=pid||st)fail("package inflation failed");
+static int intact(const char *p,int size,const char *hex){
+    char sum[65];int n=hashfile(p,sum);return (size<0||size==n)&&!strcmp(sum,hex);
 }
-static void fetch(const char *url,const char *dest,const char *address,int limit){
+static void copy(const char *from,const char *to){
+    int in=open(from,O_RDONLY),out=open(to,O_CREAT|O_EXCL|O_WRONLY,0600),n;if(in<0||out<0)fail(from);
+    while((n=read(in,block,sizeof(block)))>0)if(write(out,block,n)!=n)fail(to);
+    if(n<0||close(in)||close(out))fail(from);
+}
+static void progress(const char *what,int done,int size){
+    static int last;int percent=done==size?100:done/1024*100/((size+1023)/1024);
+    if(done&&percent==last)return;
+    last=percent;fprintf(stderr,"\r%s %d%%%s",what,percent,done==size?"\n":"");
+}
+static void fetch(const char *url,const char *dest,const char *address,int limit,const char *what){
     int in[2],out[2];
     if(pipe(in)||pipe(out))fail("download pipe");
     int fd=open(dest,O_CREAT|O_EXCL|O_WRONLY,0600);
@@ -96,20 +109,20 @@ static void fetch(const char *url,const char *dest,const char *address,int limit
         sent+=n;
     }
     close(in[1]);
-    int failed=pid<0||url[sent],total=0;
-    char buf[1024];
+    int failed=pid<0||url[sent],total=0;what=isatty(2)?what:0;
+    if(what)progress(what,0,limit);
     while(!failed){
-        int n=read(out[0],buf,sizeof(buf));
+        int n=read(out[0],block,sizeof(block));
         if(!n)break;
         if(n<0||n>limit-total){failed=1;break;}
         for(int off=0;off<n;){
-            int w=write(fd,buf+off,n-off);if(w<=0){failed=1;break;}off+=w;
+            int w=write(fd,block+off,n-off);if(w<=0){failed=errno;break;}off+=w;
         }
-        total+=n;
+        total+=n;if(what)progress(what,total,limit);
     }
-    close(out[0]);if(close(fd))failed=1;
-    if(pid>0&&(waitpid(pid,&status,0)!=pid||status))failed=1;
-    if(failed){drop(dest);fail("download failed");}
+    close(out[0]);if(close(fd)&&!failed)failed=1;if(what&&total!=limit)fputc('\n',stderr);
+    if(pid>0&&(waitpid(pid,&status,0)!=pid||status)&&!failed)failed=1;
+    if(failed){drop(dest);fail(failed==ENOSPC?"not enough disk space":"download failed");}
 }
 static void trusted(const char *path,int directory){
     struct stat st;if(lstat(path,&st)||st.st_uid||(st.st_mode&022)||
@@ -118,7 +131,7 @@ static void trusted(const char *path,int directory){
 static void parse(struct pkg *p,const char *line){
     for(const char *t=line;*t;t++)if((unsigned char)*t<32||(unsigned char)*t>126)fail("invalid record character");
     if(strlen(line)>=LINE)fail("record too long");
-    strcpy(p->line,line);strcpy(p->fields,line);
+    strcpy(p->line,line);strcpy(p->fields,line);p->visit=p->color=0;*p->address=0;
     if(split(p->fields,p->v,12))fail("bad package record");
     char dependencies[LINE];strcpy(dependencies,p->v[5]);
     if(strcmp(dependencies,"-")){
@@ -129,13 +142,14 @@ static void parse(struct pkg *p,const char *line){
         }
     }
     namecheck(p->v[0]);version(p->v[1],p->version);p->version[3]=numeric(p->v[2]);
-    if(strcmp(p->v[3],"i686")||numeric(p->v[4])>84)fail("incompatible package");
-    if(numeric(p->v[8])>LIMIT||strlen(p->v[9])!=64||strlen(p->v[10])!=64||strncmp(p->v[11],"https://",8))fail("invalid asset record");
+    if((strcmp(p->v[3],"i686")&&strcmp(p->v[3],"any"))||numeric(p->v[4])>84)fail("incompatible package");
+    if(numeric(p->v[8])>PACKED_MAX||strlen(p->v[9])!=64||strlen(p->v[10])!=64||strncmp(p->v[11],"https://",8))fail("invalid asset record");
     for(int j=9;j<=10;j++)if(strspn(p->v[j],"0123456789abcdef")!=64)fail("invalid hash");
 }
-static void names(const char *name){
-    namecheck(name);sprintf(record,DB"%s",name);sprintf(owner,DB".own-%s",name);sprintf(path,BIN"%s",name);sprintf(license,DB".license-%s",name);
+static void names(const char *name,const char *arch){
+    namecheck(name);sprintf(record,DB"%s",name);sprintf(owner,DB".own-%s",name);sprintf(path,"/usr/local/%s/%s",strcmp(arch,"any")?"bin":"share",name);sprintf(license,DB".license-%s",name);
     sprintf(staged,DB".pkg-%s",name);sprintf(metadata,DB".rec-%s",name);sprintf(notice,DB".lic-%s",name);
+    sprintf(previous,DB".old-%s",name);sprintf(superseded,DB".was-%s",name);
 }
 static int exists(const char *p){struct stat st;if(!lstat(p,&st))return 1;if(errno!=ENOENT)fail(p);return 0;}
 static int same(const char *a,const char *b){
@@ -144,10 +158,11 @@ static int same(const char *a,const char *b){
 static void move(const char *a,const char *b){if(rename(a,b))fail(b);}
 static void recover(void){
     if(!exists(DB".journal"))return;
-    char j[32];int n=load(DB".journal",j,31);if(n<2||memchr(j,0,n))fail("invalid transaction");j[n]=0;names(j+1);
+    char j[32];int n=load(DB".journal",j,31);if(n<2||memchr(j,0,n))fail("invalid transaction");j[n]=0;
+    char *arch=strchr(j,' ');if(arch)*arch++=0;names(j+1,arch?arch:"i686");
     if(*j=='-'){
         if(exists(path)){if(!same(path,owner))fail("ownership changed during removal");drop(path);}
-        drop(record);drop(owner);drop(license);
+        drop(record);drop(owner);drop(license);drop(previous);
     }else if(*j=='+'){
         if(exists(staged)){
             if(!same(path,staged)){
@@ -158,13 +173,14 @@ static void recover(void){
             move(staged,owner);
         }
         if(exists(notice))move(notice,license);
+        if(exists(superseded))move(superseded,previous);
         if(exists(metadata))move(metadata,record);
         if(!same(owner,path)||!exists(record))fail("inconsistent journal");
     }else fail("bad journal");
     drop(DB".journal");
 }
-static void journal(char op,const char *name){
-    char j[32];sprintf(j,"%c%s",op,name);drop(DB".intent");save(DB".intent",j,strlen(j),0600);
+static void journal(char op,const char *name,const char *arch){
+    char j[32];sprintf(j,"%c%s %s",op,name,arch);drop(DB".intent");save(DB".intent",j,strlen(j),0600);
     move(DB".intent",DB".journal");recover();
 }
 static int find(struct pkg *p,int count,const char *name){
@@ -173,7 +189,7 @@ static int find(struct pkg *p,int count,const char *name){
 static void inventory(void){
     DIR *d=opendir(DB);if(!d)fail(DB);struct dirent *e;ni=0;
     while((e=readdir(d))){if(e->d_name[0]=='.')continue;
-        names(e->d_name);char b[514];int n=load(record,b,sizeof(b)-1);b[n]=0;
+        names(e->d_name,"i686");char b[514];int n=load(record,b,sizeof(b)-1);b[n]=0;
         if(n<3||(b[0]!='M'&&b[0]!='A')||b[1]!='|')fail("invalid inventory");
         growpkg(&installed,&installedcap,ni+1);
         parse(&installed[ni],b+2);if(strcmp(installed[ni].v[0],e->d_name))fail("inventory name mismatch");
@@ -187,7 +203,7 @@ static int indexfile(const char *file,const char *repo,const char *key,int colle
     unsigned char modulus[256],exp[3]={1,0,1},got[32],want[32];
     trusted(kpath,0);if(load(kpath,modulus,256)!=256||!(modulus[0]&128))fail("invalid RSA modulus");
     br_rsa_public_key pub={modulus,256,exp,3};
-    hash(envelope+256,n-256,want);
+    br_sha256_context c;br_sha256_init(&c);br_sha256_update(&c,envelope+256,n-256);br_sha256_out(&c,want);
     if(authenticate&&(!br_rsa_i31_pkcs1_vrfy(envelope,256,BR_HASH_OID_SHA256,32,&pub,got)||memcmp(got,want,32)))fail("invalid index signature");
     envelope[n]=0;char *line=(char*)envelope+256,*q=strchr(line,'\n'),*v[3];
     if(strlen(line)!=(unsigned)n-256||!q)fail("invalid index");*q=0;
@@ -215,17 +231,19 @@ static void repos(int update){
         for(int i=0;i<count;i++)if(!strcmp(seen[i],v[1]))fail("duplicate repository");
         strcpy(seen[count++],v[1]);char file[96];sprintf(file,DB".idx-%s",v[1]);
         if(update){
-            drop(DB".download");fetch(v[2],DB".download",ip,LIMIT);
+            drop(DB".download");fetch(v[2],DB".download",ip,LIMIT,0);
             int next=indexfile(DB".download",v[1],v[3],1,1);
             if(exists(file)){
                 int old=indexfile(file,v[1],v[3],0,0);
                 if(next<old)fail("repository rollback");
                 if(next==old){
-                    int n=loadindex(file),m=load(DB".download",archive,LIMIT);
-                    if(n!=m||memcmp(envelope,archive,n))fail("sequence reused");
+                    int n=loadindex(file),m;unsigned char *current=envelope;
+                    envelope=0;envcap=0;m=loadindex(DB".download");
+                    if(n!=m||memcmp(envelope,current,n))fail("sequence reused");
+                    free(current);
                 }
             }
-            move(DB".download",file);
+            move(DB".download",file);printf("%s: %d packages\n",v[1],nc-first);
         }else if(exists(file))indexfile(file,v[1],v[3],1,1);
         for(int i=first;i<nc;i++)strcpy(catalog[i].address,ip);
     }
@@ -234,62 +252,84 @@ static void repos(int update){
 }
 static int octal(unsigned char *p,int n){
     int value=0,i=0;while(i<n&&p[i]==' ')i++;int start=i;
-    while(i<n&&p[i]>='0'&&p[i]<='7'){if(value>2*LIMIT)fail("tar size overflow");value=value*8+p[i++]-'0';}
+    while(i<n&&p[i]>='0'&&p[i]<='7'){if(value>UNPACKED_MAX)fail("tar size overflow");value=value*8+p[i++]-'0';}
     if(i==start)fail("invalid tar number");while(i<n){if(p[i]&&p[i]!=' ')fail("invalid tar field");i++;}return value;
 }
-static int at,raw;
-static unsigned char *member(const char *name,int *length){
-    if(raw-at<512)fail("short tar");unsigned char *h=archive+at;
+static int tar,inflater;
+static void take(void *buf,int n){
+    for(int off=0;off<n;){int r=read(tar,(char*)buf+off,n-off);if(r<=0)fail("damaged package archive");off+=r;}
+}
+static int member(const char *name,int limit){
+    unsigned char h[512];take(h,512);
     int len=strlen(name);if(memcmp(h,name,len)||h[len]||h[345]||h[157]||h[156]!='0'||memcmp(h+257,"ustar\0",6))fail("unexpected tar member");
     int sum=0;for(int i=0;i<512;i++)sum+=i>=148&&i<156?32:h[i];
     if(octal(h+148,8)!=sum)fail("bad tar checksum");
-    int n=octal(h+124,12);at+=512;if(n>raw-at)fail("truncated tar");
-    unsigned char *data=archive+at;at+=(n+511)&~511;if(at>raw)fail("missing padding");
-    *length=n;return data;
+    int n=octal(h+124,12);if(n>limit)fail("package member too large");return n;
+}
+static void extract(int n,const char *dest,int mode,const char *hex,int program){
+    br_sha256_context c;br_sha256_init(&c);
+    int fd=open(dest,O_CREAT|O_EXCL|O_WRONLY,mode);if(fd<0)fail(dest);
+    for(int off=0,k;off<n;off+=k){
+        k=n-off<(int)sizeof(block)?n-off:(int)sizeof(block);take(block,k);
+        if(program&&!off&&(k<52||memcmp(block,"\177ELF\1\1\1",7)||block[16]!=2||block[17]||block[18]!=3||block[19]))fail("invalid i386 executable");
+        br_sha256_update(&c,block,k);if(write(fd,block,k)!=k){close(fd);unlink(dest);fail(dest);}
+    }
+    if(fchmod(fd,mode)||close(fd))fail(dest);
+    char sum[65];hexsum(&c,sum);if(hex&&strcmp(sum,hex))fail("invalid payload");
+    take(block,-n&511);
+}
+static void expand(const char *source){
+    int out[2];if(pipe(out))fail("inflate pipe");
+    inflater=fork();
+    if(!inflater){
+        close(out[0]);if(dup2(out[1],1)<0)_exit(126);close(out[1]);
+        execl("/bin/mz","mz","d",source,"-",(char*)0);_exit(127);
+    }
+    close(out[1]);tar=out[0];if(inflater<0)fail("package inflation failed");
+}
+static void finish(void){
+    int n,total=0,status;
+    while((n=read(tar,block,sizeof(block)))>0){for(int i=0;i<n;i++)if(block[i])fail("unexpected archive entries");total+=n;}
+    close(tar);if(n<0||waitpid(inflater,&status,0)!=inflater||status)fail("package inflation failed");
+    if(total<1024)fail("damaged package archive");
 }
 static void prepare(struct pkg *p,const char *local,int manual){
-    char *name=p->v[0];names(name);char base[48];sprintf(base,"/bin/%s",name);if(exists(base))fail("base command conflict");
+    char *name=p->v[0],what[80];int program=strcmp(p->v[3],"any");names(name,p->v[3]);
+    char base[48];sprintf(base,"/bin/%s",name);if(program&&exists(base))fail("base command conflict");
     if(exists(path)&&!same(owner,path))fail("unmanaged file conflict");
     int old=find(installed,ni,name);
     if(old>=0){
         if(!same(owner,path))fail("installed file missing");
-        int size=load(path,archive,LIMIT);if(!matches(archive,size,installed[old].v[10]))fail("modified installed file");
-        if(compare(p->version,installed[old].version,4)<0)fail("package downgrade");
+        if(!intact(path,-1,installed[old].v[10]))fail("modified installed file");
+        if(!downgrade&&compare(p->version,installed[old].version,4)<0)fail("package downgrade");
         if(installed[old].visit=='M')manual=1;
     }else if(exists(owner))fail("inventory inconsistent");
-    sprintf(cache,CACHE"%.32s",p->v[9]);
-    if(!local&&exists(cache)){
+    sprintf(cache,CACHE"%.32s",p->v[9]);sprintf(what,"%s %s-%s",name,p->v[1],p->v[2]);
+    if(exists(cache)){
         struct stat st;
         if(lstat(cache,&st)||!S_ISREG(st.st_mode))fail("invalid cache entry");
-        if(st.st_size!=numeric(p->v[8])||!matches(archive,load(cache,archive,LIMIT),p->v[9]))drop(cache);
+        if(!intact(cache,numeric(p->v[8]),p->v[9]))drop(cache);
     }
-    int download=!local&&!exists(cache);
-    const char *source=local?local:cache;
-    if(download){
-        source=CACHE".partial";drop(source);
-        fetch(p->v[11],source,p->address,numeric(p->v[8]));
+    if(!exists(cache)){
+        drop(CACHE".partial");
+        if(local)copy(local,CACHE".partial");else fetch(p->v[11],CACHE".partial",p->address,numeric(p->v[8]),what);
+        if(!intact(CACHE".partial",numeric(p->v[8]),p->v[9]))fail("asset hash or size mismatch");
+        move(CACHE".partial",cache);
     }
-    int size=load(source,archive,LIMIT);
-    if(size!=numeric(p->v[8])||!matches(archive,size,p->v[9]))fail("asset hash or size mismatch");
-    if(download)move(source,cache);
-    /* Inflate the bytes just authenticated, even for a caller-owned local file. */
-    drop(DB".packed");save(DB".packed",archive,size,0600);
-    drop(DB".tar");inflate();
-    at=0;raw=load(DB".tar",archive,2097152);int n;
-    unsigned char *meta=member("META",&n);
+    drop(staged);drop(metadata);drop(notice);drop(superseded);drop(DB".link");
+    expand(cache);
+    char text[LINE+2],rel[80],manifest[160];
     const char *after=p->line;for(int i=0;i<8;i++)after=strchr(after,'|')+1;
-    if(n!=after-p->line||meta[n-1]!='\n'||memcmp(meta,p->line,n-1))fail("metadata mismatch");
-    unsigned char *lic=member("LICENSE",&n);int liclen=n;if(!n)fail("missing license");
-    char rel[80],manifest[160];sprintf(rel,"usr/local/bin/%s",name);sprintf(manifest,"%s %s\n",p->v[10],rel);
-    unsigned char *m=member("MANIFEST",&n);if((unsigned)n!=strlen(manifest)||memcmp(m,manifest,n))fail("invalid manifest");
-    unsigned char *payload=member(rel,&n);
-    if(n<52||memcmp(payload,"\177ELF\1\1\1",7)||payload[16]!=2||payload[17]||payload[18]!=3||payload[19])fail("invalid i386 executable");
-    if(n>LIMIT||!matches(payload,n,p->v[10])||raw-at<1024)fail("invalid payload");
-    for(int i=at;i<raw;i++)if(archive[i])fail("unexpected archive entries");
-    drop(staged);drop(metadata);drop(DB".link");
-    save(staged,payload,n,0755);drop(notice);save(notice,lic,liclen,0644);
-    char text[514];sprintf(text,"%c|%s",manual?'M':'A',p->line);save(metadata,text,strlen(text),0644);
-    drop(DB".tar");drop(DB".packed");
+    int n=member("META",LINE);take(text,n);take(block,-n&511);
+    if(n!=after-p->line||text[n-1]!='\n'||memcmp(text,p->line,n-1))fail("metadata mismatch");
+    n=member("LICENSE",LIMIT);if(!n)fail("missing license");extract(n,notice,0644,0,0);
+    sprintf(rel,"%s",path+1);sprintf(manifest,"%s %s\n",p->v[10],rel);
+    n=member("MANIFEST",LINE);take(text,n);take(block,-n&511);
+    if((unsigned)n!=strlen(manifest)||memcmp(text,manifest,n))fail("invalid manifest");
+    extract(member(rel,program?PROGRAM_MAX:UNPACKED_MAX),staged,program?0755:0644,p->v[10],program);
+    finish();
+    if(old>=0&&compare(p->version,installed[old].version,4))save(superseded,installed[old].line,strlen(installed[old].line),0644);
+    sprintf(text,"%c|%s",manual?'M':'A',p->line);save(metadata,text,strlen(text),0644);
 }
 static void deps(struct pkg *p,int installing,const char *remove);
 static void resolve(struct pkg *p,const char *file,int manual){
@@ -297,7 +337,8 @@ static void resolve(struct pkg *p,const char *file,int manual){
     p->visit=1;deps(p,0,0);prepare(p,file,manual);p->visit=2;
 }
 static void apply(struct pkg *p,const char *file,int manual){
-    if(p->visit==3)return;p->visit=3;deps(p,1,0);journal('+',p->v[0]);inventory();
+    if(p->visit==3)return;p->visit=3;deps(p,1,0);journal('+',p->v[0],p->v[3]);
+    printf("installed %s %s-%s\n",p->v[0],p->v[1],p->v[2]);inventory();
 }
 static void deps(struct pkg *p,int applying,const char *remove){
     char buf[LINE];strcpy(buf,p->v[5]);if(!strcmp(buf,"-"))return;
@@ -338,7 +379,24 @@ static void install(struct pkg *p,const char *file,int manual){
     resolve(p,file,manual);
     for(int i=0;i<nc;i++)catalog[i].color=0;
     for(int i=0;i<ni;i++)installed[i].color=0;
-    checkgraph(p);apply(p,file,manual);
+    checkgraph(p);
+    for(int i=0;i<ni;i++)if(strcmp(installed[i].v[0],p->v[0]))checkgraph(installed+i);
+    apply(p,file,manual);
+}
+static void rollback(const char *name){
+    int i=find(installed,ni,name),j=find(catalog,nc,name);if(i<0)fail("package not installed");
+    names(name,installed[i].v[3]);if(!exists(previous))fail("no previous version");
+    char b[LINE];b[load(previous,b,LINE-1)]=0;
+    growpkg(&catalog,&catalogcap,nc+1);parse(&catalog[nc],b);
+    if(j>=0)strcpy(catalog[nc].address,catalog[j].address);
+    downgrade=1;install(&catalog[nc++],0,installed[i].visit=='M');
+}
+static void info(const char *name){
+    static const char *label[]={"Name","Version","Revision","Architecture","Minimum ABI","Dependencies","License","Description","Download","SHA-256","File SHA-256","URL"};
+    int i=find(catalog,nc,name),j=find(installed,ni,name);if(i<0&&j<0)fail("unknown package");
+    struct pkg *p=i<0?installed+j:catalog+i;
+    for(i=0;i<12;i++)printf("%-14s%s%s\n",label[i],p->v[i],i==8?" bytes":"");
+    if(j<0)puts("Installed     no");else printf("Installed     %s-%s\n",installed[j].v[1],installed[j].v[2]);
 }
 static void migrate(const char *old,const char *new){
     struct stat a,b;
@@ -347,10 +405,10 @@ static void migrate(const char *old,const char *new){
 }
 int main(int argc,char **argv){
     const char *cmd=argc>1?argv[1]:"help";char *arg=argc>2?argv[2]:0;
-    if(!strcmp(cmd,"help")){puts("cpkg update | search [text] | install NAME|FILE.cpkg | remove NAME | upgrade | list | info NAME | verify | clean");return 0;}
-    int mutate=!strcmp(cmd,"update")||!strcmp(cmd,"install")||!strcmp(cmd,"remove")||!strcmp(cmd,"upgrade")||!strcmp(cmd,"clean");
+    if(!strcmp(cmd,"help")){puts("cpkg update | search [text] | install NAME|FILE.cpkg | remove NAME | upgrade | rollback NAME | list | info NAME | verify | clean");return 0;}
+    int mutate=!strcmp(cmd,"update")||!strcmp(cmd,"install")||!strcmp(cmd,"remove")||!strcmp(cmd,"upgrade")||!strcmp(cmd,"rollback")||!strcmp(cmd,"clean");
     migrate("/etc/mxp","/etc/cpkg");migrate("/var/db/mxp","/var/db/cpkg");migrate("/var/cache/mxp","/var/cache/cpkg");
-    const char *dirs[]={"/etc","/etc/cpkg","/etc/cpkg/keys","/var","/var/db","/var/db/cpkg","/var/cache","/var/cache/cpkg","/usr","/usr/local","/usr/local/bin",0};
+    const char *dirs[]={"/etc","/etc/cpkg","/etc/cpkg/keys","/var","/var/db","/var/db/cpkg","/var/cache","/var/cache/cpkg","/usr","/usr/local","/usr/local/bin","/usr/local/share",0};
     for(int i=0;dirs[i];i++)trusted(dirs[i],1);
     trusted("/etc/cpkg/repos.conf",0);
     if(mutate){
@@ -358,13 +416,10 @@ int main(int argc,char **argv){
         int lock=open(DB".lock",O_CREAT|O_RDWR,0600);if(lock<0||flock(lock,LOCK_EX|LOCK_NB))fail("database busy or unavailable");
         recover();
     }else if(exists(DB".journal"))fail("pending transaction");
-    if(strcmp(cmd,"list")&&strcmp(cmd,"info")&&strcmp(cmd,"search")&&strcmp(cmd,"clean")){
-        archive=malloc(2097152);if(!archive)fail("out of memory");
-    }
     inventory();
     if(!strcmp(cmd,"update")&&!arg){repos(1);return 0;}
     if(!strcmp(cmd,"list")&&!arg){for(int i=0;i<ni;i++)printf("%s %s-%s %c\n",installed[i].v[0],installed[i].v[1],installed[i].v[2],installed[i].visit);return 0;}
-    if(!strcmp(cmd,"verify")&&!arg){for(int i=0;i<ni;i++){names(installed[i].v[0]);if(!same(path,owner)||!matches(archive,load(path,archive,LIMIT),installed[i].v[10]))fail(path);}return 0;}
+    if(!strcmp(cmd,"verify")&&!arg){for(int i=0;i<ni;i++){names(installed[i].v[0],installed[i].v[3]);if(!same(path,owner)||!intact(path,-1,installed[i].v[10]))fail(path);}return 0;}
     if(!strcmp(cmd,"clean")&&!arg){
         DIR *d=opendir(CACHE);if(!d)fail(CACHE);struct dirent *e;
         while((e=readdir(d))){
@@ -374,7 +429,7 @@ int main(int argc,char **argv){
         closedir(d);
         d=opendir(DB);if(!d)fail(DB);
         while((e=readdir(d))){
-            if(strncmp(e->d_name,".pkg-",5)&&strncmp(e->d_name,".rec-",5)&&strncmp(e->d_name,".lic-",5))continue;
+            if(strncmp(e->d_name,".pkg-",5)&&strncmp(e->d_name,".rec-",5)&&strncmp(e->d_name,".lic-",5)&&strncmp(e->d_name,".was-",5))continue;
             sprintf(cache,DB"%s",e->d_name);drop(cache);
         }
         closedir(d);drop(CACHE".partial");drop(DB".intent");drop(DB".link");
@@ -383,15 +438,16 @@ int main(int argc,char **argv){
     if(!strcmp(cmd,"remove")&&arg&&argc==3){
         int i=find(installed,ni,arg);if(i<0)fail("package not installed");
         for(int j=0;j<ni;j++)deps(&installed[j],0,arg);
-        names(arg);if(!same(owner,path)||!matches(archive,load(path,archive,LIMIT),installed[i].v[10]))fail("modified package");
-        journal('-',arg);return 0;
+        names(arg,installed[i].v[3]);if(!same(owner,path)||!intact(path,-1,installed[i].v[10]))fail("modified package");
+        journal('-',arg,installed[i].v[3]);printf("removed %s\n",arg);return 0;
     }
     repos(0);
     if(!strcmp(cmd,"search")&&argc<=3){for(int i=0;i<nc;i++)if(!arg||strstr(catalog[i].v[0],arg)||strstr(catalog[i].v[7],arg))printf("%s %s %s\n",catalog[i].v[0],catalog[i].v[1],catalog[i].v[7]);return 0;}
-    if(!strcmp(cmd,"info")&&argc==3){int i=find(catalog,nc,arg);if(i>=0)puts(catalog[i].line);else{int j=find(installed,ni,arg);if(j<0)fail("unknown package");puts(installed[j].line);}return 0;}
+    if(!strcmp(cmd,"info")&&argc==3){info(arg);return 0;}
+    if(!strcmp(cmd,"rollback")&&argc==3){rollback(arg);return 0;}
     if(!strcmp(cmd,"install")&&argc==3){
         int i=find(catalog,nc,arg);char *file=0;
-        if(i<0){int n=load(arg,archive,LIMIT);file=arg;for(i=0;i<nc;i++)if(matches(archive,n,catalog[i].v[9]))break;if(i==nc)fail("package absent from trusted catalog");}
+        if(i<0){char sum[65];hashfile(file=arg,sum);for(i=0;i<nc;i++)if(!strcmp(sum,catalog[i].v[9]))break;if(i==nc)fail("package absent from trusted catalog");}
         install(&catalog[i],file,1);return 0;
     }
     if(!strcmp(cmd,"upgrade")&&!arg){for(int i=0;i<nc;i++){

@@ -433,9 +433,9 @@ int main(int argc, char **argv)
 	FILE *f=fopen("/kern/arch","r");
 	char line[32];
 	if (!f || !fgets(line,sizeof(line),f) || strcmp(line,"x86_64\n") || fclose(f)) return 7;
-	f=fopen("/.kinix-root","r");
+	f=fopen("/.xii-root","r");
 	if (f) {
-		if (!fgets(line,sizeof(line),f) || strcmp(line,"KINIX root v1\n") || fclose(f)) return 8;
+		if (!fgets(line,sizeof(line),f) || strcmp(line,"XII root v1\n") || fclose(f)) return 8;
 		puts("ELF64 disk root PASS");
 	} else if (errno!=ENOENT) return 9;
 	int fd=open("/kern/arch",O_RDONLY),status;

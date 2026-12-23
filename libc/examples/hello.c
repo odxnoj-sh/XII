@@ -5,7 +5,7 @@ int main(void)
 {
     char *p = malloc(32);
     if (!p) return 1;
-    snprintf(p, 32, "%s %d", "Kinix", 42);
+    snprintf(p, 32, "%s %d", "XII", 42);
     puts(p);
     free(p);
     return 0;

@@ -67,6 +67,6 @@ class TTY(Kernel):
   return super().call(c,n,a,b,d)
 def main():
  with tempfile.TemporaryDirectory() as t:
-  d=Path(t);s=(ROOT/'kernel/fs.c').read_text();code=s[s.index('#define TCANON'):s.index('/* Anonymous master and named slave.')];p=d/'h.c';p.write_text(HARNESS.replace('@CODE@',code));subprocess.run(['cc','-no-pie','-Wno-int-to-pointer-cast','-I',str(ROOT),str(p),'-o',str(d/'h')],check=True);subprocess.run([str(d/'h')],check=True)
+  d=Path(t);s=(ROOT/'kernel/fs.c').read_text();code=s[s.index('#define TCANON'):s.index('static int ptypeer(')];p=d/'h.c';p.write_text(HARNESS.replace('@CODE@',code));subprocess.run(['cc','-no-pie','-Wno-int-to-pointer-cast','-I',str(ROOT),str(p),'-o',str(d/'h')],check=True);subprocess.run([str(d/'h')],check=True)
   kcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(kcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');c=CPU((d/'t.elf').read_bytes());k=TTY(c);res=c.run(limit=10000000,syscall=k.call);assert res==(42,b''),res;print('KCC termios wrapper: 6 checks PASS (syscall model)')
 if __name__=='__main__':main()

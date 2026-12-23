@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <sys/stat.h>
 #include <mxabi.h>
-#include <kinix.h>
+#include <xii.h>
 #include <errno.h>
 #include <stdarg.h>
 #include <limits.h>

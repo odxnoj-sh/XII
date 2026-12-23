@@ -1,7 +1,7 @@
-Kinix libc ABI 84 SDK
+XII libc ABI 84 SDK
 
 Static, single-threaded library for KCC and its private ABI. Original
-Kinix OS glue, stdio, allocator, libm and startup, with selected pinned
+XII glue, stdio, allocator, libm and startup, with selected pinned
 Picolibc portable implementations. Target ports do not link the host libc.
 
 Build: python3 tools/mxlibc.py --stage --replace-sdk

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """KCC-generated machine-code libc tests with bounded syscall simulation.
-Not a Kinix kernel or QEMU test. Every library object is compiled with KCC.
+Not a XII kernel or QEMU test. Every library object is compiled with KCC.
 """
 from pathlib import Path as _Path
 import sys as _sys
@@ -12,7 +12,7 @@ from kccemu import CPU,sx
 ABI={k:int(v) for k,v in re.findall(r"^#define MX_SYS_(\w+) (\d+)$",(ROOT/"libc/include/mxabi.h").read_text(),re.M)}
 class Kernel:
     def __init__(self,cpu):
-        self.hostname=b"kinix"
+        self.hostname=b"xii"
         self.files={'/data':bytearray(b'abcdef\nxyz'),'/kern/rtc':bytearray(b'2024-02-29 12:34:56\n'),'/proc/self/stat':bytearray(b'pid 2\ncpu_ticks 42\n')}
         self.ids={p:i+1 for i,p in enumerate(self.files)};self.fds={};self.closed=set();self.written=bytearray();self.short=3;self.failwrite=False
         self.base=(max(hi for lo,hi,b,f in cpu.mem if hi<0x43ff0000)+4095)&~4095;self.brk=self.base;self.cap=65536
@@ -102,6 +102,9 @@ class Kernel:
             if not 0<=pos<=32*1024*1024:return -1
             self.fds[a][1]=pos;return pos
         if n==ABI["MONOTICKS"]:return 12345
+        if n==ABI["UNLINK"]:
+            p=self.cstr(c,a)
+            return 0 if self.files.pop(p,None) is not None else -1
         if n==ABI["RENAME"] and n:
             old=self.cstr(c,a);new=self.cstr(c,b)
             if old not in self.files:return -1
@@ -148,7 +151,7 @@ int main(int n,char**v,char**e){if(n!=2||strcmp(v[1],"arg")||strcmp(getenv("HELL
 static void a(void){puts("exit");}
 int main(void){atexit(a);exit(42);return 1;}''',b'exit\n'),
 ('write_error',r'''#include <stdio.h>
-int main(void){if(puts("no")!=EOF||!ferror(stdout))return 1;clearerr(stdout);return ferror(stdout)?1:42;}''',b'')]
+int main(void){if(puts("no")==EOF||fflush(stdout)!=EOF||!ferror(stdout))return 1;clearerr(stdout);return ferror(stdout)?1:42;}''',b'')]
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--sanitize',action='store_true');a=p.parse_args()

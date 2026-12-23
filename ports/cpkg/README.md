@@ -23,7 +23,9 @@ exact ASCII bytes it signs. The first line is `CPKG1|repository|sequence`.
 Each subsequent line contains the following fields, separated by | and
 terminated by LF:
 
-    name|version|revision|i686|minabi|deps|license|description|size|archive-sha256|executable-sha256|https-url
+    name|version|revision|arch|minabi|deps|license|description|size|archive-sha256|payload-sha256|https-url
+
+The architecture is `i686` for a program and `any` for a data file.
 
 Versions have three unsigned decimal components. Compare major, minor, patch,
 then revision numerically. Dependencies are comma-separated `name>=x.y.z`
@@ -34,15 +36,19 @@ authorizes it to supply native executables with the caller's privileges.
 
 An .cpkg is one zlib stream containing a ustar archive. There are four regular
 members, in order: META (the first eight index fields followed by LF), LICENSE,
-MANIFEST (executable hash, space, relative payload pathname, LF), and
-`usr/local/bin/name`. Include the tar end blocks. The initial format supports
-one executable per package. The client chooses the destination from the
+MANIFEST (payload hash, space, relative payload pathname, LF), and
+`usr/local/bin/name` or, for data, `usr/local/share/name`. Include the tar end
+blocks. A package holds one file. The client chooses the destination from the
 validated name. It rejects other entry types, additional entries and base
-command conflicts. Limits are 1 MiB compressed, 2 MiB expanded, 256 KiB per
-signed index and 511 bytes per record. Catalog and inventory entries are
+command conflicts. Limits are 16 MiB compressed, 32 MiB expanded, 2 MiB per
+program, 256 KiB per signed index and 511 bytes per record. Archives are
+unpacked as a stream, so their size is bounded by the disk, not by memory. Catalog and inventory entries are
 allocated as they are read rather than capped at a fixed count.
 
 License texts for installed packages are kept in /var/db/cpkg/.license-NAME.
+The record of the version a package replaced is kept in .old-NAME; rollback
+installs it again from the cache or its original URL, so keep old assets
+published.
 On startup cpkg renames legacy /etc/mxp, /var/db/mxp and /var/cache/mxp
 directories to their cpkg equivalents; that migration requires root.
 The database records manual and automatic installs. A hard link records the
@@ -50,14 +56,14 @@ identity of each managed executable. Installation stages files on the root
 filesystem. A per-package intent makes rename and unlink operations replayable
 by the next modifying command. Dependencies commit individually. A process
 interruption can leave staged files and already installed dependencies.
-MINIX V3 has no journal. The next modifying command finishes any committed intent. Use cpkg clean to
-remove unused staging files. A power loss during a filesystem metadata write may
-require offline repair. Keep /var/db/cpkg and /usr/local on the same filesystem.
+The next modifying command finishes any committed intent. Use cpkg clean to
+remove unused staging files. Keep /var/db/cpkg and /usr/local on the same
+filesystem.
 
 ## Build and publish
 
-Keep the client in minixel, recipes and license references in minixel-ports,
-and signed indexes and binary assets in minixel-packages. Sample recipes live
+Keep the client in xii, recipes and license references in xii-ports,
+and signed indexes and binary assets in xii-packages. Sample recipes live
 in recipes/ here for local builds. The sbase programs use the revision and
 license in ports/sbase/UPSTREAM.json and ports/sbase/LICENSE.
 
@@ -69,10 +75,17 @@ libc.mxa. Rebuild the client along with httpsget using
 and use the printed build directory as SDK_BUILD.
 
     export SDK_BUILD=/absolute/path/to/build/ports/bearssl-BUILD
-    export REPO_URL=https://github.com/OWNER/minixel-packages/releases/download/assets-1
+    export REPO_URL=https://github.com/OWNER/xii-packages/releases/download/assets-1
     mkdir -p build/packages
+    export DOOM_BUILD=/absolute/path/to/build/ports/doom-BUILD
+    export FREEDOOM=/absolute/path/to/freedoom-0.13.0
     sh ports/cpkg/recipes/build.sh build/packages >build/packages/records
     python3 tools/cpkg.py sign stable 1 build/packages/records /private/release.pem build/packages/index
+
+DOOM_BUILD and FREEDOOM are optional. The first comes from
+`python3 tools/mxports.py --only doom --doom-archive /path/to/doomgeneric.tar.gz`,
+the second is the unpacked Freedoom release. Doom is GPL-2.0: publish the
+doomgeneric archive and ports/doom/xii.c next to the binary.
 
 Keep the signing key outside all repositories. For a new repository the
 administrator can generate and export the key as follows:
@@ -86,7 +99,7 @@ existing package asset. One GitHub layout uses a versioned release for assets
 and its index, with the configured index URL ending in
 `/releases/latest/download/index`. Example commands for an authorized publisher:
 
-    gh release create assets-1 build/packages/*.cpkg build/packages/index --repo OWNER/minixel-packages --title 'Repository sequence 1'
+    gh release create assets-1 build/packages/*.cpkg build/packages/index --repo OWNER/xii-packages --title 'Repository sequence 1'
 
 A static HTTPS server can serve precisely the same files. Publish a new index
 on that server by renaming it into place after uploading its assets.
@@ -101,7 +114,7 @@ From the OS tree with SDK_BUILD set, run:
 
 The package test installs a fresh disk image, provisions a temporary CA and
 repository key, and serves packages over local HTTPS. It exercises explicit
-and automatic installs, offline files, upgrades, removal, interruption,
+and automatic installs, data packages, offline files, upgrades, rollback, removal, interruption,
 reboot recovery, resource exhaustion and rejection of invalid packages. Its
 private keys and disk image are temporary. Run the package test with
 `CPKG_RAM=16`; the 8 MiB shell and graphical tests do not run cpkg.

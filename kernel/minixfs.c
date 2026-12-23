@@ -177,6 +177,22 @@ static int hasfree(struct minixfs *fs,uint start,uint count,uint limit,uint need
     }
     return need?-28:0;
 }
+static int countfree(struct minixfs *fs,uint start,uint count,uint limit,uint *out)
+{
+    uchar b[512];
+    *out=0;
+    for(uint sec=0;sec<count*2&&sec*4096<limit;sec++){
+        if(fs->sector(start*2+sec,b)<0)return -5;
+        for(uint bit=0;bit<4096&&sec*4096+bit<limit;bit++)
+            *out+=!(b[bit/8]&(1u<<(bit%8)));
+    }
+    return 0;
+}
+int minixusage(struct minixfs *fs,uint *inodes,uint *zones)
+{
+    int r=countfree(fs,2,fs->imap,fs->inodes+1,inodes);
+    return r?r:countfree(fs,2+fs->imap,fs->zmap,fs->zones-fs->first+1,zones);
+}
 int minixspace(struct minixfs *fs,uint inodes,uint zones)
 {
     int r=hasfree(fs,2,fs->imap,fs->inodes+1,inodes);
@@ -281,7 +297,7 @@ static int prune(struct minixfs *fs,uint *z,uint depth,uint keep)
         if(bytes(fs,*z,j*4,b,4)<0)return -5;
         child=old=le32(b);if(!child)continue;
         int r=prune(fs,&child,depth-1,k);if(r<0)return r;
-        if(child!=old&&ptrwrite(fs,*z,j,child)<0)return -5;
+        if(keep&&child!=old&&ptrwrite(fs,*z,j,child)<0)return -5;
         if(child)any=1;
     }
     if(!any){int r=freezone(fs,*z);if(r<0)return r;*z=0;}
@@ -310,6 +326,12 @@ int minixresize(struct minixfs *fs,struct minixino *ino,uint n)
         }
     }
     ino->size=n;return 0;
+}
+uint minixorphan(struct minixfs *fs,uint id,struct minixino *ino)
+{
+    for(;id<=fs->inodes;id++)
+        if(allocated(fs,2,fs->imap,id)&&!minixinode(fs,id,ino)&&!ino->links)return id;
+    return 0;
 }
 int minixallocino(struct minixfs *fs,const struct minixino *ino,uint *id)
 {

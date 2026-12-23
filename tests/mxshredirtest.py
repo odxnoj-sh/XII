@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 src = (ROOT / 'user/sh.c').read_text()
 lexer = src[src.index('#define WORDS'):src.index('static int builtin')]
 redir = src[src.index('struct redirect {'):src.index('static char paths')]
-control = src[src.index('/* Return nonzero when'):src.index('#define PLEN')]
+control = src[src.index('static int line(char *s)'):src.index('#define PLEN')]
 HARNESS = r'''
 #include <assert.h>
 #include <stdio.h>

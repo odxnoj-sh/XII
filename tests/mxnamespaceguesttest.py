@@ -85,7 +85,7 @@ int main(void){
  if(fchmod(f,S_IFREG|0601)||fstat(f,&st)||(st.st_mode&0777)!=0601)return 50;
  if(fchmodat(AT_FDCWD,"/tmp/owner",S_IFREG|0751,0)||fstat(f,&st)||(st.st_mode&0777)!=0751)return 51;
  if(chmod("/tmp/owner",S_IFREG|S_ISUID|0600)!=-1||errno!=EINVAL)return 52;
- if(fchmod(f,S_IFREG|S_ISVTX|0600)!=-1||errno!=EINVAL)return 53;
+ if(fchmod(f,S_IFREG|S_ISVTX|0600)||fchmod(f,0600))return 53;
  if(unlink("/tmp/owner")||fchown(f,99,98)||fstat(f,&st))return 40;
  if(st.st_uid!=99||st.st_gid!=98||close(f))return 41;
  if(stpcpy(b,"abc")!=b+3||strcmp(b,"abc"))return 43;
@@ -99,7 +99,7 @@ int main(void){
 def main():
  if not shutil.which('qemu-system-i386'):raise SystemExit('QEMU unavailable; namespace tests NOT RUN')
  p=subprocess.Popen(['qemu-system-i386','-accel','tcg','-cpu','pentium3','-m','128M',
-  '-cdrom',str(ROOT/'dist/kinix.iso'),'-boot','d','-display','none','-monitor','none',
+  '-cdrom',str(ROOT/'dist/xii.iso'),'-boot','d','-display','none','-monitor','none',
   '-serial','stdio','-no-reboot','-nic','none'],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
  def prompt():
   b=b'';deadline=time.monotonic()+180

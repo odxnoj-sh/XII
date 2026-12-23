@@ -5,7 +5,7 @@
 #include <string.h>
 #include <errno.h>
 #include <limits.h>
-#include <kinix.h>
+#include <xii.h>
 static unsigned seq;
 static int make(char *p,int dir){
  size_t n,z;unsigned seed,v;int rc;

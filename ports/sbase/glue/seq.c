@@ -1,7 +1,7 @@
 /*
- * Kinix glue, derived from upstream sbase seq.c at
+ * XII glue, derived from upstream sbase seq.c at
  * c546c3a5724c81cee9a11d816a38ccdf17472129.  Only the loop bound below
- * differs; see ports/sbase/KINIX.md.
+ * differs; see ports/sbase/XII.md.
  */
 /* See LICENSE file for copyright and license details. */
 #include <stdio.h>
@@ -141,7 +141,7 @@ main(int argc, char *argv[])
 		} else
 			snprintf(ftmp, sizeof ftmp, "%%.%df", right);
 	}
-	/* Kinix glue: a decimal step such as 0.1 is not exactly
+	/* XII glue: a decimal step such as 0.1 is not exactly
 	 * representable in binary64, so repeated addition can overshoot a
 	 * decimal endpoint (0.1 + 0.1 + 0.1 > 0.3).  Accept a one-ulp-scale
 	 * relative tolerance rather than dropping the endpoint. */

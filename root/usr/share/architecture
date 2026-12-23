@@ -1,4 +1,4 @@
-Kinix 0.1 / ABI 84
+XII 0.1 / ABI 84
 
 BIOS CD or MBR disk boot loads the i686 protected-mode kernel. E820
 physical memory discovery, 4 KiB pages, supervisor-only kernel mappings
@@ -9,14 +9,19 @@ process groups operate through the native syscall ABI.
 
 The RAM root is embedded with the boot image. A marked MINIX V3 primary
 IDE root can replace it with persistent storage; unmarked MINIX disks
-mount read-only at /kinix. Legacy dual-bank /home snapshots remain
-available. /dev, /kern and /proc expose synthetic device and inspection
+mount read-only at /xii. Legacy dual-bank /home snapshots remain
+available. Each change to the root goes through a redo journal in the 136
+sectors before the partition (LBA at MBR offset 440), so a power cut
+leaves the old or the new state; a pending journal is replayed at boot.
+Changes too large for it, and disks without one, use the dirty byte at
+MBR offset 439 instead: a disk left dirty mounts read-only at /xii.
+/dev, /kern and /proc expose synthetic device and inspection
 interfaces. The VFS includes hard links, symlinks, FIFO, PTY, credentials,
 timestamps, pathname confinement and descriptor-based operations.
 
-RTL8139 Ethernet and lwIP 2.2.1 supply IPv4, ARP, ICMP, UDP, TCP, DHCP
+RTL8139 or Intel e1000 Ethernet and lwIP 2.2.1 supply IPv4, ARP, ICMP, UDP, TCP, DHCP
 and DNS. Native sockets also support loopback. The HTTPS client uses
-BearSSL TLS 1.2 with an explicit trust anchor, UTC and RDRAND entropy.
+BearSSL TLS 1.2 with the Mozilla root certificates, UTC and RDRAND entropy.
 KCC provides a C compiler, preprocessor, linker and archive writer.
 Its MXO3 objects and MXL1 archives are custom formats.
 

@@ -6,9 +6,9 @@ from pathlib import Path
 from size import measure
 if not shutil.which("qemu-system-i386"):
     raise SystemExit("QEMU unavailable: guest acceptance tests NOT RUN")
-iso=Path('dist/kinix.iso')
+iso=Path('dist/xii.iso')
 results=[]
-GREETING="Kinix 0.1\nType help for available commands.\n"
+GREETING="XII 0.1\nType help for available commands.\n"
 def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 class Guest:
@@ -128,7 +128,7 @@ def installed_bin_names():
     return set(names)
 
 def namespace():
-    for path,names in [('/',('bin','dev','etc','home','kern','proc','tmp','usr','var')),('/var',('cache','db','log','run')),('/bin',installed_bin_names()),('/dev',('cons','null','zero','kbd','serial','fb','mouse','vga','pts')),('/kern',('arch','boot','cpu','devices','files','frames','hostname','interrupts','memory','scheduler','storage','syscalls','trace','tracectl','uptime','version','power','rtc','heap','identity','limits','network','tracesummary'))]:
+    for path,names in [('/',('bin','dev','etc','home','kern','proc','tmp','usr','var')),('/var',('cache','db','log','run')),('/bin',installed_bin_names()),('/dev',('cons','null','zero','kbd','serial','fb','mouse','vga','pts')),('/kern',('arch','boot','cpu','devices','files','frames','hostname','interrupts','memory','scheduler','storage','syscalls','trace','tracectl','uptime','version','power','rtc','heap','identity','limits','network','tracesummary','pci'))]:
         expect(set(g.cmd('ls '+path).splitlines()),set(names))
     procs=g.cmd('ls /proc').splitlines()
     assert '1' in procs and '2' in procs and len(procs)==3
@@ -144,7 +144,7 @@ def imgconvert():
     expect(g.cmd('img2ppm -a -s 2x2 /tmp/i.ppm /tmp/o.ppm; echo $?; cat /tmp/o.ppm'),
            '0\nP3\n2 2\n255\n255 0 0 0 255 0\n0 0 255 255 255 0\n')
 def fetch():
-    out=g.cmd('fetch -n');includes(out,'root@kinix','os:','kernel:','arch:','cpu:','uptime:','memory:','shell:','procs:')
+    out=g.cmd('fetch -n');includes(out,'root@xii','os:','kernel:','arch:','cpu:','uptime:','memory:','shell:','procs:')
     assert '/\\__' not in out
     art=Path('root/usr/share/misc/mascot')
     if not art.exists():art=Path('root/usr/share/misc/mascot-default')
@@ -167,13 +167,14 @@ def fetch():
         row=full[row_idx];label=labels[row_idx-1]
         assert row.startswith(" "+line),row
         assert row[1+len(line):row.index(label)]==' '*(label_col-1-cells(line)),row
-    includes('\n'.join(full),'Kinix 0.1','root@kinix','i686','/bin/sh')
-    assert 'KINIX' not in '\n'.join(full)
+    includes('\n'.join(full),'XII 0.1','root@xii','i686','/bin/sh')
+    with tempfile.TemporaryDirectory() as t,Guest(t,cpu='qemu64,model-id=AMD Ryzen 7 PRO 3700U w/ Radeon Vega Mobile Gfx') as vm:
+        vm.prompt();includes(vm.cmd('fetch -n'),'cpu:    AMD Ryzen 7 PRO 3700U\n')
     vertical=g.cmd('fetch -v').splitlines()
     expect(vertical[:len(logo_lines)],logo_lines)
-    includes('\n'.join(vertical[len(logo_lines):]),'root@kinix','i686','/bin/sh')
+    includes('\n'.join(vertical[len(logo_lines):]),'root@xii','i686','/bin/sh')
 
-    env_rows=g.cmd('export KINIX_XSH=1; fetch').splitlines()
+    env_rows=g.cmd('export XII_XSH=1; fetch').splitlines()
     assert len(env_rows)>=2+len(logo_lines)
     for row,line in zip(env_rows[2:],logo_lines):assert row.startswith(" "+line)
 
@@ -183,13 +184,16 @@ def fetch():
 
     blob=bytes.fromhex(Path('font/unicode.hex').read_text())
     acount=struct.unpack('<I',blob[:4])[0]
+    for i in range(acount):
+        glyph=blob[4+40*i:44+40*i]
+        if glyph[:4] in (b'\x59\xfe\0\0',b'\x5a\xfe\0\0'):assert any(glyph[8::2]) and not any(glyph[9::2])
     consolefont=Path('build/consolefont').read_bytes()
     pat={bytes(16):' '};leftpat={};rightpat={}
     for c in range(32,127):pat[consolefont[(c-32)*16:(c-32)*16+16]]=chr(c)
     for i in range(acount):
         cp,w_=struct.unpack('<IB',blob[4+i*40:4+i*40+5]);bits=blob[4+i*40+8:4+i*40+40]
         left=bytes(bits[y*2] for y in range(16));right=bytes(bits[y*2+1] for y in range(16))
-        if w_==2:leftpat.setdefault(left,[]).append(chr(cp));rightpat[right]=chr(cp)
+        if w_==2:leftpat.setdefault(left,[]).append(chr(cp));rightpat.setdefault(right,[]).append(chr(cp))
         else:pat[left]=chr(cp)
     def screenbands():
         ppm=Path(tmp)/'fetch.ppm';g.qmp('screendump',{'filename':str(ppm)})
@@ -209,8 +213,8 @@ def fetch():
             while col<80:
                 key=cellpat(y0,col);token=None;adv=1
                 if key in leftpat and col+1<80:
-                    cand=rightpat.get(cellpat(y0,col+1))
-                    if cand in leftpat[key]:token=cand;adv=2
+                    cand=[t for t in rightpat.get(cellpat(y0,col+1),()) if t in leftpat[key]]
+                    if cand:token=cand[0];adv=2
                 dec[col]=token if token is not None else pat.get(key,'?');col+=adv
             out.append(dec)
         return out
@@ -245,7 +249,7 @@ def fetch():
     assert findin(screen,wantfor('AFTERCLEAR'))==[1],findin(screen,wantfor('AFTERCLEAR'))
     assert not findin(screen,wantfor('BEFORECLEAR'))
     assert not findin(screen,wantfor('[2J[H'))
-    expect(g.cmd('export KINIX_XSH='),'')
+    expect(g.cmd('export XII_XSH='),'')
 
 def core_stress():
     expect(g.cmd('mkdir /tmp/clean; mkdir /tmp/clean/a; mkdir /tmp/clean/a/b; echo payload >/tmp/clean/a/b/f; cp /tmp/clean/a/b/f /tmp/clean/a; mv /tmp/clean/a/b /tmp/clean/b; cat /tmp/clean/a/f /tmp/clean/b/f'),'payload\npayload\n')
@@ -292,9 +296,9 @@ def documented():
     out = g.cmd('help')
     lines = out.splitlines()
     assert lines[:4] == [
-        'Kinix commands',
+        'XII commands',
         '* = manual page; use "help NAME" or "man NAME" to read it.',
-        'To install Kinix, run "setup-kinix".',
+        'To install XII, run "setup-xii".',
         '',
     ], lines[:4]
 
@@ -321,13 +325,12 @@ def documented():
     assert len(commands) == len(expected)
     assert set(builtins) == expected_builtins
     assert len(builtins) == len(expected_builtins)
-    assert 'KINIX' not in out
 
     includes(g.cmd('help cat; help fetch; man cd; man exit; man export'),
              'cat [file ...]', 'fetch [-l | -n | -v]',
              'cd [directory]', 'exit [status]', 'export NAME=value')
 def extras():
-    includes(g.cmd('help'),'Kinix commands','* = manual page; use \"help NAME\" or \"man NAME\" to read it.','To install Kinix, run \"setup-kinix\".','setup-kinix*','help*','Shell builtins: cd*  exit*  export*')
+    includes(g.cmd('help'),'XII commands','* = manual page; use \"help NAME\" or \"man NAME\" to read it.','To install XII, run \"setup-xii\".','setup-xii*','help*','Shell builtins: cd*  exit*  export*')
     includes(g.cmd('help ls'),'ls [-al] [path ...]')
     expect(g.cmd('test -e /bin/welcome; echo $?; sh -c true; echo $?'),'1\n0\n')
     expect(g.cmd("printf 'abc\\ndef\\n' | rev"),'cba\nfed\n')
@@ -350,7 +353,7 @@ def basic():
     expect(g.cmd('cat /bin/sh | wc -c'),str(Path('build/bin/sh').stat().st_size)+'\n')
     expect(g.cmd('cat /dev/null | wc -c'),'0\n')
     expect(g.cmd('echo serial >/dev/serial'),'serial\n')
-    t=g.cmd('ps; mem; uptime; uname; uname -m');includes(t,'1 /bin/init','allocated ','seconds ','Kinix\ni686\n')
+    t=g.cmd('ps; mem; uptime; uname; uname -m');includes(t,'1 /bin/init','allocated ','seconds ','XII\ni686\n')
 def shell():
     expect(g.cmd("echo 'café猫'"),'café猫\n')
     expect(g.cmd('export MINIX=works; echo "$MINIX"\'!\'; false && echo bad; false || true; echo $?'),'works!\n0\n')
@@ -366,7 +369,7 @@ def shell():
     expect(g.cmd('echo hi 9>/tmp/unsupported; echo $?'), '')
     expect(g.cmd('echo $?'), '2\n')
 def persist():
-    disk=Path(tmp)/'home.img';shutil.copyfile('dist/kinix.img',disk)
+    disk=Path(tmp)/'home.img';shutil.copyfile('dist/xii.img',disk)
     with Guest(tmp,8,disk) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('mkdir /home/d; echo first >/home/d/a; ln /home/d/a /home/b; sync; echo second >/home/d/a; sync; echo uncommitted >/home/d/a; cat /kern/storage'),'state ready\nsubtree /home\ngeneration 2\ncapacity_bytes 1048576\n')
@@ -381,7 +384,7 @@ def persist():
         expect(vm.prompt(),'');includes(vm.cmd('cat /kern/storage; sync; echo $?'),'state unrecognized\n1\n')
     expect(sha(disk),before)
 def missing_home():
-    disk=Path(tmp)/'missing.img';shutil.copyfile('dist/kinix.img',disk)
+    disk=Path(tmp)/'missing.img';shutil.copyfile('dist/xii.img',disk)
     with Guest(tmp,8,disk) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('mkdir /home/d; echo kept >/home/d/f; sync; echo $?; cat /kern/storage'),'0\nstate ready\nsubtree /home\ngeneration 1\ncapacity_bytes 1048576\n')
@@ -394,8 +397,8 @@ def accounts():
     with disk.open('wb') as f:f.truncate(16*1024*1024)
     with Guest(tmp,32,disk,timeout=60) as vm:
         expect(vm.prompt(),'')
-        includes(vm.cmd("printf 'testbox\\nrootpw\\nrootpw\\ny\\nalice\\nsecret\\nsecret\\ny\\ny\\ny\\n' | setup-kinix --wizard"),
-                 'Kinix installed to the first IDE disk.\nReboot to start the installed system.\n')
+        includes(vm.cmd("printf 'testbox\\nrootpw\\nrootpw\\ny\\nalice\\nsecret\\nsecret\\ny\\ny\\ny\\n' | setup-xii --wizard"),
+                 'XII installed to the first IDE disk.\nReboot to start the installed system.\n')
     with Guest(tmp,32,disk,diskboot=True,timeout=60) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('cat /etc/hostname'),'testbox\n')
@@ -415,16 +418,16 @@ def live_install():
     with disk.open('wb') as f:f.truncate(16*1024*1024)
     with Guest(tmp,32,disk,timeout=60) as vm:
         expect(vm.prompt(),'')
-        expect(vm.cmd('test -e /bin/setup-kinix; echo $?'),'0\n')
-        includes(vm.cmd("printf '\\n\\nn\\ny\\n' | setup-kinix --wizard"),
-                 'Kinix installed to the first IDE disk.\nReboot to start the installed system.\n')
-        expect(vm.cmd('test -e /bin/setup-kinix; echo $?'),'1\n')
+        expect(vm.cmd('test -e /bin/setup-xii; echo $?'),'0\n')
+        includes(vm.cmd("printf '\\n\\nn\\ny\\n' | setup-xii --wizard"),
+                 'XII installed to the first IDE disk.\nReboot to start the installed system.\n')
+        expect(vm.cmd('test -e /bin/setup-xii; echo $?'),'1\n')
     with disk.open('rb') as f:
         header=f.read(512)
         assert header[432:440]==b'MXDISK1\0' and header[510:512]==b'\x55\xaa'
     with Guest(tmp,32,disk,diskboot=True,timeout=60) as vm:
         expect(vm.prompt(),'')
-        expect(vm.cmd('test -e /bin/setup-kinix; echo $?'),'1\n')
+        expect(vm.cmd('test -e /bin/setup-xii; echo $?'),'1\n')
         expect(vm.cmd('cat /kern/storage'),'state minix-v3-readwrite\nsubtree /\nreadonly 0\n')
         expect(vm.cmd('echo installed > /home/test; sync; echo $?'),'0\n')
         expect(vm.cmd('kcc --version'),'kcc 0.1 (i386)\n')
@@ -495,10 +498,10 @@ try:
         with tempfile.TemporaryDirectory(dir='build') as apex_tmp:
             test('16 MiB: apex editor in a WM terminal, mouse placement, typing, Put, selection, middle-click execution and cleanup',lambda:apexed(Guest,apex_tmp,16,'dist/screenshots'))
         with tempfile.TemporaryDirectory(dir='build') as mode_tmp:
-            test('8 MiB: 640x480 and 320x240 logical screens, boundaries and cleanup',lambda:resolutions(Guest,mode_tmp,'dist/screenshots'))
+            test('640x480 to 2560x1440 modes, automatic mode, scaling, boundaries and cleanup',lambda:resolutions(Guest,mode_tmp,'dist/screenshots'))
         test('8 MiB boots, explicit commits, hardlink restore, damaged-bank fallback and unrecognized disk protection',persist)
         test('8 MiB snapshot rejects missing /home and keeps the previous generation',missing_home)
-        test('live ISO install writes a bootable disk, removes setup-kinix and preserves the installed root',live_install)
+        test('live ISO install writes a bootable disk, removes setup-xii and preserves the installed root',live_install)
         test('installer accounts, hostname, su, may and passwd on an installed disk',accounts)
 except Exception as e:
     error=e;traceback.print_exc()

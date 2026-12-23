@@ -1,48 +1,47 @@
-wm [--defaults] [-r 640x480|1024x768|1280x720|1920x1080] [-s auto|1|2|3] [-w NAME|#RRGGBB|/path.ppm]
+wm [--defaults] [-r auto|WIDTHxHEIGHT] [-s auto|1|2|3] [-w NAME|#RRGGBB|/path.ppm]
 wm -h
-Show 8-bit indexed Bochs/QEMU VGA graphics with a small window manager.
-640x480 is the default resolution. Scale 1, 2 or 3 magnifies the bitmap
-fonts by an integer factor; auto uses 1 below 1280 pixels wide and 2
-otherwise. Combinations narrower than 320 or shorter than 200 logical
-pixels are rejected. Unsupported modes fail back to the text console.
-Use --defaults as the first option to ignore /etc/wm.conf and /home/.wmrc.
+Window system after Plan 9 rio. -r auto uses the native size of the display,
+or 640x480 if memory is short. Any mode the display driver accepts can be
+requested. Scale magnifies the bitmap fonts; auto uses 1 below 2560 pixels
+wide, 2 below 3840 and 3 from there. Less than 320x200 logical pixels is
+rejected. --defaults, as the first option, ignores the configuration files.
 
-Each window runs an interactive shell with its own input and output pipes.
-Super+Enter opens a window, Super+Q closes the focused one, Super+M hides it.
-Super+J and Super+K cycle focus. Super+H/L/U/S move the focused window and
-Shift+H/L/U/S resize it. Dragging a title bar moves a window; dragging an
-edge or corner resizes it. Right-click opens the menu: New, Resize, Move,
-Delete, Hide and the hidden windows. Esc cancels a pending operation.
-Page Up/Down scroll terminal output. Ctrl-C interrupts the foreground
-command of the focused window unless the program asked for raw keys.
+Each window runs a shell. Click a window to select it and bring it forward.
+The right button opens the menu: New, Resize, Move, Delete, Hide and the
+hidden windows. Hold, move to an item and release, or click and click again.
+  New       sweep a rectangle with the right button for the new window
+  Resize    click a window, then sweep its new rectangle
+  Move      press on a window and drag it
+  Delete    click the window to close
+  Hide      click the window to hide; its program keeps running
+Esc or another button cancels. The left button drags a title bar to move and
+a border or corner to resize; the right button drags a border to move.
 
-The terminal understands CR, LF, BS, TAB, form feed and the CSI H/f/J/K
-and A/B/C/D/G/d sequences. SGR 0, 7 and 27 select normal or reverse video.
-A program can ask for the text area size with CSI 18 t and receives
-CSI 8 ; rows ; cols t on stdin. CSI ? 1000 h and CSI ? 1006 h enable mouse
-reporting; presses, releases, drags and the wheel then arrive as SGR mouse
-sequences. CSI ? 9001 h asks for raw keys so Ctrl-C and Page Up/Down are
-forwarded instead of being handled by wm. Use the matching l sequence to
-disable a mode. Text writes larger than one pipe (4096 bytes) must be
-split into smaller writes.
+The left button selects text. The middle button opens the text menu: snarf
+copies, paste inserts, send snarfs and pastes with a newline, scroll or
+noscroll sets whether output waits for the reader. In the scroll bar the
+left button goes back, the right one forward and the middle one jumps.
+Super+Enter new, Super+Q delete, Super+M hide, Super+J/K next and previous,
+Super+arrows or H/L/U/S move, with Shift resize, Super+R rereads bindings,
+Super+Shift+Q quits. Page Up/Down and the wheel scroll. Ctrl-C interrupts
+the foreground command unless the program asked for raw keys.
 
-Wallpaper: wallpaper = none, black, graphite, slate, navy, teal, forest,
-wine, sand, #RRGGBB, or an absolute path. A file may be an MXW1 image
-(compressed, up to 960x720) or a P6/P3 PPM (up to 320 pixels per side and
-43200 pixels). Files are limited to 128 KiB. wallpaper.scale = stretch
-(default), fit, fill, center or tile. -w overrides the configured
-wallpaper. img2ppm converts PNG, JPEG and PNM images to a PPM wallpaper.
-color.background, color.text, color.active and color.border take #RRGGBB;
-the default palette keeps the monochrome look.
+The terminal reads UTF-8 and CSI H f J K A B C D G d. SGR 1, 4, 7 and 22, 24,
+27 control bold, underline and reverse. CSI 18 t reports rows and columns,
+CSI 16 t the cell size. CSI ? 1000 h and ? 1006 h enable SGR mouse reports,
+CSI ? 9001 h raw keys; l disables them.
+ESC ] image;SKIP;ROWS;/path BEL shows an indexed image at the cursor and
+ESC ] noimage BEL removes the images of the window.
 
-Configuration: /etc/wm.conf (defaults) and /home/.wmrc (overrides).
-One key = value per line; a leading # starts a comment. Keys: resolution,
-scale, wallpaper, wallpaper.scale, color.*, font.ui, font.terminal,
-font.terminal.scale, startup and bind.super+KEY = ACTION. Keys are letters,
-digits or enter; add +shift for shifted keys. Actions: terminal,
-launch:/absolute/path, close, minimize, focus-next, focus-prev, move-up,
-move-down, move-left, move-right, resize-up, resize-down, resize-left and
-resize-right. Super+R rereads the bindings. Legacy layout, gap and
-float.application keys are accepted and ignored so older configuration
-files still load. Use startup = /absolute/program to select the first
-window's program. Wallpaper and font settings are read at startup.
+Configuration: /etc/wm.conf, then /home/.wmrc, at most 1023 bytes each. One
+key = value per line; # starts a comment. Keys: resolution, scale, wallpaper,
+wallpaper.scale, color.background, color.text, color.active, color.border,
+font.ui, font.terminal, font.terminal.scale, startup and
+bind.super+KEY or bind.super+shift+KEY = ACTION. KEY is a letter, digit,
+enter or an arrow. Actions: terminal, close, hide, menu, focus-next,
+focus-prev, move-up/down/left/right, resize-up/down/left/right, reload, quit
+and launch:/absolute/path. Everything but bindings is read at startup.
+Wallpaper: none, black, graphite, slate, navy, teal, forest, wine, sand,
+#RRGGBB or a file: MXW1 up to 960x720, or PPM up to 320 pixels per side and
+43200 pixels; 128 KiB at most. wallpaper.scale: stretch, fit, fill, center
+or tile. img2ppm converts other formats.

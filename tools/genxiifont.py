@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Kinix's console font assets:
+"""Generate XII's console font assets:
 
   font/sony-fixed.hex   ASCII glyphs U+0020..U+007E (16 bytes each),
                         taken verbatim from the Sony Fixed Bold fork
@@ -7,8 +7,12 @@
   font/unicode.hex      glyph atlas (format documented in font/unicode.h):
                         the Latin-1 supplement U+00A1..U+00FF from the
                         same Sony Fixed fork BDF, plus the mascot's
-                        non-ASCII code points from the original additions
-                        in font/sony-fixed-unicode.txt
+                        non-ASCII extension code points listed in
+                        font/sony-fixed-unicode.txt
+  font/gallant.hex      12x22 Sun Gallant cells for wm: ASCII, then two
+                        cells per font/unicode.hex entry in its order,
+                        from font/gallant-12x22.hex; code points Gallant
+                        lacks reuse the 16-row glyph
 
 Deterministic, standard library only. Validates exact ASCII coverage,
 complete Latin-1 supplement coverage, and that the Unicode glyphs cover
@@ -25,6 +29,8 @@ UNICODE_SOURCE = ROOT / 'font/sony-fixed-unicode.txt'
 MASCOT = ROOT / 'root/usr/share/misc/mascot-default'
 ASCII_OUT = ROOT / 'font/sony-fixed.hex'
 UNICODE_OUT = ROOT / 'font/unicode.hex'
+GALLANT = ROOT / 'font/gallant-12x22.hex'
+GALLANT_OUT = ROOT / 'font/gallant.hex'
 
 
 def parse_bdf():
@@ -141,6 +147,24 @@ def bdf_latin1_glyphs():
     return result
 
 
+def gallant_blob(unicode_glyphs):
+    source = {}
+    for line in GALLANT.read_text().splitlines():
+        cp, bits = line.split(':')
+        source[int(cp, 16)] = bytes.fromhex(bits)
+    blob = b''.join(source[cp] for cp in range(32, 127))
+    for (cp, cells), rows in sorted(unicode_glyphs.items()):
+        if cp in source:
+            blob += source[cp] + bytes(44)
+            continue
+        left = 2 if cp in (0xfe59, 0xfe5a) else cells * 2
+        grid = ['.' * 24] * 3 + [('.' * left + row).ljust(24, '.') for row in rows] + ['.' * 24] * 3
+        for half in (0, 12):
+            for row in grid:
+                blob += (int(row[half:half + 12].replace('.', '0').replace('#', '1'), 2) << 4).to_bytes(2, 'big')
+    return blob
+
+
 def main():
     ascii_data = ascii_blob()
     unicode_glyphs = parse_unicode_source()
@@ -171,7 +195,7 @@ def main():
             raise SystemExit(f'glyph U+{cp:04X} is blank')
         records.append(struct.pack('<I', cp) + bytes([cells, 0, 0, 0]) + bytes(bits))
     unicode_blob = struct.pack('<I', len(records)) + b''.join(records)
-    for path, blob in ((ASCII_OUT, ascii_data), (UNICODE_OUT, unicode_blob)):
+    for path, blob in ((ASCII_OUT, ascii_data), (UNICODE_OUT, unicode_blob), (GALLANT_OUT, gallant_blob(unicode_glyphs))):
         text = blob.hex()
         path.write_text('\n'.join(text[i:i + 64] for i in range(0, len(text), 64)) + '\n')
         print(f'wrote {path}: {len(blob)} bytes')

@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <string.h>
-#include <kinix.h>
+#include <xii.h>
 char **environ;
 static void (*handlers[32])(void);
 static int count;

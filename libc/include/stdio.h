@@ -6,7 +6,7 @@
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2
-#define BUFSIZ 512
+#define BUFSIZ 4096
 #define FILENAME_MAX 192
 typedef struct mx_file FILE;
 extern FILE *stdin; extern FILE *stdout; extern FILE *stderr;

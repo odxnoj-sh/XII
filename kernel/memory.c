@@ -3,7 +3,6 @@
 static uchar avail[FRAMES / 8], busy[FRAMES / 8];
 static uint pd[1024] __attribute__((aligned(4096)));
 uint memtotal, usable, used, limit;
-static uint vgapt[1024] __attribute__((aligned(4096)));
 static uint freehint;
 extern char bend[], readonly_end[];
 static int bit(uchar *b, uint i)
@@ -100,13 +99,25 @@ void memory(void)
 	freehint = 0;
 }
 
-int mapvga(uint physical)
+void *mapio(uint physical, uint size)
 {
- if((physical&4095u)||physical<0x10000000u||physical>0xffc00000u)return -1;
- for(uint i=0;i<1024;i++)vgapt[i]=(physical+i*PAGE)|0x1bu;
- pd[VGA_LFB>>22]=(uint)vgapt|3;
- activate(0);
- return 0;
+	static uint top = 0xe0000000u;
+	uint first = physical & ~(PAGE - 1), va = top;
+	uint n = (physical - first + size + PAGE - 1) / PAGE;
+	if (!size || size > 0u - physical || n > (0xffc00000u - top) / PAGE)
+		return 0;
+	for (uint i = 0; i < n; i++, top += PAGE) {
+		uint *entry = pd + (top >> 22);
+		if (!(*entry & 1)) {
+			uint *table = page();
+			if (!table)
+				return 0;
+			*entry = (uint)table | 3;
+		}
+		((uint *)(*entry & ~4095u))[top >> 12 & 1023] = (first + i * PAGE) | 0x1bu;
+	}
+	activate(0);
+	return (void *)(va + (physical - first));
 }
 static uint findfree(uint start, uint end)
 {

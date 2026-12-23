@@ -100,7 +100,7 @@ static struct pty ptys[NPTY];
 static int procroot, cons, ptsdir;
 const char *knames[] =
     { "version", "arch", "hostname", "boot", "cpu", "uptime", "memory", "frames", "scheduler",
-"interrupts", "syscalls", "devices", "files", "trace", "tracectl", "storage", "limits", "network", "identity", "tracesummary","rtc","power","heap",0 };
+"interrupts", "syscalls", "devices", "files", "trace", "tracectl", "storage", "limits", "network", "identity", "tracesummary","rtc","power","heap","pci",0 };
 const char *pnames[] = { "status", "stat", "maps", "fd", "cmdline", 0 };
 
 static int entry(int dir, const char *s)
@@ -396,7 +396,7 @@ void fsinit(void)
 	procroot = lookup("/proc");
     ptsdir=create(dev,"pts",DIR,0555,0,0);if(ptsdir<0)panic("pty directory");
 	const char *ds[] = { "cons", "null", "zero", "kbd", "serial", "vga" };
-	const int dmode[] = { 0622, 0666, 0666, 0400, 0600, 0200 };
+	const int dmode[] = { 0622, 0666, 0666, 0600, 0600, 0200 };
 	for (int i = 0; i < 6; i++) {
 		if (i == 3 && !kbd_available)
 			continue;
@@ -406,7 +406,7 @@ void fsinit(void)
 		if (!i)
 			cons = id;
 	}
-	if (hasfb && create(dev,"fb",DEV,0200,6,0) < 0)
+	if (hasfb && create(dev,"fb",DEV,0600,6,0) < 0)
 		panic("framebuffer device creation");
 	if (hasmouse && create(dev,"mouse",DEV,0400,7,0) < 0)
 		panic("mouse device creation");
@@ -538,6 +538,7 @@ static void shut(struct proc *p, int fd)
 		if(NODE(f->node).type==SOCK)sockclose(f->slot);
 		if(NODE(f->node).type==NET)netclose(f->slot);
 		if(NODE(f->node).type==DEV&&NODE(f->node).aux==6)displayclose();
+		if(NODE(f->node).type==DEV&&NODE(f->node).aux==3&&(f->flags&3)!=RD)kbdraw(0);
         if(NODE(f->node).type==PTY && f->slot==1){
             struct pty *p=ptys+NODE(f->node).aux;p->master=0;
             if(p->sid){int sid=p->sid,fg=p->fg;p->sid=p->fg=0;ttysignal_session(sid,fg,1);ttysignal_session(sid,fg,18);}
@@ -957,7 +958,7 @@ static int transfer(struct file *f, int wr, char *d, uint size)
 	}
 	if (n->type == DEV) {
 		int id = n->aux;
-		if(id==6)return wr?displaywrite(d,size):-1;
+		if(id==6)return wr?displaywrite(d,size):displayread(d,size);
 		if(id==7)return wr?-1:mouseread(d,size);
 		if(id==8){if(!wr||graphics)return -1;for(uint j=0;j<size;j++)vgaconsole(d[j]);return size;}
 		if (id == 5) {
@@ -969,8 +970,12 @@ static int transfer(struct file *f, int wr, char *d, uint size)
 		}
 		if (wr) {
             if(id==0&&(term.lflag&TTOSTOP)&&ttybackground()&&cur->sid==1&&cur->pid!=1&&cur->sigaction[22].handler!=1&&!(cur->sigmask&(1u<<21))){ttysignal(cur->pgid,22);return -4;}
-			if (id == 3)
-				return -1;
+			if (id == 3) {
+				if (size != 1 || (d[0] != '0' && d[0] != '1'))
+					return -1;
+				kbdraw(d[0] == '1');
+				return 1;
+			}
 			if (id == 0 || id == 4) {
 
 
@@ -1012,7 +1017,7 @@ static int transfer(struct file *f, int wr, char *d, uint size)
 	if (n->type == INFO) {
 		if (wr && cur->uid)return -1;
         if (wr && n->aux == 21 && !n->pid) {
-#ifdef KINIX_PANIC_TEST
+#ifdef XII_PANIC_TEST
             if (size == 5 && !memcmp(d, "panic", 5))
                 panic("Manual kernel panic requested");
 #endif
@@ -1182,7 +1187,7 @@ static int moveentryat(int base,int base2,const char *from,const char *to)
     int old = entry(src, a), new = entry(dst, b);
     if (old < 0) return -2;
     int ino = ENT(old).ino;
-    if(NODE(1).diskino&&((src==1&&(eq(a,".kinix-root")||eq(a,".minixel-root")))||(dst==1&&(eq(b,".kinix-root")||eq(b,".minixel-root")))))return -16;
+    if(NODE(1).diskino&&((src==1&&eq(a,".xii-root"))||(dst==1&&eq(b,".xii-root"))))return -16;
     if(new>=0&&ENT(new).ino==ino)return 0;
     if(NODE(ino).diskino||(new>=0&&NODE(ENT(new).ino).diskino)||NODE(src).diskino||NODE(dst).diskino){
         if(!diskwritable)return -30;
@@ -1674,7 +1679,7 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
 		if (!permitted(nodeat(d),3))return -13;
         if((e = entry(d, last)) < 0 || ENT(e).ino != i)return -2;
 		if(!mayremove(d,i))return -13;
-        if(d==1&&NODE(1).diskino&&(n->type==DIR||eq(last,".kinix-root")||eq(last,".minixel-root")))return -16;
+        if(d==1&&NODE(1).diskino&&(n->type==DIR||eq(last,".xii-root")))return -16;
 		if (op == RMDIR) {
 			if (n->type != DIR)return -20;
             if(n->refs)return -16;
@@ -1888,11 +1893,11 @@ static int minixnode(int dir,const char *name,uint id,const struct minixino *ino
 }
 int minixmount(uint sectors,int (*readsector)(uint,void *))
 {
-    if(diskcontents||entry(1,"kinix")>=0)return -16;
+    if(diskcontents||entry(1,"xii")>=0)return -16;
     int r=minixopen(&minixvolume,sectors,readsector);if(r<0)return r;
     struct minixino ino;
     if(minixinode(&minixvolume,1,&ino)<0)return -5;
-    int root=minixnode(1,"kinix",1,&ino);if(root<0)return root;
+    int root=minixnode(1,"xii",1,&ino);if(root<0)return root;
 
     for(uint d=2;d<nodecap;d++){
         struct inode *dn=nodeat(d);
@@ -1948,15 +1953,15 @@ static void discardtree(int id)
 }
 int minixroot(void)
 {
-    int e=entry(1,"kinix");if(e<0)return 0;
+    int e=entry(1,"xii");if(e<0)return 0;
     int root=ENT(e).ino;
-    if(NODE(root).diskino!=1||(entry(root,".kinix-root")<0&&entry(root,".minixel-root")<0))return 0;
+    if(NODE(root).diskino!=1||entry(root,".xii-root")<0)return 0;
     const char *dirs[]={"bin","etc","home","usr","var","tmp",0};
     const char *pseudo[]={"dev","kern","proc",0};
     for(int j=0;dirs[j];j++){
         int x=entry(root,dirs[j]);if(x<0||NODE(ENT(x).ino).type!=DIR)return -5;
     }
-    {int x=entry(root,"kinix");if(x<0)x=entry(root,"minixel");if(x<0||NODE(ENT(x).ino).type!=DIR)return -5;}
+    {int x=entry(root,"xii");if(x<0||NODE(ENT(x).ino).type!=DIR)return -5;}
     int bin=ENT(entry(root,"bin")).ino;
     const char *programs[]={"init","sh",0};
     for(int j=0;programs[j];j++){
@@ -1986,12 +1991,12 @@ static uint diskorphans;
 static int minixstart(void)
 {
     if(!diskwritable||diskfault)return -30;
-    if(!diskorphans&&diskmark(1)<0){diskfault=1;diskwritable=0;return -5;}
+    if(!diskorphans&&diskmark(MARK_DIRTY)<0){diskfault=1;diskwritable=0;return -5;}
     return 0;
 }
 static int minixfinish(int r)
 {
-    if(r<0||(!diskorphans&&diskmark(0)<0)){diskfault=1;diskwritable=0;return r<0?r:-5;}
+    if(r<0||diskmark(diskorphans?MARK_KEEP:MARK_CLEAN)<0){diskfault=1;diskwritable=0;return r<0?r:-5;}
     return 0;
 }
 static void minixrefresh(int id,const struct minixino *ino)
@@ -2170,4 +2175,21 @@ int minixenable(int (*writer)(uint,const void *),int (*mark)(int))
     diskremove=minixvremove;disklink=minixvlink;diskmove=minixvmove;diskmeta=minixvmeta;diskcollect=minixvcollect;
     diskwritable=1;return 0;
 }
+int minixreclaim(void)
+{
+    struct minixino ino;int r=minixstart();
+    for(uint id=2;!r&&(id=minixorphan(&minixvolume,id,&ino));id++){
+        r=minixfinish(minixdropino(&minixvolume,id,&ino));if(!r)r=minixstart();
+    }
+    return minixfinish(r);
+}
 int minixwriteable(void){return diskwritable;}
+void diskstats(struct buf *b)
+{
+    uint inodes,zones;
+    if(!minixvolume.zones||minixusage(&minixvolume,&inodes,&zones))return;
+    field(b,"capacity_kib",minixvolume.zones-minixvolume.first);
+    field(b,"free_kib",zones);
+    field(b,"disk_inodes",minixvolume.inodes);
+    field(b,"free_disk_inodes",inodes);
+}

@@ -113,7 +113,13 @@ enum { REG=1,DIR,DEV,INFO,FIFO,NET,PTY,LNK };enum { FSTAT=28,READDIRX,DIRREWIND,
 struct stat {int type,mode,size,links,ino;};struct mxstatx {struct stat st;uint uid,gid;};struct direntx{int ino,type;char name[32];};struct direntx60{int ino,type;char name[61];};
 struct file{int node,flags,pos,size;char*snap;};struct inode{int type,mode,size,links,refs;uint uid,gid,diskino,disklinks;};struct dent{int ino,dir;char name[61];};
 struct process{int cwd,fd[NF];uint uid,gid,ngroups,groups[16];} process,*cur=&process;
-static struct inode nodes[NN];static struct dent names[ND];static struct file files[NF];static int procroot=3;
+static struct inode nodes[NN];static struct dent names[ND];
+#define NODE(i) nodes[i]
+#define nodeat(i) (nodes+(i))
+#define ENT(i) names[i]
+#define nameat(i) (names+(i))
+static uint nodecap=NN,namecap=ND;
+static struct file files[NF];static int procroot=3;
 static int diskwritable;
 static int diskmove(int a,int b,int c,int v,const char*d,const char*e){assert(0);return -1;}
 static void *user;static int writable=1;

@@ -47,14 +47,17 @@ void copy(char *d, const char *s, int n)
 static int pos;
 int serial_available, kbd_available;
 static volatile ushort *screen = (void *)0xb8000;
+ushort textgrid[2000];
 extern uchar _binary_build_unicodefont_start[];
 static mxutf8 screenutf8;
+static void cell(int i, ushort v)
+{
+	screen[i] = textgrid[i] = v;
+}
 static void screen_scroll(void)
 {
-	for (int i = 0; i < 1920; i++)
-		screen[i] = screen[i + 80];
-	for (int i = 1920; i < 2000; i++)
-		screen[i] = 0x720;
+	for (int i = 0; i < 2000; i++)
+		screen[i] = textgrid[i] = i < 1920 ? textgrid[i + 80] : 0x720;
 	pos -= 80;
 }
 static int esc_state, csi_param[2], csi_n, csi_val, csi_have, csi_private;
@@ -72,7 +75,7 @@ static void screen_blank(int a, int b)
 	if (b > 2000)
 		b = 2000;
 	for (int i = a; i < b; i++)
-		screen[i] = 0x720;
+		cell(i, 0x720);
 }
 static int csi_arg(int i, int dflt)
 {
@@ -132,7 +135,7 @@ static void screenput(int c)
 {
 	if (c == 12) {
 		for (int i = 0; i < 2000; i++)
-			screen[i] = 0x720;
+			cell(i, 0x720);
 		pos = 0;
 		esc_state = 0;
 		mxutf8_init(&screenutf8);
@@ -196,7 +199,7 @@ static void screenput(int c)
 		pos += nxt >= 80 ? 80 - col : nxt - col;
 	} else if (cp >= 32 && cp != 127) {
 		if (cp < 128) {
-			screen[pos++] = 0x700 | (uchar)cp;
+			cell(pos++, 0x700 | (uchar)cp);
 		} else {
 			int cells = mx_cpwidth(cp);
 			if (cells) {
@@ -207,14 +210,14 @@ static void screenput(int c)
 					slot = cells == 2 ? (int)blank + 2 : (int)blank + 1;
 				if (pos % 80 + cells > 80) {
 					while (pos % 80)
-						screen[pos++] = 0x700 | ' ';
+						cell(pos++, 0x700 | ' ');
 					if (pos >= 2000)
 						screen_scroll();
 				}
 				if (pos + cells > 2000)
 					screen_scroll();
 				for (int i = 0; i < cells; i++)
-					screen[pos++] = 0x700 | (uchar)(slot + i);
+					cell(pos++, 0x700 | (uchar)(slot + i));
 			}
 		}
 	}
@@ -347,7 +350,7 @@ void kstack(uint a)
 	tss[1] = a;
 }
 
-char cpu[16];
+char cpu[16], cpumodel[49];
 uint signature;
 static int kbdwait(void)
 {
@@ -477,7 +480,7 @@ void hw(void)
 	if (kbd_available)
 		mouseinit();
 	for (int i = 0; i < 2000; i++)
-		screen[i] = 0x720;
+		cell(i, 0x720);
 	uint a = (uint)tss;
 	uint *g = (void *)&gdt[5];
 	g[0] = 103 | (a << 16);
@@ -513,6 +516,7 @@ void hw(void)
 	memcpy(cpu + 4, &d, 4);
 	memcpy(cpu + 8, &c, 4);
 	asm volatile ("cpuid":"=a" (signature), "=b"(b), "=c"(c), "=d"(d):"a"(1));
+	cpubrand(cpumodel);
 	if (!(d & 1))
 		panic("i686 FPU unavailable");
 	fpinit(d);
@@ -520,7 +524,7 @@ void hw(void)
 
 static uchar keys[128];
 static uint kr, kw;
-static int shift,ctrl,extended;
+static int shift,ctrl,extended,rawkeys;
 static uchar wmheld[128],extheld[128];
 static int wmkey(int c,int shifted){
 	int n=-1;
@@ -532,6 +536,11 @@ static void keypush(int c)
 	if (kw - kr < 128)
 		keys[kw++ % 128] = (uchar)c;
 }
+void kbdraw(int on)
+{
+	rawkeys=on;kr=kw;shift=ctrl=extended=super=0;
+	memset(wmheld,0,sizeof(wmheld));memset(extheld,0,sizeof(extheld));
+}
 static void keybyte(int k)
 {
 	static const char normal[] =
@@ -539,6 +548,7 @@ static void keybyte(int k)
 	static const char shifted[] =
 	    "\0\033!@#$%^&*()_+\b\tQWERTYUIOP{}\n\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
 
+	if(rawkeys){keypush(k);return;}
 	if(k==0xe0){extended=1;return;}
 	if(extended){
 		extended=0;
@@ -617,12 +627,12 @@ void serialpoll(void){
  }
 }
 int takebreak(void){
- for(uint i=kr;i!=kw;i++)if(keys[i%128]==3){kr=i+1;return 1;}
+ for(uint i=kr;i!=kw&&!rawkeys;i++)if(keys[i%128]==3){kr=i+1;return 1;}
  for(uint i=sr;i!=sw;i++)if(serialq[i%sizeof(serialq)]==3){sr=i+1;return 1;}
  return 0;
 }
 int input(int dev){
- if(dev!=4&&kr!=kw){if(keys[kr%128]==3&&consolejobactive())return -1;return keys[kr++%128];}
+ if(dev!=4&&kr!=kw){if(!rawkeys&&keys[kr%128]==3&&consolejobactive())return -1;return keys[kr++%128];}
  if(dev!=3){serialpoll();if(sr!=sw){if(serialq[sr%sizeof(serialq)]==3&&consolejobactive())return -1;return serialq[sr++%sizeof(serialq)];}}
  return -1;
 }

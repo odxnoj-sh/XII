@@ -29,19 +29,21 @@ class Driver:
         self.sendkey(code)
     def type(self, s):
         for c in s: self.key(c)
-    def menu(self, x, y, item):
-        self.moveto(x, y); self.btn('right', True); time.sleep(.2)
+    def menu(self, x, y, item, which='right'):
+        self.moveto(x, y); self.btn(which, True); time.sleep(.2)
         self.moveto(x, y + 1 + item * self.row + self.row // 2); time.sleep(.2)
-        self.btn('right', False); time.sleep(.3)
+        self.btn(which, False); time.sleep(.3)
     def menu_cancel(self, x, y, item):
         self.moveto(x, y); self.btn('right', True); time.sleep(.2)
         self.moveto(x, y + 1 + item * self.row + self.row // 2); time.sleep(.2)
         self.moveto(x, y + 200); time.sleep(.2)
         self.btn('right', False); time.sleep(.3)
-    def drag(self, x0, y0, x1, y1):
-        self.moveto(x0, y0); self.btn('left', True); time.sleep(.15)
+    def click(self, x, y, which='left'):
+        self.moveto(x, y); self.btn(which, True); self.btn(which, False); time.sleep(.4)
+    def drag(self, x0, y0, x1, y1, which='left'):
+        self.moveto(x0, y0); self.btn(which, True); time.sleep(.15)
         self.moveto(x1, y1); time.sleep(.15)
-        self.btn('left', False); time.sleep(.3)
+        self.btn(which, False); time.sleep(.3)
     def shot(self):
         p = Path(self.vm.qpath).parent / 'screen.ppm'
         self.vm.qmp('screendump', {'filename': str(p)})
@@ -49,7 +51,10 @@ class Driver:
         assert magic == b'P6' and depth == b'255', (magic, depth)
         w, h = map(int, dims.split())
         assert len(img) == w * h * 3, (len(img), w, h)
-        return w, h, img
+        cw, ch = self.limit
+        if (w, h) == (cw, ch): return w, h, img
+        left, top = (w - cw) // 2, (h - ch) // 2
+        return cw, ch, b''.join(img[(y * w + left) * 3:(y * w + left + cw) * 3] for y in range(top, top + ch))
     def pixel(self, x, y):
         w, h, img = self.shot()
         assert 0 <= x < w and 0 <= y < h, (x, y, w, h)
@@ -99,8 +104,8 @@ def graphical(Guest, tmp, ram, save=None):
         vm.prompt()
         def resources():
             m = dict(line.split() for line in vm.cmd('mem').splitlines())
-            f = dict(line.split() for line in vm.cmd('df').splitlines())
-            return m['allocated'], f['open_files'], f['pipes'], len(vm.cmd('ls /proc').splitlines())
+            f = dict(line.split() for line in vm.cmd('cat /kern/files').splitlines())
+            return m['allocated'], f.get('open_files'), f.get('pipes'), len(vm.cmd('ls /proc').splitlines())
         before = resources()
         vm.p.stdin.write(b'wm --defaults -r 640x480 -s 1\n'); vm.p.stdin.flush()
         time.sleep(1.2)
@@ -155,11 +160,21 @@ def graphical(Guest, tmp, ram, save=None):
         d.moveto(600, 300)
         assert d.ink(450, 50, 20, 33) == 0, 'tiny rectangle created a window'
         d.menu(590, 300, 0)
-        d.drag(100, 100, 500, 400)
+        d.drag(100, 100, 500, 400, 'right')
         time.sleep(.5)
         d.moveto(639, 479)
         geometry(d, (100, 500, 100, 400))
 
+        d.type('echo touch /tmp/sent\n'); time.sleep(.5)
+        d.drag(112, 148, 112, 166)
+        d.capture('wm-selection')
+        d.menu(300, 200, 2, 'middle'); time.sleep(.5)
+        d.menu(590, 300, 1); d.click(300, 250, 'right')
+        d.drag(200, 200, 450, 350, 'right'); geometry(d, (200, 450, 200, 350))
+        d.menu(590, 50, 2)
+        d.drag(300, 280, 250, 250, 'right'); geometry(d, (150, 400, 170, 320))
+        d.menu(590, 50, 1); d.click(300, 250, 'right')
+        d.drag(100, 100, 500, 400, 'right'); geometry(d, (100, 500, 100, 400))
         d.drag(500, 250, 550, 250); geometry(d, (100, 550, 100, 400))
         d.drag(300, 400, 300, 450); geometry(d, (100, 550, 100, 450))
         d.drag(100, 250, 60, 250); geometry(d, (60, 550, 100, 450))
@@ -171,7 +186,7 @@ def graphical(Guest, tmp, ram, save=None):
 
         d.moveto(639, 479)
         d.capture('wm-resized')
-        d.menu(300, 25, 4); time.sleep(.5)
+        d.menu(300, 25, 4); d.click(300, 250, 'right')
         assert d.pixel(500, 25) == WHITE, 'hidden window still drawn'
         d.moveto(590, 300)
         d.btn('right', True); time.sleep(.4)
@@ -179,7 +194,7 @@ def graphical(Guest, tmp, ram, save=None):
         d.btn('right', False); time.sleep(.3)
         d.menu(590, 300, 5); time.sleep(.5)
         assert title(d, 500, 25, True), 'restored window missing or inactive'
-        d.menu(300, 25, 3); time.sleep(.5)
+        d.menu(300, 25, 3); d.click(300, 250, 'right')
         assert d.pixel(500, 25) == WHITE, 'deleted window still drawn'
 
         for _ in range(3):
@@ -188,6 +203,7 @@ def graphical(Guest, tmp, ram, save=None):
 
         d.sendkey('meta_l-shift-q'); time.sleep(1.0)
         vm.prompt()
+        assert vm.cmd('rm /tmp/sent; echo $?') == '0\n', 'selected text was not sent to the shell'
         after = resources()
         assert after == before, f'WM leaked resources: {before} -> {after}'
         listing = vm.cmd('ps')
@@ -202,7 +218,7 @@ def apexed(Guest, tmp, ram, save=None):
         time.sleep(1.3)
         d = Driver(vm, save)
         def cell(cx, cy):
-            return (4 + cx * 8 + 4, 21 + cy * 18 + 9)
+            return (12 + cx * 8 + 4, 21 + cy * 18 + 9)
         d.type('cd /tmp\n'); time.sleep(.4)
         d.type('apex apex.txt\n'); time.sleep(1.5)
         d.moveto(*cell(0, 2)); d.btn('left', True); d.btn('left', False); time.sleep(.4)
@@ -236,7 +252,7 @@ def wallpaper(Guest, tmp, ram, save=None):
         def px(x, y):
             at = (y * w + x) * 3
             return img[at:at + 3]
-        assert px(500, 100) == bytes((0, 255, 0)), px(500, 100)
+        assert px(610, 100) == bytes((0, 255, 0)), px(610, 100)
         assert px(100, 400) == bytes((0, 0, 255)), px(100, 400)
         assert px(300, 250) == WHITE, px(300, 250)
         d.capture('wm-wallpaper')
@@ -253,18 +269,21 @@ def wallpaper(Guest, tmp, ram, save=None):
     print('WM: PPM wallpaper from config, named color from -w and cleanup PASS')
 
 def resolutions(Guest, tmp, save=None):
-    for scale in ('1', '2'):
-        with Guest(tmp, 8) as vm:
+    for mode, scale, ram in (('640x480', '1', 8), ('640x480', '2', 8), ('auto', '1', 16), ('1360x768', '1', 16), ('1920x1080', '2', 24), ('2560x1440', 'auto', 32)):
+        with Guest(tmp, ram) as vm:
             vm.prompt()
-            vm.p.stdin.write(f'wm --defaults -r 640x480 -s {scale}\n'.encode()); vm.p.stdin.flush()
-            time.sleep(1.2)
+            vm.p.stdin.write(f'wm --defaults -r {mode} -s {scale}\n'.encode()); vm.p.stdin.flush()
+            time.sleep(1.5)
             d = Driver(vm, save)
+            want = (1280, 720) if mode == 'auto' else tuple(map(int, mode.split('x')))
+            d.limit = list(want); d.pos = [want[0] // 2, want[1] // 2]
             w, h, img = d.shot()
-            d.limit = [w, h]
-            assert (w, h) == (640, 480), (w, h)
+            assert (w, h) == want, (w, h)
+            assert img[-3:] == WHITE, 'desktop does not reach the last pixel'
             d.moveto(w - 1, h - 1)
             d.moveto(0, 0)
             assert title(d, min(300, w - 10), 5, True)
+            d.capture(f'wm-{w}x{h}-{scale}')
             d.sendkey('meta_l-shift-q'); time.sleep(1.0)
             vm.prompt()
-    print('WM: 640x480 and 320x240 logical screens, boundaries and cleanup PASS')
+    print('WM: 640x480 to 2560x1440 modes, automatic mode, scaling, boundaries and cleanup PASS')

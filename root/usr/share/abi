@@ -1,4 +1,4 @@
-Kinix i386 ABI
+XII i386 ABI
 
 ELF32 ET_EXEC, little endian, EM_386. Load segments must have disjoint
 page ranges. The entry must lie in executable file-backed text. At entry
@@ -59,10 +59,10 @@ rolls back any partially allocated pages. The native runtime provides
 malloc, calloc, realloc and free. File type 6 is retired.
 25 ready     fd, direction           instantaneous descriptor readiness
 /dev/fb opens in 640x480, 8-bit indexed mode. An eight-byte write
-(struct fbmode: uint width, uint height, little-endian) selects a mode:
-640x480, 1024x768, 1280x720 or 1920x1080. Returns 8 on success or -1
-on rejection. A twelve-byte fbconfig adds uint flags (bit 0 forces
-banked VGA). Full-frame writes remain width*height bytes.
+(struct fbmode: uint width, uint height, little-endian) selects any mode
+the display accepts. Returns 8 on success or -1 on rejection. A twelve-byte
+fbconfig adds uint flags (bit 0 forces banked VGA). Full-frame writes remain
+width*height bytes.
 A 136-byte fbupdate contains uint pixels (user address), uint count,
 and eight fbrect entries (uint x,y,w,h each). Count must be 1..8;
 all active rectangles must lie within the selected mode. Pixels points
@@ -73,6 +73,8 @@ Two VRAM pages are used if they fit, otherwise one page is used.
 An exclusive open selects graphics. The final close restores text mode.
 /dev/mouse reads one or more 12-byte events, each three signed words:
 relative dx, dy and PS/2 button bits. /dev/kbd may return multiple bytes.
+Writing 1 to /dev/kbd selects raw set 1 scan codes, releases included, and
+0 selects characters. Closing the writable descriptor restores characters.
 Sleep(ticks,1) wakes on I/O or the timeout; Sleep(ticks,0) is unchanged.
 
 /dev/kbd key bytes 138..143 denote Super+Enter/Q/M/F/J/K in graphics mode.

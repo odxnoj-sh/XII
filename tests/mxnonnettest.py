@@ -113,6 +113,6 @@ def main():
   signal_deliver();assert(!cur->sigmask&&!cur->sigaction[10].handler&&!cur->sigflags[10]);assert(signal_return()==READ&&frame.eip==100);
   cur->state=STOPPED;cur->stopped_from=BLOCK;cur->retrying=1;signal_queue(cur,12);assert(cur->state==STOPPED);signal_queue(cur,18);assert(cur->state==RUN);
   puts("Kernel signal helper:''')
-  code=s[s.index('#define SIGBIT'):s.index('/* Sessions are identifiers')];p=d/'sig.c';p.write_text(sh.replace('@CODE@',code));subprocess.run(['cc','-fno-builtin','-no-pie','-Wno-int-to-pointer-cast','-I',str(ROOT),str(p),'-o',str(d/'sig')],check=True);subprocess.run([str(d/'sig')],check=True)
+  code=s[s.index('#define SIGBIT'):s.index('char hostname[65]')];p=d/'sig.c';p.write_text(sh.replace('@CODE@',code));subprocess.run(['cc','-fno-builtin','-no-pie','-Wno-int-to-pointer-cast','-I',str(ROOT),str(p),'-o',str(d/'sig')],check=True);subprocess.run([str(d/'sig')],check=True)
   kcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(kcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');c=CPU((d/'t.elf').read_bytes());k=Model(c);r=c.run(limit=12000000,syscall=k.call);assert r==(42,b''),r;print('New libc credential, group, descriptor and signal API: 9 checks PASS (syscall model)')
 if __name__=='__main__':main()

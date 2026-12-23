@@ -23,7 +23,7 @@ def make_dirty(source,orphan,disk):
     return at
 
 def main():
-    source=ROOT/'dist/kinix-amd64-dev.img';orphan=ROOT/'build/amd64/orphan-recovery.minix'
+    source=ROOT/'dist/xii-amd64-dev.img';orphan=ROOT/'build/amd64/orphan-recovery.minix'
     if not orphan.is_file():raise SystemExit('run amd64recoverytest.py first')
     fw=os.environ.get('OVMF_CODE','/usr/share/OVMF/OVMF_CODE_4M.fd')
     cases=[('ahci',None)]

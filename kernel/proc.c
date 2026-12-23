@@ -487,7 +487,7 @@ static void signal_deliver(void)
     }
 }
 
-char hostname[65]="kinix";
+char hostname[65]="xii";
 static int hostop(uint a,uint b,uint c)
 {
     if(c>1)return -22;

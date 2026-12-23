@@ -1,4 +1,6 @@
 #include "platform.h"
+#include "../../abi.h"
+#include "../pci.h"
 
 
 
@@ -93,35 +95,17 @@ static void madt(uint64_t addr,uint32_t length)
 	}
 	put("ACPI CPUs="); hex(cpus); put(" IOAPICs="); hex(ioapics); put("\n");
 }
-static void mcfg(uint64_t addr,uint32_t length)
+static void devices(void)
 {
-	struct allocation { uint64_t base; uint16_t segment; uint8_t first,last; uint32_t reserved; } a;
-	if (length<44 || (length-44)%sizeof(a)) return;
-	for (size_t off=44;off<length;off+=sizeof(a)) {
-		if (!copy_phys(addr+off,&a,sizeof(a)) || a.last<a.first ||
-		    !a.base || (a.base&0xfffff) || a.base>UINT64_MAX-(1ULL<<28)) continue;
-
-		for (unsigned bus=a.first;bus<=a.last;bus++) {
-			for (unsigned dev=0;dev<32;dev++) {
-				unsigned functions=1;
-				for (unsigned fn=0;fn<functions;fn++) {
-					uint64_t page=a.base+((uint64_t)bus<<20)+(dev<<15)+(fn<<12);
-					volatile uint32_t *cfg=physical_window(page,1);
-					if (!cfg || (uint16_t)cfg[0]==0xffff) continue;
-					if (fn==0 && (cfg[3]&(1u<<23))) functions=8;
-					uint32_t class=cfg[2]>>8;
-					if (class==0x010802 || class==0x010601 || class==0x0c0330) {
-						put("PCI class="); hex(class); put(" sbdf=");
-						hex(((uint64_t)a.segment<<16)|(bus<<8)|(dev<<3)|fn); put("\n");
-						if (class==0x010601) ahci_probe(page);
-						if (class==0x010802) nvme_probe(page);
-					}
-				}
-			}
-		}
+	for (const struct pcidev *d=pcidevs;d<pcidevs+pcicount;d++) {
+		if (d->class!=0x010802 && d->class!=0x010601 && d->class!=0x0c0330) continue;
+		put("PCI class="); hex(d->class); put(" sbdf=");
+		hex(d->bus<<8|d->slot<<3|d->fn); put("\n");
+		if (d->class==0x010601) ahci_probe(d);
+		if (d->class==0x010802) nvme_probe(d);
 	}
 }
-void discover_firmware(void)
+static void acpi(void)
 {
 	struct header h;
 	if (!root || !valid_table(root,&h) || !same(h.signature,stride==8?"XSDT":"RSDT",4) ||
@@ -131,6 +115,10 @@ void discover_firmware(void)
 		uint64_t addr=0;
 		if (!copy_phys(root+off,&addr,stride) || !valid_table(addr,&h)) continue;
 		if (same(h.signature,"APIC",4)) madt(addr,h.length);
-		if (same(h.signature,"MCFG",4)) mcfg(addr,h.length);
 	}
+}
+void discover_firmware(void)
+{
+	acpi();
+	devices();
 }

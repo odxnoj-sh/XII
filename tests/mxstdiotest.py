@@ -29,6 +29,7 @@ int main(void){
  if(fputs("ab",f)||lseek(fileno(f),0,SEEK_CUR)!=0)return 11;
  if(fputc('\n',f)==EOF||lseek(fileno(f),0,SEEK_CUR)!=3)return 12;
  if(fputs("tail",f)||fclose(f))return 13;
+ f=fopen("/out","w");if(!f||fputs("abc",f)||lseek(fileno(f),0,SEEK_CUR)!=0||fclose(f))return 15;
  f=fopen("/exit","w");if(!f||setvbuf(f,0,_IOFBF,8)||fputs("exit",f))return 14;
  return 42;
 }

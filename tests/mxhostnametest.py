@@ -11,13 +11,13 @@ HARNESS=r'''
 #include <stdint.h>
 typedef unsigned int uint;typedef unsigned char uchar;
 struct proc {uint uid;};static struct proc p,*cur=&p;
-static char buf[96];char hostname[65]="kinix";
+static char buf[96];char hostname[65]="xii";
 static int len(const char*s){return strlen(s);}
 static int valid(uint a,uint n,int wr){(void)wr;uint lo=(uint)(uintptr_t)buf;return a>=lo&&a<=lo+sizeof(buf)&&n<=lo+sizeof(buf)-a;}
 @CODE@
 int main(void){uint a=(uint)(uintptr_t)buf;
- assert(!hostop(a,65,0)&&!strcmp(buf,"kinix"));
- assert(hostop(a,7,0)==-36);assert(hostop(0,65,0)==-14);
+ assert(!hostop(a,65,0)&&!strcmp(buf,"xii"));
+ assert(hostop(a,3,0)==-36);assert(hostop(0,65,0)==-14);
  memcpy(buf,"local",5);assert(!hostop(a,5,1)&&!strcmp(hostname,"local"));
  cur->uid=99;assert(hostop(a,3,1)==-1&&!strcmp(hostname,"local"));cur->uid=0;
  assert(hostop(a,0,1)==-22&&hostop(a,65,1)==-22&&hostop(a,2,2)==-22);

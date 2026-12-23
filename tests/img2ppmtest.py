@@ -124,7 +124,7 @@ def main():
         (tmp / 'img2ppm.c').write_text(src)
         (tmp / 'harness.c').write_text(HARNESS)
         exe = tmp / 'img2ppmtest'
-        subprocess.run(['gcc', '-O2', '-fno-builtin', '-I' + str(tmp), str(tmp / 'harness.c'), str(tmp / 'shim.c'), '-o', str(exe)], check=True)
+        subprocess.run(['gcc', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-builtin', '-I' + str(tmp), str(tmp / 'harness.c'), str(tmp / 'shim.c'), '-o', str(exe)], check=True)
         base = Image.new('RGB', (13, 7))
         for y in range(7):
             for x in range(13):
@@ -207,6 +207,32 @@ def main():
         r = subprocess.run([str(exe), str(prog), str(tmp / 'p.ppm')], capture_output=True)
         assert r.returncode == 1 and b'progressive' in r.stderr, r.stderr
         print('progressive jpeg rejected PASS')
+        wide = Image.effect_noise((90, 61), 90).convert('RGB').quantize(200)
+        gif = tmp / 'case.gif'
+        def gif_case(name, want):
+            out = tmp / 'gif.ppm'
+            subprocess.run([str(exe), '-s', '%dx%d' % want.size, str(gif), str(out)], check=True)
+            assert read_ppm(out)[2] == want.tobytes(), name
+            print(name, 'gif PASS')
+        for name, im, kw in (('plain', wide, {'interlace': 0}), ('interlaced', wide, {'interlace': 1}), ('small', base.quantize(2), {}), ('bilevel', base.convert('1'), {})):
+            im.save(gif, **kw)
+            gif_case(name, Image.open(gif).convert('RGB'))
+        wide.save(gif, save_all=True, append_images=[wide.rotate(180)], duration=50, loop=0)
+        gif_case('animated', Image.open(gif).convert('RGB'))
+        wide.save(gif, transparency=7)
+        clear = Image.new('RGB', wide.size, 'white')
+        clear.paste(wide.convert('RGB'), mask=wide.point(lambda v: 0 if v == 7 else 255, 'L'))
+        gif_case('transparent', clear)
+        whole = bytearray(gif.read_bytes())
+        for i in range(400):
+            broken = bytearray(whole[:len(whole) if i & 1 else i * 37 % len(whole)])
+            if i & 1:
+                broken[i * 7919 % len(broken)] ^= 1 << i % 8
+                broken[i * 31 % 40] ^= 1 << i % 7
+            (tmp / 'broken.gif').write_bytes(broken)
+            r = subprocess.run([str(exe), str(tmp / 'broken.gif'), str(tmp / 'x.ppm')], capture_output=True)
+            assert r.returncode in (0, 1), (i, r)
+        print('damaged gif PASS')
         bad = tmp / 'bad.png'
         bad.write_bytes(b'\x89PNG\r\n\x1a\n' + b'garbage')
         r = subprocess.run([str(exe), str(bad), str(tmp / 'x.ppm')], capture_output=True)

@@ -50,8 +50,8 @@ int main(void){
  return 42;
 }'''
 def main():
- iso=ROOT/'dist/kinix.iso'
- if not iso.is_file():raise SystemExit('Rebuild dist/kinix.iso first')
+ iso=ROOT/'dist/xii.iso'
+ if not iso.is_file():raise SystemExit('Rebuild dist/xii.iso first')
  if not shutil.which('qemu-system-i386'):raise SystemExit('QEMU unavailable; guest not tested')
  p=subprocess.Popen(['qemu-system-i386','-accel','tcg','-cpu','pentium3','-m','128M','-cdrom',str(iso),'-boot','d','-display','none','-monitor','none','-serial','stdio','-no-reboot','-nic','none'],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
  def prompt():

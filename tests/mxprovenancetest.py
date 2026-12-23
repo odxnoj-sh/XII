@@ -20,9 +20,9 @@ def main():
     s = json.loads((sb / 'UPSTREAM.json').read_text())
     for name, info in s['files'].items():
         verify(sb / name, info)
-    for name, info in s['kinix_additions'].items():
+    for name, info in s['xii_additions'].items():
         verify(sb / name, info)
-    assert set(s['kinix_additions']) == {'KINIX.md'} | {
+    assert set(s['xii_additions']) == {'XII.md'} | {
         p.relative_to(sb).as_posix() for p in (sb / 'glue').glob('*.c')}
     pc = ROOT / 'ports/picolibc'
     p = json.loads((pc / 'UPSTREAM.json').read_text())
@@ -37,7 +37,7 @@ def main():
     verify(pc / 'COPYING.picolibc', {'sha256': p['license_sha256']})
     verify(ROOT / 'root/usr/share/picolibc-license', {'sha256': p['binary_notice_sha256']})
     print(f'Pinned local provenance PASS: {len(s["files"])} sbase files, '
-          f'{len(s["kinix_additions"])} glue/docs, {len(p["files"])} Picolibc files and licenses')
+          f'{len(s["xii_additions"])} glue/docs, {len(p["files"])} Picolibc files and licenses')
 
 
 if __name__ == '__main__':

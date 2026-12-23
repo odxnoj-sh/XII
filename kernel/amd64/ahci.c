@@ -1,4 +1,6 @@
 #include "platform.h"
+#include "../../abi.h"
+#include "../pci.h"
 
 
 struct command {
@@ -30,13 +32,22 @@ static void write32(uint64_t addr,uint32_t value)
 	volatile uint32_t *p=physical_window(addr,1);
 	*p=value;
 }
+static void microsecond(void) { uint8_t v; asm volatile("inb $0x80,%0" : "=a"(v)); }
 static int wait_clear(uint64_t addr,uint32_t mask)
 {
-	for (unsigned i=0;i<1000000;i++) {
+	for (unsigned i=0;i<10000000;i++) {
 		if (!(reg(addr)&mask)) return 1;
-		asm volatile("pause");
+		if (i<10000) asm volatile("pause");
+		else microsecond();
 	}
 	return 0;
+}
+static int stop(void)
+{
+	write32(port+0x18,reg(port+0x18)&~1u);
+	if (!wait_clear(port+0x18,1u<<15)) return 0;
+	write32(port+0x18,reg(port+0x18)&~16u);
+	return wait_clear(port+0x18,1u<<14);
 }
 static int transfer(uint8_t op,uint64_t lba)
 {
@@ -71,12 +82,29 @@ static int sata_write(uint64_t lba,const void *src)
 	if (!transfer(0x35,lba) || !transfer(0xea,0)) { capacity=0; return -1; }
 	return 0;
 }
-void ahci_probe(uint64_t config)
+static int disk(void)
+{
+	write32(port+0x14,0);
+	write32(port,(uintptr_t)slots); write32(port+4,0);
+	write32(port+8,(uintptr_t)received); write32(port+12,0);
+	write32(port+0x30,0xffffffff);
+	write32(port+0x18,reg(port+0x18)|16);
+	write32(port+0x18,reg(port+0x18)|1);
+	if (!transfer(0xec,0) || (sector[83]&0xc400)!=0x4400 ||
+	    ((sector[106]&0xd000)==0x5000 && (sector[117]!=256 || sector[118]))) return 0;
+	uint64_t n=0;
+	for (int j=3;j>=0;j--) n=(n<<16)|sector[100+j];
+	if (!n || n>(1ULL<<48)) return 0;
+	capacity=n;
+	put("AHCI sectors="); hex(n); put("\n");
+	return probe_partitions("ahci",n,sata_sector,(sector[83]&(1u<<13)) ? sata_write : NULL);
+}
+void ahci_probe(const struct pcidev *dev)
 {
 	if (claimed) return;
-	volatile uint32_t *cfg=physical_window(config,1);
-	uint32_t bar=cfg[9];
-	if (!bar || (bar&7) || !(cfg[1]&2)) return;
+	uint32_t bar=pciread(dev,36);
+	if (!(bar&~15u) || (bar&7)) return;
+	pcicommand(dev,2);
 	uint64_t base=bar&~15u;
 	if (!physical_window(base+0x10ff,1)) return;
 	if (reg(base+0x24)&1) {
@@ -91,28 +119,11 @@ void ahci_probe(uint64_t config)
 		port=base+0x100+i*128;
 		if ((reg(port+0x28)&0xf0f)!=0x103 || reg(port+0x24)!=0x101 ||
 		    reg(port+0x38) || reg(port+0x34)) continue;
-		write32(port+0x18,reg(port+0x18)&~1u);
-		if (!wait_clear(port+0x18,1u<<15)) return;
-		write32(port+0x18,reg(port+0x18)&~16u);
-		if (!wait_clear(port+0x18,1u<<14)) return;
-
-		claimed=1;
-		volatile uint16_t *command=physical_window(config+4,1);
-		*command|=4;
-		write32(port+0x14,0);
-		write32(port,(uintptr_t)slots); write32(port+4,0);
-		write32(port+8,(uintptr_t)received); write32(port+12,0);
-		write32(port+0x30,0xffffffff);
-		write32(port+0x18,reg(port+0x18)|16);
-		write32(port+0x18,reg(port+0x18)|1);
-		if (!transfer(0xec,0) || (sector[83]&0xc400)!=0x4400) return;
-		if ((sector[106]&0xd000)==0x5000 && (sector[117]!=256 || sector[118])) return;
-		uint64_t n=0;
-		for (int j=3;j>=0;j--) n=(n<<16)|sector[100+j];
-		if (!n || n>(1ULL<<48)) return;
-		capacity=n;
-		put("AHCI sectors="); hex(n); put("\n");
-		probe_partitions(n,sata_sector,(sector[83]&(1u<<13)) ? sata_write : NULL);
-		return;
+		if (!stop()) return;
+		pcicommand(dev,4);
+		claimed=disk();
+		if (claimed) return;
+		capacity=0;
+		if (!stop()) return;
 	}
 }

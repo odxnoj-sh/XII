@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a new BIOS-bootable Kinix image; never write a physical device."""
+"""Create a new BIOS-bootable XII image; never write a physical device."""
 import argparse
 import os
 from pathlib import Path
@@ -9,6 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 BS = 1024
+JOURNAL = 136
 
 
 def bitmap(bits, used):
@@ -24,10 +25,10 @@ def format_minix(f, start, blocks, packed=None):
 
 
     entries = {'/': (0o40755, b'')}
-    for name in ('bin', 'etc', 'home', 'usr', 'var', 'tmp', 'kinix',
+    for name in ('bin', 'etc', 'home', 'usr', 'var', 'tmp', 'xii',
                  'dev', 'kern', 'proc', 'var/log', 'var/run', 'etc/cpkg', 'etc/cpkg/keys', 'var/db', 'var/db/cpkg', 'var/cache', 'var/cache/cpkg', 'usr/share', 'usr/share/misc', 'usr/share/man', 'usr/local', 'usr/local/bin', 'usr/local/lib', 'usr/local/share'):
         entries['/' + name] = (0o41777 if name == 'tmp' else 0o40755, b'')
-    entries['/.kinix-root'] = (0o100444, b'KINIX root v1\n')
+    entries['/.xii-root'] = (0o100444, b'XII root v1\n')
     if packed is None:
         packed = (ROOT / 'build/root').read_bytes()
     pos = 0
@@ -37,7 +38,7 @@ def format_minix(f, start, blocks, packed=None):
         size, raw = struct.unpack_from('<I64s', packed, pos)
         name = raw.split(b'\0', 1)[0].decode('ascii')
         pos += 68
-        if name == '/bin/setup-kinix':
+        if name == '/bin/setup-xii':
             pos += size
             continue
         if (not name.startswith('/') or size > len(packed) - pos or
@@ -128,17 +129,18 @@ def main():
     if not 0 < len(boot) <= 2048 or not 0 < len(kernel) <= 16 * 1024 * 1024:
         p.error('invalid bootloader or kernel size')
     payload = kernel.ljust((len(kernel) + 2047) // 2048 * 2048, b'\0')
-    start = (5 + len(payload) // 512 + 2047) // 2048 * 2048
+    start = (5 + len(payload) // 512 + JOURNAL + 2047) // 2048 * 2048
     blocks = args.fs_mib * 1024
     sectors = blocks * 2
 
+    struct.pack_into('<I', mbr, 440, start - JOURNAL)
     struct.pack_into('<B3sB3sII', mbr, 446, 0x80, b'\xfe\xff\xff',
                      0x81, b'\xfe\xff\xff', start, sectors)
 
 
     if args.image.exists() or args.image.is_symlink():
         raise FileExistsError(args.image)
-    with tempfile.NamedTemporaryFile(dir=args.image.parent, prefix='.kinix-', delete=True) as f:
+    with tempfile.NamedTemporaryFile(dir=args.image.parent, prefix='.xii-', delete=True) as f:
         f.truncate((start + sectors) * 512)
         f.write(mbr)
         f.write(boot.ljust(2048, b'\0'))

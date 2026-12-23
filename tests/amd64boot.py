@@ -27,7 +27,7 @@ def check_display(directory):
     w,h=map(int,dims.split())
     assert fmt==b'P6' and maxval==b'255' and w>=640 and h>=480
     glyphs=bytes.fromhex(Path('font/sony-fixed.hex').read_text())
-    for i,c in enumerate('Kinix'):
+    for i,c in enumerate('XII'):
         for y in range(16):
             row=glyphs[(ord(c)-32)*16+y]
             for x in range(8):
@@ -41,10 +41,14 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
     cmd += ["-object", f"memory-backend-ram,id=ram,size={memory}M,reserve=off",
             "-machine", "memory-backend=ram"]
     if installed:
-        cmd += ['-M','q35','-drive',f"if=none,id=root,file={disk_image or 'dist/kinix-amd64-dev.img'},format=raw,snapshot={'off' if disk_image else 'on'}",
-                '-device',('nvme,serial=kinix' if installed=='nvme' else 'ide-hd,bus=ide.0')+',drive=root,bootindex=1']
+        if disk_image:
+            other=disk_image.with_name('other.img')
+            other.touch(); os.truncate(other,16*1024*1024)
+            cmd += ['-drive',f'if=none,id=other,file={other},format=raw','-device',('nvme,serial=other' if installed=='nvme' else 'ide-hd,bus=ide.0')+',drive=other']
+        cmd += ['-M','q35','-drive',f"if=none,id=root,file={disk_image or 'dist/xii-amd64-dev.img'},format=raw,snapshot={'off' if disk_image else 'on'}",
+                '-device',('nvme,serial=xii' if installed=='nvme' else 'ide-hd,bus=ide.1')+',drive=root,bootindex=1']
     else:
-        cmd += ['-cdrom','dist/kinix-amd64-dev.iso','-boot','d']
+        cmd += ['-cdrom','dist/xii-amd64-dev.iso','-boot','d']
     if hardware:
         disk=hardware/'nvme.img'
         with disk.open('wb') as f: f.truncate(16*1024*1024)
@@ -60,7 +64,7 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
         shutil.copyfile(sata,disk)
         cmd += ['-M','q35','-smp','2','-device','qemu-xhci',
                 '-drive',f'if=none,id=ns,file={disk},format=raw',
-                '-device','nvme,drive=ns,serial=kinix',
+                '-device','nvme,drive=ns,serial=xii',
                 '-drive',f'if=none,id=sata,file={sata},format=raw',
                 '-device','ide-hd,bus=ide.1,drive=sata',
                 '-qmp',f'unix:{hardware}/qmp,server=on,wait=off']
@@ -78,8 +82,8 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                     if not chunk:
                         break
                     output += chunk.replace(b"\r", b"")
-                    match = re.search(rb"Kinix amd64 PASS frame=([0-9a-f]{16}) pages=([0-9a-f]{16})\n", output)
-                    if not sent and b'Kinix amd64 USER PASS\n' in output and output.endswith(b'# '):
+                    match = re.search(rb"XII amd64 PASS frame=([0-9a-f]{16}) pages=([0-9a-f]{16})\n", output)
+                    if not sent and b'XII amd64 USER PASS\n' in output and output.endswith(b'# '):
                         if hardware:
                             check_display(hardware)
                         if os.environ.get('MX_TEST_KCC'):
@@ -156,7 +160,7 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                         assert b'1\n2\n1\nfile\n# ' in output, output[-1800:]
                         assert b'uname -m\nx86_64\n# ' in output
                         assert b'echo native-pipe | cat\nnative-pipe\n# ' in output
-                        assert b'Kinix 0.1 x86_64' in output and b'KINIX 0.1' not in output
+                        assert b'XII 0.1 x86_64' in output
                         assert b"ELF64 libc PASS\n" in output and b"ELF64 preemption fork wait PASS\n" in output
                         assert b"ELF64 ATOP PASS\n" in output
                         assert b"ELF64 timestamps PASS\n" in output
@@ -194,7 +198,7 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                             assert output.count(b"GPT MINIX V3 root lba=0000000000000800")==2, output[-1024:]
                         print(f"PASS {memory} MiB {cpu} {'UEFI' if firmware else 'BIOS'} {installed or 'ISO'} frame={frame:#x}")
                         return
-                    if b"Kinix amd64 FAIL" in output:
+                    if b"XII amd64 FAIL" in output:
                         break
             raise RuntimeError(output[-1024:].decode(errors="replace") or "no boot marker")
         finally:
@@ -208,5 +212,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         disk=Path(tmp)/'installed.img'
         for controller,firmware in [('ahci',None),('nvme',os.environ.get('OVMF_CODE','/usr/share/OVMF/OVMF_CODE_4M.fd'))]:
-            shutil.copyfile('dist/kinix-amd64-dev.img',disk)
+            shutil.copyfile('dist/xii-amd64-dev.img',disk)
             for reboot in (False,True): boot(256,'max',firmware,installed=controller,disk_image=disk,reboot=reboot)

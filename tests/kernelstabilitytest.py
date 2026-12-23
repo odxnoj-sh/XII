@@ -11,8 +11,8 @@ def between(path, start, end):
 
 memory = between('kernel/memory.c','static uint findfree(', 'uint *page(void)')
 space = between('kernel/memory.c','int space(', 'void drop(')
-rtc = between('kernel/hw.c','static int rtcdecode(', 'void rtcinfo(')
-fb = between('kernel/display.c','static int present(', 'int displaywrite(')
+rtc = between('kernel/rtc.c','static int rtcdecode(', 'void rtcinfo(')
+fb = between('kernel/display.c','static int present(', 'int displayread(')
 
 source = r"""
 #include <assert.h>

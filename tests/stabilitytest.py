@@ -76,7 +76,7 @@ int eq(const char*a,const char*b){while(*a&&*a==*b)a++,b++;return *a==*b;}
 int len(const char*s){int n=0;while(s[n])n++;return n;}
 void copy(char*d,const char*s,int n){if(n<=0)return;while(n>1&&*s)*d++=*s++,n--;*d=0;}
 void num(struct buf*b,uint v){char x[12];int n=snprintf(x,sizeof(x),"%u",v);for(int i=0;i<n&&b->n<b->cap;i++)b->p[b->n++]=x[i];}
-void release(void*p){free(p);}
+void release(void*p){free(p);}uint *page(void){return calloc(1,PAGE);}
 ''' + fs[fs.index('#define NN'):fs.index('static int add(')] + fs[fs.index('int contents('):fs.index('static int fdslot(')] + r'''
 int main(void){
  nodes[1]=(struct inode){.type=DIR,.mode=0755,.links=1};cur->cwd=1;

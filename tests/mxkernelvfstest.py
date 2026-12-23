@@ -31,8 +31,8 @@ int eq(const char*a,const char*b){return !strcmp(a,b);}int len(const char*s){ret
 void copy(char*d,const char*s,int n){snprintf(d,n,"%s",s);}
 void num(struct buf*b,uint v){char t[16];snprintf(t,sizeof(t),"%u",v);for(int i=0;t[i]&&b->n<b->cap;i++)b->p[b->n++]=t[i];}
 void wakeio(void){}void ttysignal_session(int a,int b,int c){}void ttysignal(int a,int b){}void pipesignal(void){}
-int retry(void){return -99;}int displayopen(void){abort();}void displayclose(void){abort();}
-int displaywrite(char*a,uint n){abort();}int mouseread(void*a,uint n){abort();}
+int retry(void){return -99;}int displayopen(void){abort();}void displayclose(void){abort();}void kbdraw(int on){(void)on;}
+int displaywrite(char*a,uint n){abort();}int displayread(char*a,uint n){abort();}int mouseread(void*a,uint n){abort();}
 int ethernet=0;
 void sockclose(int a){abort();}
 int sockevents(int a,int b){abort();}
@@ -87,7 +87,7 @@ int main(void){
  copy(paths[0],"/home/dir/file",PATH);
  assert(fsop(CHMOD,U(paths[0]),0100644,0)==-22&&nodes[f].mode==0644);
  assert(!fsop(CHMOD,U(paths[0]),0751,0)&&nodes[f].mode==0751);
- assert(fsop(FCHMOD,ownfd,01600,0)==-22&&nodes[f].mode==0751);
+ assert(fsop(FCHMOD,ownfd,010000,0)==-22&&nodes[f].mode==0751);
  cur->uid=99;assert(fsop(CHMOD,U(paths[0]),0600,0)==-13&&nodes[f].mode==0751);cur->uid=0;
  assert(!fsop(FCHMOD,ownfd,0644,0)&&nodes[f].mode==0644);
  puts("CHMOD: raw type bits rejected, precise errors and permission preservation PASS");

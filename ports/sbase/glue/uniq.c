@@ -1,7 +1,7 @@
 /*
- * Kinix glue, derived from upstream sbase uniq.c at
+ * XII glue, derived from upstream sbase uniq.c at
  * c546c3a5724c81cee9a11d816a38ccdf17472129.  The only change is the
- * same-file guard below; see ports/sbase/KINIX.md.
+ * same-file guard below; see ports/sbase/XII.md.
  */
 /* See LICENSE file for copyright and license details. */
 #include <ctype.h>
@@ -133,7 +133,7 @@ main(int argc, char *argv[])
 	if (argc > 2)
 		usage();
 
-	/* Kinix glue: opening the output with "w" truncates the input
+	/* XII glue: opening the output with "w" truncates the input
 	 * before getline reads it.  Refuse the same file instead of
 	 * silently producing an empty result. */
 	if (argc == 2 && strcmp(argv[0], "-") && strcmp(argv[1], "-")) {

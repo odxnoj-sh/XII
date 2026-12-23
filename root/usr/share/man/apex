@@ -1,5 +1,5 @@
 apex [-g rowsxcols] [file ...]
-Full-screen Acme-style text editor for the Kinix terminal.
+Full-screen Acme-style text editor for the XII terminal.
 Each file gets a pane with an editable tag line and a body; the bottom line
 shows the active file position or a message. Files that do not exist yet
 open empty and are created by Put.

@@ -89,7 +89,7 @@ def main():
     run(*make, 'SBASE_DEFAULT=1', 'SBASE_SMOKE=0', 'test')
     py('mxramtest', '--ram', '8', '16', '32', '--require', '8', '16', '32')
     if a.final:
-        iso=ROOT/'dist/kinix.iso'
+        iso=ROOT/'dist/xii.iso'
         report={'abi':84,'scope':'non-network representative acceptance, not POSIX conformance',
                 'native_cycles':a.cycles,'elapsed_seconds':round(time.monotonic()-start,1),
                 'iso_sha256':hashlib.sha256(iso.read_bytes()).hexdigest(),

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Host tests of the actual ed and kcc sources with a POSIX I/O shim.
-This does not execute generated Kinix machine code or test its kernel.
+This does not execute generated XII machine code or test its kernel.
 """
 from pathlib import Path
 import subprocess, tempfile, struct, os
@@ -66,7 +66,7 @@ def run():
             'int main(void){int a[1023],i=1;a[0]=2;a[i]=a[a[0]-1];return a[1];}',
             'int main(void){int i=0,j=0;for(;;){i=i+1;while(j<4){j=j+1;continue;}if(i==3)break;}return i+j;}',
         ]
-        bad=['int main(void){break;}', 'int main(void){continue;}', 'int main(void){int a[0];return 0;}', 'int main(void){int a[1025];return 0;}', 'int main(void){int a[4];a=1;return 0;}', 'int main(void){int a;return a[0];}', 'int main(void){int a[2];return a[1;}', "int main(void){return 'ab';}", 'int main(void){return 0x;}', 'int main(void){return 0x10000000000000000ULL;}', 'int main(void){int a[2]=1;return 0;}', 'int main(void){return missing;}']
+        bad=['int main(void){break;}', 'int main(void){continue;}', 'int main(void){int a[0];return 0;}', 'int main(void){int a[4097];return 0;}', 'int main(void){int a[4];a=1;return 0;}', 'int main(void){int a;return a[0];}', 'int main(void){int a[2];return a[1;}', "int main(void){return 'ab';}", 'int main(void){return 0x;}', 'int main(void){return 0x10000000000000000ULL;}', 'int main(void){int a[2]=1;return 0;}', 'int main(void){return missing;}']
         def cc(s, outfile):
             (d/'test.c').write_text(s)
             return subprocess.run([str(d/'kcc'),str(d/'test.c'),'-o',str(outfile)],capture_output=True)

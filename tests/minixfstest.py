@@ -50,7 +50,7 @@ TEST = r'''
 static uchar image[128*1024];static int calls_disk,dirty,failwrite;
 static int writes;
 static int writesector(uint lba,const void *src){assert(dirty&&lba<sizeof(image)/512);if(failwrite)return -1;writes++;memcpy(image+lba*512,src,512);return 0;}
-static int mark(int v){assert(v!=dirty);dirty=v;return 0;}
+static int mark(int v){if(v==MARK_KEEP){assert(dirty);return 0;}assert(v!=dirty);dirty=v;return 0;}
 static int readsector(uint lba,void *dst){assert(lba<sizeof(image)/512);calls_disk++;memcpy(dst,image+lba*512,512);return 0;}
 int main(int argc,char **argv){
  assert(argc==2);FILE *in=fopen(argv[1],"rb");assert(in);assert(fread(image,1,sizeof(image),in)==sizeof(image));fclose(in);
@@ -77,37 +77,37 @@ int main(int argc,char **argv){
  assert(minixopen(&fs,100,readsector)==-22);
  /* Failed mount rolls back even after multiple created entries. */
  image[6*1024+8*64+4]='/';assert(minixmount(sizeof(image)/512,readsector)==-5);
- assert(lookup("/kinix")<0);for(int i=2;i<NN;i++)assert(!nodes[i].diskino);
+ assert(lookup("/xii")<0);for(int i=2;i<NN;i++)assert(!nodes[i].diskino);
  image[6*1024+8*64+4]='d';
  uchar *badname=image+6*1024+8*64+4;uchar saved[60];memcpy(saved,badname,60);memset(badname,'x',32);
- memset(badname,'x',60);badname[59]='/';assert(minixmount(sizeof(image)/512,readsector)==-5&&lookup("/kinix")<0);memcpy(badname,saved,60);
- image[2048]&=~(1<<7);assert(minixmount(sizeof(image)/512,readsector)==-5&&lookup("/kinix")<0);image[2048]|=1<<7;
+ memset(badname,'x',60);badname[59]='/';assert(minixmount(sizeof(image)/512,readsector)==-5&&lookup("/xii")<0);memcpy(badname,saved,60);
+ image[2048]&=~(1<<7);assert(minixmount(sizeof(image)/512,readsector)==-5&&lookup("/xii")<0);image[2048]|=1<<7;
  assert(!minixmount(sizeof(image)/512,readsector));assert(minixmount(sizeof(image)/512,readsector)==-16);
- int f=lookup("/kinix/hello");assert(f>0&&lookup("/kinix/alias")==f&&lookup("/kinix/symlink")==f);
- assert(lookup("/kinix/sub/../hello")==f);
+ int f=lookup("/xii/hello");assert(f>0&&lookup("/xii/alias")==f&&lookup("/xii/symlink")==f);
+ assert(lookup("/xii/sub/../hello")==f);
  assert(nodes[f].time[1].lo==1700000001&&nodes[f].uid==123&&nodes[f].disklinks==2);
  assert(!live);calls_disk=0;assert(contents(f,0,buf,12)==12&&!memcmp(buf,"hello minix\n",12)&&calls_disk>0);
- assert(!live);copy(paths[0],"/kinix/hello",PATH);int fd=fsop(OPENMODE,U(paths[0]),RD,0);assert(fd>=0);
+ assert(!live);copy(paths[0],"/xii/hello",PATH);int fd=fsop(OPENMODE,U(paths[0]),RD,0);assert(fd>=0);
  assert(fsop(READ,fd,U(buf),5)==5&&!memcmp(buf,"hello",5));assert(fsop(LSEEK,fd,6,0)==6);
  assert(fsop(READ,fd,U(buf),10)==6&&!memcmp(buf,"minix\n",6));
  assert(fsop(FCHMOD,fd,0777,0)==-30&&fsop(FTRUNCATE,fd,0,0)==-30);
  assert(fsop(FUTIMENS,fd,0,0)==-30);assert(!fsop(CLOSE,fd,0,0));
  assert(fsop(OPENMODE,U(paths[0]),RW,0)==-30&&fsop(OPENMODE,U(paths[0]),WR|TRUNC,0)==-30);
  assert(fsop(CHMOD,U(paths[0]),0777,0)==-30&&fsop(CHOWN,U(paths[0]),0,0)==-30);
- assert(op(UNLINK,"/kinix/hello",0,0)==-30&&op(RENAME,"/kinix/hello","/tmp/foo",0)==-30);
- assert(op(LINK,"/kinix/hello","/tmp/foo",0)==-30&&op(SYMLINK,"/kinix/new","hello",0)==-30);
- assert(op(MKDIR,"/kinix/new",0,0)==-30&&op(RMDIR,"/kinix",0,0)==-30);
- copy(paths[0],"/kinix/new",PATH);assert(fsop(OPENMODE,U(paths[0]),WR|CREATE,0644)==-30);
- copy(paths[0],"/kinix/symlink",PATH);assert(fsop(READLINK,U(paths[0]),U(buf),5)==5&&!memcmp(buf,"hello",5));
- copy(paths[0],"/kinix",PATH);fd=fsop(OPENMODE,U(paths[0]),RD,0);assert(fd>=0);
+ assert(op(UNLINK,"/xii/hello",0,0)==-30&&op(RENAME,"/xii/hello","/tmp/foo",0)==-30);
+ assert(op(LINK,"/xii/hello","/tmp/foo",0)==-30&&op(SYMLINK,"/xii/new","hello",0)==-30);
+ assert(op(MKDIR,"/xii/new",0,0)==-30&&op(RMDIR,"/xii",0,0)==-30);
+ copy(paths[0],"/xii/new",PATH);assert(fsop(OPENMODE,U(paths[0]),WR|CREATE,0644)==-30);
+ copy(paths[0],"/xii/symlink",PATH);assert(fsop(READLINK,U(paths[0]),U(buf),5)==5&&!memcmp(buf,"hello",5));
+ copy(paths[0],"/xii",PATH);fd=fsop(OPENMODE,U(paths[0]),RD,0);assert(fd>=0);
  int count=0;while(fsop(READDIR,fd,U(buf),0)>0)count++;assert(count==7);assert(!fsop(CLOSE,fd,0,0));
  /* Lazy read rejects a now-invalid zone and leaves normal RAM FS usable. */
  image[3072]&=~(1<<2);assert(contents(f,0,buf,1)==-5);image[3072]|=1<<2;
  copy(paths[0],"/tmp/normal",PATH);fd=fsop(OPENMODE,U(paths[0]),WR|CREATE,0644);assert(fd>=0);assert(!fsop(CLOSE,fd,0,0));
  puts("MINIX V3: geometry, bitmap, direct/indirect/sparse reads, mount rollback, VFS metadata, hardlinks, symlinks and read-only mutations PASS");
  assert(!minixenable(writesector,mark)&&minixwriteable());
- assert(!op(MKDIR,"/kinix/dir",0,0));
- copy(paths[0],"/kinix/dir/new",PATH);fd=fsop(OPENMODE,U(paths[0]),CREATE|RW|EXCL,0644);assert(fd>=0);
+ assert(!op(MKDIR,"/xii/dir",0,0));
+ copy(paths[0],"/xii/dir/new",PATH);fd=fsop(OPENMODE,U(paths[0]),CREATE|RW|EXCL,0644);assert(fd>=0);
  memcpy(buf,"persist",7);assert(fsop(WRITE,fd,U(buf),7)==7);
  assert(fsop(LSEEK,fd,263*1024+19,0)==263*1024+19);
  memcpy(buf,"double",6);assert(fsop(WRITE,fd,U(buf),6)==6);
@@ -117,56 +117,56 @@ int main(int argc,char **argv){
  assert(fsop(LSEEK,fd,0,0)==0);memset(buf,1,4096);assert(fsop(READ,fd,U(buf),4096)==4096&&!memcmp(buf,"pers",4));
  for(int j=4;j<4096;j++)assert(!buf[j]);
  assert(!fsop(FCHMOD,fd,0600,0));assert(!fsop(CLOSE,fd,0,0));
- int created=lookup("/kinix/dir/new");uint diskid=nodes[created].diskino;
- assert(!op(LINK,"/kinix/dir/new","/kinix/hard",0));
- assert(!op(SYMLINK,"/kinix/soft","hard",0)&&lookup("/kinix/soft")==created);
- assert(!op(RENAME,"/kinix/dir/new","/kinix/dir/moved",0));
- assert(!op(UNLINK,"/kinix/dir/moved",0,0));assert(!op(RMDIR,"/kinix/dir",0,0));
+ int created=lookup("/xii/dir/new");uint diskid=nodes[created].diskino;
+ assert(!op(LINK,"/xii/dir/new","/xii/hard",0));
+ assert(!op(SYMLINK,"/xii/soft","hard",0)&&lookup("/xii/soft")==created);
+ assert(!op(RENAME,"/xii/dir/new","/xii/dir/moved",0));
+ assert(!op(UNLINK,"/xii/dir/moved",0,0));assert(!op(RMDIR,"/xii/dir",0,0));
  assert(!minixinode(&minixvolume,diskid,&ino)&&ino.links==1&&ino.size==4096&&ino.mode==0100600);
  assert(!dirty&&writes>0);
  const char *longname="012345678901234567890123456789012345678901234567890123456789";
- assert(!op(MKDIR,"/kinix/012345678901234567890123456789012345678901234567890123456789",0,0));
- copy(paths[0],"/kinix",PATH);fd=fsop(OPENMODE,U(paths[0]),RD,0);assert(fd>=0);
+ assert(!op(MKDIR,"/xii/012345678901234567890123456789012345678901234567890123456789",0,0));
+ copy(paths[0],"/xii",PATH);fd=fsop(OPENMODE,U(paths[0]),RD,0);assert(fd>=0);
  int saw=0,r;while((r=fsop(READDIR,fd,U(buf),0))>0);assert(r==-36);
  assert(!fsop(DIRREWIND,fd,0,0));while(fsop(READDIRX,fd,U(buf),1)>0){struct direntx60 *d=(void*)buf;if(!strcmp(d->name,longname))saw++;}assert(saw==1);assert(!fsop(CLOSE,fd,0,0));
- copy(paths[0],"/kinix/fifo",PATH);assert(!fsop(MKFIFO,U(paths[0]),0600,0));fd=fsop(OPENMODE,U(paths[0]),RW,0);assert(fd>=0);memcpy(buf,"fifo",4);assert(fsop(WRITE,fd,U(buf),4)==4);assert(fsop(READ,fd,U(buf),4)==4&&!memcmp(buf,"fifo",4));assert(!fsop(CLOSE,fd,0,0));
- assert(!op(MKDIR,"/kinix/a",0,0)&&!op(MKDIR,"/kinix/b",0,0));
- assert(!op(MKDIR,"/kinix/a/child",0,0)&&!op(MKDIR,"/kinix/b/empty",0,0));
- assert(op(RENAME,"/kinix/a","/kinix/a/child/cycle",0)<0);
- assert(!op(RENAME,"/kinix/a/child","/kinix/b/empty",0));
- assert(lookup("/kinix/b/empty/..") == lookup("/kinix/b"));
- assert(!op(RMDIR,"/kinix/a",0,0));
- copy(paths[0],"/kinix/orphan",PATH);fd=fsop(OPENMODE,U(paths[0]),CREATE|RW,0600);assert(fd>=0);
+ copy(paths[0],"/xii/fifo",PATH);assert(!fsop(MKFIFO,U(paths[0]),0600,0));fd=fsop(OPENMODE,U(paths[0]),RW,0);assert(fd>=0);memcpy(buf,"fifo",4);assert(fsop(WRITE,fd,U(buf),4)==4);assert(fsop(READ,fd,U(buf),4)==4&&!memcmp(buf,"fifo",4));assert(!fsop(CLOSE,fd,0,0));
+ assert(!op(MKDIR,"/xii/a",0,0)&&!op(MKDIR,"/xii/b",0,0));
+ assert(!op(MKDIR,"/xii/a/child",0,0)&&!op(MKDIR,"/xii/b/empty",0,0));
+ assert(op(RENAME,"/xii/a","/xii/a/child/cycle",0)<0);
+ assert(!op(RENAME,"/xii/a/child","/xii/b/empty",0));
+ assert(lookup("/xii/b/empty/..") == lookup("/xii/b"));
+ assert(!op(RMDIR,"/xii/a",0,0));
+ copy(paths[0],"/xii/orphan",PATH);fd=fsop(OPENMODE,U(paths[0]),CREATE|RW,0600);assert(fd>=0);
  memcpy(buf,"old",3);assert(fsop(WRITE,fd,U(buf),3)==3);uint orphan=nodes[files[cur->fd[fd]].node].diskino;
- assert(!op(UNLINK,"/kinix/orphan",0,0)&&dirty&&diskorphans==1&&lookup("/kinix/orphan")<0);
+ assert(!op(UNLINK,"/xii/orphan",0,0)&&dirty&&diskorphans==1&&lookup("/xii/orphan")<0);
  assert(fsop(LSEEK,fd,0,0)==0&&fsop(READ,fd,U(buf),3)==3&&!memcmp(buf,"old",3));
  assert(!fsop(CLOSE,fd,0,0)&&!dirty&&!diskorphans&&!allocated(&minixvolume,2,minixvolume.imap,orphan));
- copy(paths[0],"/kinix/victim",PATH);fd=fsop(OPENMODE,U(paths[0]),CREATE|RW,0600);assert(fd>=0);
+ copy(paths[0],"/xii/victim",PATH);fd=fsop(OPENMODE,U(paths[0]),CREATE|RW,0600);assert(fd>=0);
  memcpy(buf,"old",3);assert(fsop(WRITE,fd,U(buf),3)==3);
- assert(!op(RENAME,"/kinix/hello","/kinix/victim",0)&&dirty&&diskorphans==1);
+ assert(!op(RENAME,"/xii/hello","/xii/victim",0)&&dirty&&diskorphans==1);
  assert(fsop(LSEEK,fd,0,0)==0&&fsop(READ,fd,U(buf),3)==3&&!memcmp(buf,"old",3));
  assert(!fsop(CLOSE,fd,0,0)&&!dirty&&!diskorphans);
- assert(lookup("/kinix/victim")==lookup("/kinix/alias"));
+ assert(lookup("/xii/victim")==lookup("/xii/alias"));
  /* Emulate a reboot: discard RAM namespace and reread the same sectors. */
  memset(nodes,0,sizeof(nodes));memset(names,0,sizeof(names));memset(files,0,sizeof(files));
  diskcontents=0;diskwritable=0;setup();assert(!minixmount(sizeof(image)/512,readsector));
- assert(lookup("/kinix/b/empty/..") == lookup("/kinix/b"));
- assert(lookup("/kinix/012345678901234567890123456789012345678901234567890123456789")>0);assert(nodes[lookup("/kinix/fifo")].type==FIFO);
- created=lookup("/kinix/hard");assert(created>0&&lookup("/kinix/soft")==created&&lookup("/kinix/dir")<0);
+ assert(lookup("/xii/b/empty/..") == lookup("/xii/b"));
+ assert(lookup("/xii/012345678901234567890123456789012345678901234567890123456789")>0);assert(nodes[lookup("/xii/fifo")].type==FIFO);
+ created=lookup("/xii/hard");assert(created>0&&lookup("/xii/soft")==created&&lookup("/xii/dir")<0);
  assert(contents(created,0,buf,7)==7&&!memcmp(buf,"pers\0\0\0",7));
- assert(!minixenable(writesector,mark));assert(!op(UNLINK,"/kinix/soft",0,0));assert(!op(UNLINK,"/kinix/hard",0,0));
+ assert(!minixenable(writesector,mark));assert(!op(UNLINK,"/xii/soft",0,0));assert(!op(UNLINK,"/xii/hard",0,0));
  assert(!allocated(&minixvolume,2,minixvolume.imap,diskid));
  assert(!dirty);
  /* Full bitmap must return ENOSPC without setting the dirty marker. */
  uchar maps[1024];memcpy(maps,image+3072,1024);memset(image+3072,255,1024);
- assert(op(MKDIR,"/kinix/no-space",0,0)==-28&&!dirty&&minixwriteable());
- copy(paths[0],"/kinix/alias",PATH);fd=fsop(OPENMODE,U(paths[0]),RW,0);assert(fd>=0);
+ assert(op(MKDIR,"/xii/no-space",0,0)==-28&&!dirty&&minixwriteable());
+ copy(paths[0],"/xii/alias",PATH);fd=fsop(OPENMODE,U(paths[0]),RW,0);assert(fd>=0);
  assert(fsop(LSEEK,fd,1024*1024,0)==1024*1024);memcpy(buf,"X",1);
  assert(fsop(WRITE,fd,U(buf),1)==-28&&!dirty&&minixwriteable());assert(!fsop(CLOSE,fd,0,0));
  memcpy(image+3072,maps,1024);
  /* A failed sector write must not clear the dirty marker or permit more writes. */
- failwrite=1;copy(paths[0],"/kinix/fail",PATH);assert(fsop(OPENMODE,U(paths[0]),CREATE|RW,0644)<0);
- assert(dirty&&!minixwriteable()&&diskfault&&lookup("/kinix/fail")<0);
+ failwrite=1;copy(paths[0],"/xii/fail",PATH);assert(fsop(OPENMODE,U(paths[0]),CREATE|RW,0644)<0);
+ assert(dirty&&!minixwriteable()&&diskfault&&lookup("/xii/fail")<0);
  puts("MINIX V3: writable VFS, double-indirect allocation, truncate, zero extension, links, rename, deletion, remount and fail-stop PASS");
  return 0;
 }
@@ -200,13 +200,13 @@ int main(int argc,char **argv){
  assert(nodes[1].diskino==1&&lookup("/dev")==dev&&lookup("/dev/cons")>0);
  int init=lookup("/bin/init");assert(init>0&&nodes[init].diskino&&contents(init,0,buf,4)==4&&!memcmp(buf,"\177ELF",4));
  assert(lookup("/usr/include/stdio.h")>0);
- copy(paths[0],"/kinix/test",PATH);int fd=fsop(OPENMODE,U(paths[0]),CREATE|EXCL|RW,0644);assert(fd>=0);
+ copy(paths[0],"/xii/test",PATH);int fd=fsop(OPENMODE,U(paths[0]),CREATE|EXCL|RW,0644);assert(fd>=0);
  memcpy(buf,"disk boot test",14);assert(fsop(WRITE,fd,U(buf),14)==14);assert(!fsop(CLOSE,fd,0,0));
  assert(!fclose(image));image=fopen(argv[1],"rb");assert(image);assert(fread(mbr,1,512,image)==512&&!mbr[439]);
  memset(nodes,0,sizeof(nodes));memset(names,0,sizeof(names));memset(files,0,sizeof(files));
  diskcontents=0;diskwritable=0;setup();create(1,"dev",DIR,0555,0,0);create(1,"kern",DIR,0555,0,0);procroot=create(1,"proc",DIR,0555,0,0);
  assert(!minixmount(sectors,readsector)&&minixroot()==1);
- int id=lookup("/kinix/test");assert(id>0&&contents(id,0,buf,14)==14&&!memcmp(buf,"disk boot test",14));
+ int id=lookup("/xii/test");assert(id>0&&contents(id,0,buf,14)==14&&!memcmp(buf,"disk boot test",14));
  assert(!fclose(image));puts("Installed MBR image: actual MINIX reader/writer and reopen PASS");return 0;
 }
 """
@@ -236,21 +236,21 @@ def guest_test(disk):
             p.stdin.write((line+'\n').encode());p.stdin.flush()
             got=prompt();assert got==line+'\n'+expected,(line,got,expected)
         try:
-            assert prompt()=='Kinix 0.1\nType help for available commands.\n'
+            assert prompt()=='XII 0.1\nType help for available commands.\n'
             cmd('cat /kern/storage','state minix-v3-readwrite\nsubtree /\nreadonly 0\n')
             cmd('sh','');cmd('exit','')
             if not verify:
-                cmd('echo persistent > /kinix/test; echo $?','0\n')
+                cmd('echo persistent > /xii/test; echo $?','0\n')
                 cmd('echo root > /home/test; echo $?','0\n')
-                cmd('mkdir /kinix/old; mkdir /kinix/old/sub; mv /kinix/old/sub /kinix/new; echo $?','0\n')
+                cmd('mkdir /xii/old; mkdir /xii/old/sub; mv /xii/old/sub /xii/new; echo $?','0\n')
                 name='x'*60
-                cmd('echo long > /kinix/'+name+'; echo $?','0\n')
+                cmd('echo long > /xii/'+name+'; echo $?','0\n')
                 cmd("echo 'int main(void){return 42;}' > /home/t.c; kcc /home/t.c -o /home/t; echo $?",'0\n')
                 cmd('sync; echo $?','0\n')
             else:
-                cmd('cat /kinix/test; cat /home/test','persistent\nroot\n')
-                cmd('cat /kinix/'+'x'*60,'long\n')
-                cmd('cd /kinix/new; pwd','/kinix/new\n')
+                cmd('cat /xii/test; cat /home/test','persistent\nroot\n')
+                cmd('cat /xii/'+'x'*60,'long\n')
+                cmd('cd /xii/new; pwd','/xii/new\n')
                 cmd('/home/t; echo $?','42\n')
         finally:
             p.terminate()

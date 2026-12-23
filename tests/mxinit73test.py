@@ -12,13 +12,17 @@ HARNESS=r'''
 #include "abi.h"
 static jmp_buf stop;
 static int phase, launches, waits, resets, groups, exits, envok, banners;
-static int put(int fd,const char *s){assert(fd==1&&strstr(s,"Kinix 0.1"));banners++;return 0;}
+static int put(int fd,const char *s){assert(fd==1&&strstr(s,"XII 0.1"));banners++;return 0;}
 static uint ticks;
 static struct mxtermios original;
+static int open(const char *s,int flags){assert(!strcmp(s,"/etc/hostname")&&flags==RD);return 9;}
+static int read(int fd,char *b,int n){assert(fd==9&&n==64);memcpy(b,"box\n",4);return 4;}
+static int close(int fd){assert(fd==9);return 0;}
 static int mock(int op,uintptr_t a,uintptr_t b,uintptr_t c){
  switch(op){
  case TTYGET: assert(!a);memcpy((void*)b,&original,sizeof original);return 0;
  case GETPID:return 1;
+ case HOSTNAME:assert(!memcmp((char*)a,"box",3)&&b==3&&c==1);return 0;
  case TTYSETPGRP:assert(!a&&b==1);groups++;return 0;
  case TTYSET:assert(!a&&!memcmp((void*)b,&original,sizeof original));assert(c==(resets?2:0));resets++;return 0;
  case MONOTICKS:return ticks;

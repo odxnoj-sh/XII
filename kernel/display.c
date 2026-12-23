@@ -1,8 +1,10 @@
 #include "k.h"
+#include "kernel/pci.h"
 static uchar seq[5],crt[25],gr[9],attr[21],pal[768],misc;
-static ushort textgrid[2000];
+extern ushort textgrid[2000];
 int graphics,hasfb;
-static uint width,height,framebytes;
+static uint width,height,framebytes,maxwidth,maxheight;
+#define LFB_SIZE 0x400000u
 static int flip,front,linear,lfb_available,forcebank;
 static void w(ushort p,ushort v){asm volatile("outw %0,%1"::"a"(v),"d"(p));}
 static ushort r(ushort p){ushort v;asm volatile("inw %1,%0":"=a"(v):"d"(p));return v;}
@@ -10,22 +12,18 @@ static void vbe(int i,int v){w(0x1ce,i);w(0x1cf,v);}
 static ushort vberead(int i){w(0x1ce,i);return r(0x1cf);}
 
 
-static uint pci_read(uint cfg){uint v;asm volatile("outl %0,%1"::"a"(cfg),"d"((ushort)0xcf8));asm volatile("inl %1,%0":"=a"(v):"d"((ushort)0xcfc));return v;}
-static void pci_write(uint cfg,uint v){asm volatile("outl %0,%1"::"a"(cfg),"d"((ushort)0xcf8));asm volatile("outl %0,%1"::"a"(v),"d"((ushort)0xcfc));}
+static uchar *lfb;
 static int probe_lfb(void){
- for(uint dev=0;dev<32;dev++){
-  uint cfg=0x80000000u|(dev<<11);
-  if(pci_read(cfg)!=0x11111234u)continue;
-  uint bar=pci_read(cfg+16),command=pci_read(cfg+4);
-  if((bar&7)||!(command&2)||!(bar&~15u))return 0;
-
-
-  pci_read(cfg+4);w(0xcfc,(ushort)(command&~2u));
-  pci_write(cfg+16,~0u);uint mask=pci_read(cfg+16)&~15u;
-  pci_write(cfg+16,bar);pci_read(cfg+4);w(0xcfc,(ushort)command);
-  if(!mask||0u-mask<0x400000u)return 0;
-  return mapvga(bar&~15u)==0;
- }return 0;
+ const struct pcidev *d=pcifind(0x030000,0);
+ if(!d)return 0;
+ uint bar=pciread(d,16),command=pciread(d,4)&0xffff;
+ if((bar&7)||!(command&2)||!(bar&~15u))return 0;
+ pciwrite(d,4,command&~2u);
+ pciwrite(d,16,~0u);uint mask=pciread(d,16)&~15u;
+ pciwrite(d,16,bar);pciwrite(d,4,command);
+ if(!mask||0u-mask<LFB_SIZE)return 0;
+ lfb=mapio(bar&~15u,LFB_SIZE);
+ return !!lfb;
 }
 static void regs(int port,uchar*s,int n,int save){
  for(int i=0;i<n;i++){out(port,i);if(save)s[i]=in(port+1);else out(port+1,s[i]);}
@@ -34,12 +32,16 @@ static void attributes(int save){
  for(int i=0;i<21;i++){in(0x3da);out(0x3c0,i);if(save)attr[i]=in(0x3c1);else out(0x3c0,attr[i]);}
  in(0x3da);out(0x3c0,32);
 }
-void displayprobe(void){w(0x1ce,0);ushort id=r(0x1cf);hasfb=id>=0xb0c0&&id<=0xb0c5;if(hasfb)lfb_available=probe_lfb();}
+void displayprobe(void){
+ w(0x1ce,0);ushort id=r(0x1cf);hasfb=id>=0xb0c2&&id<=0xb0c5;
+ if(!hasfb)return;
+ vbe(4,2);maxwidth=vberead(1);maxheight=vberead(2);vbe(4,0);
+ lfb_available=probe_lfb();
+}
 
 
 static int allowed(uint x,uint y){
- return (x==640&&y==480)||(x==1024&&y==768)||
-        (x==1280&&y==720)||(x==1920&&y==1080);
+ return x>=320&&y>=200&&x%8==0&&x<=maxwidth&&y<=maxheight&&x*y<=LFB_SIZE;
 }
 static int setmode(uint x,uint y){
  vbe(4,0);vbe(1,x);vbe(2,y);vbe(3,8);vbe(4,lfb_available&&!forcebank?0x41:1);
@@ -50,7 +52,7 @@ static int setmode(uint x,uint y){
     !(vberead(4)&1)||vberead(6)!=x||vberead(7)<y||
     vberead(8)||vberead(9))return -1;
 
- flip=vberead(7)>=2*y && (!linear || x*y<=0x400000u/2);
+ flip=vberead(7)>=2*y && (!linear || x*y<=LFB_SIZE/2);
  front=0;width=x;height=y;framebytes=x*y;
  static const uchar colors[][3]={
   {0,0,0},{208,208,208},{136,136,136},{80,80,80},
@@ -65,7 +67,6 @@ int displayopen(void){
  if(!hasfb||graphics)return -1;
  misc=in(0x3cc);regs(0x3c4,seq,5,1);regs(0x3d4,crt,25,1);regs(0x3ce,gr,9,1);attributes(1);
  out(0x3c7,0);for(int i=0;i<768;i++)pal[i]=in(0x3c9);
- memcpy(textgrid,(void*)0xb8000,sizeof(textgrid));
  graphics=1;forcebank=0;
  if(setmode(640,480)<0){displayclose();return -1;}
  return 0;
@@ -85,7 +86,7 @@ static int changemode(uint x,uint y,uint flags){
 static void displayinput(void){if(in(0x64)&1){keyirq();wakeio();}}
 static void copyspan(const char*s,uint off,uint left,int *bank){
  if(linear){while(left){uint n=left>32768u?32768u:left;
-  memcpy((void*)(VGA_LFB+off),s,n);off+=n;s+=n;left-=n;
+  memcpy(lfb+off,s,n);off+=n;s+=n;left-=n;
   if(left)displayinput();}return;}
  while(left){
   uint pos=off&65535u,m=65536u-pos;if(m>left)m=left;if(m>32768u)m=32768u;
@@ -117,6 +118,12 @@ static int present(const char*s,const struct fbrect *rect,uint count){
   }
  }
  return 0;
+}
+int displayread(char*s,uint n){
+ struct fbinfo info={1280,720,maxwidth,maxheight};
+ if(!graphics||n<sizeof(info))return -1;
+ if(!allowed(1280,720)){info.width=640;info.height=480;}
+ memcpy(s,&info,sizeof(info));return sizeof(info);
 }
 int displaywrite(char*s,uint n){
  if(!graphics)return -1;

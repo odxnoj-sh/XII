@@ -8,6 +8,7 @@ queue=s[s.index('#define MOUSEQ'):s.index('static int mousecmd')]
 code=s[s.index('static int compatible'):s.index('int mouseread')]
 source='''#include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "abi.h"
 static uint ticks;static int super,graphics=1,mousewheel;
 '''+queue+code+s[s.index('static uchar keys[128]'):s.index('void keyirq(void)')]+'''

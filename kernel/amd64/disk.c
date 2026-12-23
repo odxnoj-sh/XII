@@ -29,6 +29,7 @@ static size_t orphan_count;
 
 static int (*mounted_reader)(uint64_t,void *);
 static uint64_t mounted_offset;
+static const char *controller,*rootdevice="none";
 static int mounted_sector(uint lba,void *dst)
 {
 	if (lba>=mounted.sectors) return -5;
@@ -50,9 +51,8 @@ static int stage(uint lba,const void *src)
 }
 static int amd64fsmark(const uint8_t *mark)
 {
-	static const char cur[16]={'K','I','N','I','X','-','A','M','D','6','4','F','S','1',0,0};
-	static const char old[16]="MINIXEL-AMD64FS1";
-	return __builtin_memcmp(mark,cur,16) && __builtin_memcmp(mark,old,16);
+	static const char cur[16]={'X','I','I','-','A','M','D','6','4','F','S','1',0,0,0,0};
+	return __builtin_memcmp(mark,cur,16);
 }
 static int volume_state(uint8_t *state)
 {
@@ -172,7 +172,7 @@ static int probe_table(uint64_t sectors,uint64_t where)
 		    minixread(&fs,&root,0,ent,sizeof(ent))==sizeof(ent) &&
 		    equal(ent,"\1\0\0\0.\0",6)) {
 			if (!mounted_reader) {
-				mounted=fs;
+				mounted=fs; rootdevice=controller;
 				mounted_reader=reader; mounted_writer=writer;
 				mounted_offset=offset;
 				mounted.sector=mounted_sector;
@@ -183,22 +183,23 @@ static int probe_table(uint64_t sectors,uint64_t where)
 	}
 	return 1;
 }
-void probe_partitions(uint64_t sectors,int (*read_sector)(uint64_t,void *),int (*write_sector)(uint64_t,const void *))
+int probe_partitions(const char *name,uint64_t sectors,int (*read_sector)(uint64_t,void *),int (*write_sector)(uint64_t,const void *))
 {
 	uint8_t mbr[512];
-	reader=read_sector; writer=write_sector;
-	if (sectors<6 || reader(0,mbr)<0 || mbr[510]!=0x55 || mbr[511]!=0xaa) return;
+	controller=name; reader=read_sector; writer=write_sector;
+	if (sectors<6 || reader(0,mbr)<0 || mbr[510]!=0x55 || mbr[511]!=0xaa) return 0;
 	for (int i=0;i<4;i++) if (mbr[450+i*16]==0xee) {
 		if (!probe_table(sectors,1)) probe_table(sectors,sectors-1);
 		break;
 	}
+	return mounted_reader!=0;
 }
 
 struct file {
 	struct minixino ino;
 	uint64_t pos;
 	int kind,refs,lock; uint id,flags;
-	char kbuf[192];
+	char kbuf[192]; const char *text;
 };
 static struct file files[16];
 extern uint64_t kernel_ticks(void);
@@ -258,41 +259,6 @@ int file_mode_access(unsigned mode,uint32_t fileuid,uint32_t filegid,unsigned ne
 	struct minixino ino={.mode=0100000|(mode&07777),.uid=fileuid,.gid=filegid};
 	return inode_access_as(&ino,need,uid,gid) ? 0 : -13;
 }
-static char *u64(char *p,uint64_t v)
-{
-	char tmp[24]; int n=0;
-	do { tmp[n++]='0'+v%10; v/=10; } while (v);
-	while (n) *p++=tmp[--n];
-	return p;
-}
-static int info_text(const char *path,char *b,size_t cap)
-{
-	char *p=b; uint64_t t=kernel_ticks();
-	const char *s=0;
-	if (!__builtin_strcmp(path,"/kern/version")) s="Kinix 0.1\n";
-	else if (!__builtin_strcmp(path,"/kern/arch")) s="x86_64\n";
-	else if (!__builtin_strcmp(path,"/kern/hostname")) s="kinix\n";
-	else if (!__builtin_strcmp(path,"/kern/cpu")) s="vendor AMD64\n";
-	else if (!__builtin_strcmp(path,"/kern/identity")) s="uid 0\ngid 0\nuser root\n";
-	else if (!__builtin_strcmp(path,"/kern/boot")) s="loader el-torito-bios\nroot minix-v3\n";
-	else if (!__builtin_strcmp(path,"/kern/uptime")) {
-		p=(char*)__builtin_memcpy(p,"ticks ",6)+6; p=u64(p,t);
-		p=(char*)__builtin_memcpy(p,"\nhz 100\nseconds ",sizeof("\nhz 100\nseconds ")-1)+sizeof("\nhz 100\nseconds ")-1;
-		p=u64(p,t/100); *p++='\n'; *p=0; s=b;
-	} else if (!__builtin_strcmp(path,"/kern/rtc")) {
-		uint32_t seconds;
-		if(task_walltime(&seconds))s="clock unavailable\n";
-		else{p=(char*)__builtin_memcpy(p,"epoch ",6)+6;p=u64(p,seconds);*p++='\n';*p=0;s=b;}
-	} else if (!__builtin_strcmp(path,"/kern/memory") || !__builtin_strcmp(path,"/kern/frames")) {
-		uint64_t total=total_bytes(),free=free_bytes();
-		p=(char*)__builtin_memcpy(p,"total ",6)+6; p=u64(p,total); p=(char*)__builtin_memcpy(p,"\nallocated ",11)+11;
-		p=u64(p,total-free); p=(char*)__builtin_memcpy(p,"\nfree ",6)+6; p=u64(p,free); *p++='\n'; *p=0; s=b;
-	} else return 0;
-	size_t n=__builtin_strlen(s);
-	if (n>=cap) n=cap-1;
-	__builtin_memcpy(b,s,n); b[n]=0;
-	return (int)n;
-}
 static long open_depth_as(const char *path,unsigned flags,unsigned mode,unsigned options,int depth,int bypass,
 			  uint32_t uid,uint32_t gid)
 {
@@ -324,9 +290,16 @@ static long open_depth_as(const char *path,unsigned flags,unsigned mode,unsigned
 	} else if (!__builtin_strcmp(path,"/dev/pts")) {
 		if (flags&(3|CREATE)) return -30;
 		f.kind=6;
-	} else if (!__builtin_strncmp(path,"/kern/",6) && info_text(path,f.kbuf,sizeof(f.kbuf))>0) {
+	} else if (!__builtin_strcmp(path,"/kern")) {
 		if (flags&(3|CREATE)) return -30;
-		f.kind=1; f.ino.size=__builtin_strlen(f.kbuf);
+		f.kind=7;
+	} else if (!__builtin_strncmp(path,"/kern/",6)) {
+		f.text=info_static(path+6);
+		int n=f.text ? (int)__builtin_strlen(f.text) : info_text(path+6,f.kbuf,sizeof(f.kbuf));
+		if (n<0) return n;
+		if (!n && !f.text) return -2;
+		if (flags&(3|CREATE)) return -30;
+		f.kind=1; f.ino.size=n;
 	} else {
 		if (!mounted_reader || *path++!='/') return -2;
 		uint ino=1;
@@ -449,7 +422,7 @@ long file_read(long fd,void *dst,size_t len)
 	if (f->pos>=f->ino.size) return 0;
 	if (len>f->ino.size-f->pos) len=f->ino.size-f->pos;
 	if (f->kind==1) {
-		const char *src=f->kbuf;
+		const char *src=f->text ? f->text : f->kbuf;
 		for (size_t i=0;i<len;i++) ((char *)dst)[i]=src[f->pos+i];
 	} else {
 		int rc=minixread(&mounted,&f->ino,f->pos,dst,len);
@@ -547,6 +520,15 @@ static int ram_write(uint64_t lba,const void *src)
 	}
 	return 0;
 }
+const char *storage_name(void) { return rootdevice; }
+int storage_usage(uint64_t *size,uint64_t *avail,unsigned *inodes,unsigned *ifree)
+{
+	uint free;
+	if (!mounted_reader || minixusage(&mounted,ifree,&free)) return -5;
+	*size=(uint64_t)(mounted.zones-mounted.first)*1024; *avail=(uint64_t)free*1024;
+	*inodes=mounted.inodes;
+	return 0;
+}
 int mount_boot_root(void)
 {
 	long fd=file_open("/bin/init",0);
@@ -555,7 +537,7 @@ int mount_boot_root(void)
 	offset=0; reader=ram_sector;
 	struct minixfs fs;
 	if (minixopen(&fs,ram_size/512,fsread)) return 0;
-	mounted=fs; mounted_reader=ram_sector; mounted_writer=ram_write; mounted_offset=0; mounted.sector=mounted_sector;
+	rootdevice="ramdisk"; mounted=fs; mounted_reader=ram_sector; mounted_writer=ram_write; mounted_offset=0; mounted.sector=mounted_sector;
 	enable_writes();
 	return 2;
 }
@@ -923,8 +905,8 @@ int file_stat(long fd,void *out)
 	if (fd<3 || fd>=16 || !files[fd].kind) return -9;
 	struct file *f=files+fd;
 	if ((f->kind==2||f->kind==3||f->kind==5) && minixinode(&mounted,f->id,&f->ino)<0) return -5;
-	int type=(f->kind==3||f->kind==4||f->kind==6) ? DIR : f->kind==5 ? LNK : REG;
-	unsigned mode=(f->kind==4||f->kind==6) ? 0555 : f->kind<2 ? 0444 : f->ino.mode&07777;
+	int type=(f->kind==3||f->kind==4||f->kind>=6) ? DIR : f->kind==5 ? LNK : REG;
+	unsigned mode=(f->kind==4||f->kind>=6) ? 0555 : f->kind<2 ? 0444 : f->ino.mode&07777;
 	struct stat st={.type=type,.mode=mode,
 		.size=f->ino.size,.links=f->kind<2 ? 1 : f->ino.links,.ino=f->id};
 	__builtin_memcpy(out,&st,sizeof(st));
@@ -957,7 +939,7 @@ static int stat_type(unsigned mode)
 }
 static int file_lstat_path_as(const char *path,void *out,uint32_t uid,uint32_t gid)
 {
-	if (!__builtin_strcmp(path,"/proc") || !__builtin_strcmp(path,"/dev/pts") ||
+	if (!__builtin_strcmp(path,"/proc") || !__builtin_strcmp(path,"/dev/pts") || !__builtin_strcmp(path,"/kern") ||
 	    !__builtin_strncmp(path,"/proc/",6) || !__builtin_strncmp(path,"/kern/",6)) {
 		long fd=open_depth_as(path,0,0,0,0,1,uid,gid);
 		if (fd<0) return (int)fd;
@@ -1127,8 +1109,8 @@ int file_fdpath(int fd,char *out,size_t cap)
 {
 	if (fd<3 || fd>=16 || !files[fd].kind) return -9;
 	struct file *f=files+fd;
-	if (f->kind==4 || f->kind==6) {
-		const char *path=f->kind==4?"/proc":"/dev/pts";
+	if (f->kind==4 || f->kind>=6) {
+		const char *path=f->kind==4?"/proc":f->kind==6?"/dev/pts":"/kern";
 		size_t n=__builtin_strlen(path)+1;
 		if (n>cap) return -36;
 		__builtin_memcpy(out,path,n); return 0;
@@ -1223,6 +1205,13 @@ int file_readdir(long fd,char *out,unsigned cap)
 {
 	if (fd<3 || fd>=16 || !files[fd].kind) return -9;
 	struct file *f=files+fd;
+	if (f->kind==7) {
+		const char *name=info_name(f->pos);
+		if (!name) return 0;
+		if (__builtin_strlen(name)>=cap) return -36;
+		__builtin_strcpy(out,name); f->pos++;
+		return 1;
+	}
 	if (f->kind==6) {
 		while (f->pos<8) {
 			unsigned i=f->pos++;

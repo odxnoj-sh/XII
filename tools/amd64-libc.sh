@@ -19,6 +19,8 @@ if ! test -f "$src/.verified-$rev"; then
 fi
 cmake -S "$src" -B "$root/picolibc" \
     -DCMAKE_TOOLCHAIN_FILE="$PWD/ports/picolibc/amd64.cmake" \
+    -DCMAKE_C_FLAGS="-ffile-prefix-map=$PWD=." \
+    -DCMAKE_ASM_FLAGS="-ffile-prefix-map=$PWD=." \
     -DCMAKE_INSTALL_PREFIX="$root/sysroot" -D__MB_CAPABLE=ON \
     -D__IO_LONG_LONG=ON -D__IO_WCHAR=ON -D__SINGLE_THREAD=ON
 cmake --build "$root/picolibc" --parallel "${JOBS:-6}"
@@ -35,8 +37,8 @@ fi
 stdio_header=$root/sysroot/include/stdio.h
 if ! grep -q 'renameat(int' "$stdio_header"; then
     cat >> "$stdio_header" <<'EOF'
-#ifndef __KINIX_RENAMEAT_DECLARED
-#define __KINIX_RENAMEAT_DECLARED 1
+#ifndef __XII_RENAMEAT_DECLARED
+#define __XII_RENAMEAT_DECLARED 1
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -3,28 +3,21 @@
 #include "../../font/unicode.h"
 #define PAGE 4096ULL
 #define FB_VA (5ULL<<30)
-#define TABLES 16
+#define TABLES 34
+#define CELLS 131072
+#define LINE 7680
+#define WIDE (1u<<30)
+#define RIGHT (1u<<31)
 static uint64_t directory[512] __attribute__((aligned(4096)));
 static uint64_t pt[TABLES][512] __attribute__((aligned(4096)));
 extern uint64_t pdpt[];
 extern unsigned char _binary_glyphs_start[];
 extern unsigned char _binary_unicodeglyphs_start[];
-static volatile uint32_t *pixels;
-static uint32_t width,height,stride,ink,x,y;
+static volatile uint8_t *pixels;
+static uint32_t width,height,pitch,depth,red,green,blue;
+static uint32_t grid[CELLS],cols,rows,zoom,x,y;
 static int esc_state, csi_param[2], csi_n, csi_val, csi_have, csi_private;
 static mxutf8 utf8state;
-
-
-static const unsigned char boxhalf[16] = {
-	0xff, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81,
-	0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0xff,
-};
-static const unsigned char boxwide[32] = {
-	0xff, 0xff, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01,
-	0x80, 0x01, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01,
-	0x80, 0x01, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01,
-	0x80, 0x01, 0x80, 0x01, 0x80, 0x01, 0xff, 0xff,
-};
 
 struct fbtag {
 	uint32_t type,size;
@@ -35,50 +28,104 @@ struct fbtag {
 	uint8_t red,red_bits,green,green_bits,blue,blue_bits;
 } __attribute__((packed));
 
+static uint32_t color(unsigned r,unsigned g,unsigned b)
+{
+	return r<<red | g<<green | b<<blue;
+}
+static void span(uint32_t col,uint32_t row,const uint32_t *line,uint32_t n)
+{
+	volatile uint8_t *out=pixels+(uint64_t)row*pitch+col*depth;
+	if (depth==4) {
+		for (uint32_t i=0;i<n;i++) ((volatile uint32_t *)out)[i]=line[i];
+		return;
+	}
+	for (uint32_t i=0;i<n;i++,out+=3) {
+		out[0]=line[i]; out[1]=line[i]>>8; out[2]=line[i]>>16;
+	}
+}
+static void wash(void)
+{
+	static const uint32_t black[LINE];
+	for (uint32_t row=0;row<height;row++) span(0,row,black,width);
+}
+int framebuffer_present(void) { return pixels!=0; }
+static void write_combining(void)
+{
+	unsigned a,b,c,d;
+	asm volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(1));
+	if (!(d&(1u<<16))) return;
+	asm volatile("rdmsr":"=a"(a),"=d"(d):"c"(0x277));
+	a=(a&~0xff00u)|0x100;
+	asm volatile("wrmsr"::"a"(a),"d"(d),"c"(0x277));
+}
 uint64_t framebuffer_init(const void *tag,size_t size,uint64_t limit,uint64_t *bytes)
 {
 	const struct fbtag *f=tag;
-	if (pixels || size<sizeof(*f) || f->kind!=1 || f->bpp!=32 ||
-	    f->width<8 || f->height<16 || f->width>f->pitch/4 ||
-	    (f->pitch&3) || (f->addr&3) || !f->addr) return 0;
+	if (pixels || size<sizeof(*f) || f->kind!=1 || (f->bpp!=32 && f->bpp!=24) ||
+	    f->width<320 || f->height<200 || f->width>LINE || f->width>f->pitch/(f->bpp/8) ||
+	    (f->bpp==32 && ((f->pitch|f->addr)&3)) || !f->addr) return 0;
 	if (f->red_bits!=8 || f->green_bits!=8 || f->blue_bits!=8 ||
-	    f->red>24 || f->green>24 || f->blue>24) return 0;
-	uint32_t r=170u<<f->red,g=170u<<f->green,b=170u<<f->blue;
-	if ((r&g)||(g&b)||(r&b)) return 0;
+	    f->red>f->bpp-8 || f->green>f->bpp-8 || f->blue>f->bpp-8) return 0;
+	red=f->red; green=f->green; blue=f->blue;
+	if ((color(170,0,0)&color(0,170,0)) || (color(0,170,0)&color(0,0,170)) ||
+	    (color(170,0,0)&color(0,0,170))) return 0;
 	uint64_t len=(uint64_t)f->pitch*f->height,offset=f->addr&(PAGE-1);
 	if (f->addr>=limit || len>limit-f->addr || len>TABLES*512*PAGE-offset) return 0;
 	uint64_t base=f->addr-offset;
+	write_combining();
 	for (size_t i=0;i*PAGE<len+offset;i++) {
-		pt[i/512][i%512]=(base+i*PAGE)|0x1b;
+		pt[i/512][i%512]=(base+i*PAGE)|0x0b;
 		directory[i/512]=(uintptr_t)pt[i/512]|3;
 	}
 	pdpt[5]=(uintptr_t)directory|3;
 	asm volatile("" ::: "memory");
 	pixels=(void *)(FB_VA+offset);
-	width=f->width; height=f->height; stride=f->pitch/4; ink=r|g|b;
-	for (uint32_t row=0;row<height;row++)
-		for (uint32_t col=0;col<width;col++) pixels[row*stride+col]=0;
+	width=f->width; height=f->height; pitch=f->pitch; depth=f->bpp/8;
+	zoom=width>=2560 ? 2 : 1;
+	cols=width/(8*zoom); rows=height/(16*zoom);
+	wash();
 	*bytes=len;
 	return f->addr;
 }
-static void framebuffer_clear(void)
+static void paint(uint32_t col,uint32_t row)
 {
-	for (uint32_t row=0;row<height;row++)
-		for (uint32_t col=0;col<width;col++) pixels[row*stride+col]=0;
-}
-static void draw_cells(const unsigned char *bits,int rowbytes,int pixw,int cells)
-{
-	if (x+(uint32_t)pixw>width) { x=0; y+=16; }
-	if (y+16>height) {
-		for (uint32_t row=0;row<height;row++)
-			for (uint32_t col=0;col<width;col++)
-				pixels[row*stride+col]=row+16<height ? pixels[(row+16)*stride+col] : 0;
-		y=(height/16-1)*16;
+	uint32_t cell=grid[row*cols+col],cp=cell&0x1fffff,half=cell>>31,ink=color(170,170,170);
+	const struct mxuglyph *g=cp<128 ? 0 : mx_unicode_find(_binary_unicodeglyphs_start,cp);
+	uint32_t line[16];
+	if (graphics) return;
+	for (uint32_t j=0;j<16;j++) {
+		uint8_t bits;
+		if (!cp) bits=0;
+		else if (cp<128) bits=_binary_glyphs_start[16*(cp-32)+j];
+		else if (g) bits=g->bits[j*2+half];
+		else if (!j || j==15) bits=0xff;
+		else bits=(half ? 0 : 0x80)|((cell&WIDE) && !half ? 0 : 1);
+		for (uint32_t i=0;i<8*zoom;i++) line[i]=bits&(128>>(i/zoom)) ? ink : 0;
+		for (uint32_t z=0;z<zoom;z++) span(col*8*zoom,(row*16+j)*zoom+z,line,8*zoom);
 	}
-	for (uint32_t row=0;row<16;row++)
-		for (int col=0;col<pixw && x+(uint32_t)col<width;col++)
-			pixels[(y+row)*stride+x+col]=(bits[row*rowbytes+col/8]&(128>>(col%8))) ? ink : 0;
-	x+=cells*8;
+}
+static void place(uint32_t col,uint32_t row,uint32_t cell)
+{
+	uint32_t *old=grid+row*cols+col;
+	if (*old==cell) return;
+	*old=cell;
+	paint(col,row);
+}
+static void blank(uint32_t from,uint32_t to)
+{
+	if (to>rows*cols) to=rows*cols;
+	for (;from<to;from++) place(from%cols,from/cols,0);
+}
+static void emit(uint32_t cp,uint32_t wide)
+{
+	if (x+1+wide>cols) { x=0; y++; }
+	if (y>=rows) {
+		for (uint32_t i=0;i<(rows-1)*cols;i++) place(i%cols,i/cols,grid[i+cols]);
+		blank((rows-1)*cols,rows*cols);
+		y=rows-1;
+	}
+	place(x++,y,wide ? cp|WIDE : cp);
+	if (wide) place(x++,y,cp|WIDE|RIGHT);
 }
 static int csi_arg(int i,int dflt)
 {
@@ -87,48 +134,31 @@ static int csi_arg(int i,int dflt)
 }
 static void csi_dispatch(unsigned char f)
 {
+	uint32_t n=csi_arg(0,1),at=y*cols+x;
+	int mode=csi_n>0&&csi_param[0]>=0?csi_param[0]:0;
 	if (csi_private) return;
-	uint32_t maxy=height>=16?(height-1)/16*16:0;
+	if (y>=rows) at=rows*cols;
 	switch (f) {
-	case 'H': case 'f': {
-		uint32_t nx=(uint32_t)(csi_arg(1,1)-1)*8, ny=(uint32_t)(csi_arg(0,1)-1)*16;
-		x=nx>width?width:nx; y=ny>maxy?maxy:ny; break;
-	}
-	case 'J': {
-		int mode=csi_n>0&&csi_param[0]>=0?csi_param[0]:0;
-		if (mode==2) framebuffer_clear();
-		else if (mode==0) {
-			for (uint32_t row=y;row<height;row++)
-				for (uint32_t col=row==y?x:0;col<width;col++) pixels[row*stride+col]=0;
-		} else if (mode==1) {
-			for (uint32_t row=0;row<height;row++) {
-				uint32_t lim=row<y?width:(row<y+16?x+8:0);
-				if (lim>width) lim=width;
-				for (uint32_t col=0;col<lim;col++) pixels[row*stride+col]=0;
-			}
-		}
+	case 'H': case 'f': y=n-1; x=csi_arg(1,1)-1; break;
+	case 'J':
+		blank(mode ? 0 : at,mode==1 ? at+1 : rows*cols); break;
+	case 'K':
+		if (y<rows) blank(mode ? y*cols : at,mode==1 ? at+1 : (y+1)*cols);
 		break;
+	case 'A': y=y>n?y-n:0; break;
+	case 'B': y+=n; break;
+	case 'C': x+=n; break;
+	case 'D': x=x>n?x-n:0; break;
+	case 'G': x=n-1; break;
+	case 'd': y=n-1; break;
+	default: return;
 	}
-	case 'K': {
-		int mode=csi_n>0&&csi_param[0]>=0?csi_param[0]:0;
-		uint32_t x0=mode==2?0:mode==1?0:x, x1=mode==1?x+8:width;
-		if (x1>width) x1=width;
-		for (uint32_t row=y;row<y+16&&row<height;row++)
-			for (uint32_t col=x0;col<x1;col++) pixels[row*stride+col]=0;
-		break;
-	}
-	case 'A': { uint32_t d=(uint32_t)csi_arg(0,1)*16; y=y>d?y-d:0; break; }
-	case 'B': y+=(uint32_t)csi_arg(0,1)*16; if (y>maxy) y=maxy; break;
-	case 'C': x+=(uint32_t)csi_arg(0,1)*8; if (x>width) x=width; break;
-	case 'D': { uint32_t d=(uint32_t)csi_arg(0,1)*8; x=x>d?x-d:0; break; }
-	case 'G': { uint32_t nx=(uint32_t)(csi_arg(0,1)-1)*8; x=nx>width?width:nx; break; }
-	case 'd': { uint32_t ny=(uint32_t)(csi_arg(0,1)-1)*16; y=ny>maxy?maxy:ny; break; }
-	default: break;
-	}
+	if (x>cols) x=cols;
+	if (y>=rows && f!='J' && f!='K') y=rows-1;
 }
 void framebuffer_put(char c)
 {
-	if (!pixels || graphics) return;
+	if (!pixels) return;
 	unsigned char uc=(unsigned char)c;
 	if (esc_state==1) {
 		if (uc=='[') { esc_state=2; csi_n=0; csi_val=0; csi_have=0; csi_private=0; }
@@ -155,151 +185,88 @@ void framebuffer_put(char c)
 		r=mxutf8_feed(&utf8state,uc,&cp);
 		if (r!=MXU_DONE) return;
 	}
-	if (cp=='\r') { x=0; return; }
-	if (cp=='\n') { x=0; y+=16; return; }
-	if (cp==8) { if (x>=8) x-=8; return; }
-	if (cp=='\t') { uint32_t nx=(x/64+1)*64; x=nx; if (x>width) { x=0; y+=16; } return; }
-	if (cp==12) { framebuffer_clear(); x=y=0; return; }
+	switch (cp) {
+	case '\r': x=0; return;
+	case '\n': x=0; y++; return;
+	case 8: if (x) x--; return;
+	case '\t': x=(x/8+1)*8; if (x>cols) { x=0; y++; } return;
+	case 12: blank(0,rows*cols); x=y=0; return;
+	}
 	if (cp<32 || cp==127) return;
-	if (cp<128) {
-		draw_cells(_binary_glyphs_start+16*(cp-32),1,8,1);
-		return;
-	}
-	int cells=mx_cpwidth(cp);
-	if (!cells) return;
-	const struct mxuglyph *g=mx_unicode_find(_binary_unicodeglyphs_start,cp);
-	if (g)
-		draw_cells(g->bits,2,g->cells*8,g->cells);
-	else if (cells==2)
-		draw_cells(boxwide,2,16,2);
-	else
-		draw_cells(boxhalf,1,8,1);
+	int n=mx_cpwidth(cp);
+	if (n) emit(cp,n==2);
 }
-static int fb_mode_set;
-static uint32_t fb_w, fb_h;
-static unsigned char vframe[1920*1080];
-static int fb_pal_set;
-static unsigned char fb_pal[256*3];
-static uint32_t pal32[256];
-static int fb_present_ready;
-static void fb_build_pal(void){
-	static const unsigned char def[16][3]={
-		{0,0,0},{208,208,208},{136,136,136},{80,80,80},
-		{168,168,168},{48,48,48},{0,0,0},{255,255,255},
-		{0,0,0},{36,36,36},{48,60,72},{16,28,56},
-		{16,56,56},{24,48,32},{64,24,36},{100,88,68}
-	};
-	for (int c=0;c<256;c++){
-		uint32_t v=0;
-		if (fb_pal_set)
-			v=((uint32_t)fb_pal[c*3]<<16)|((uint32_t)fb_pal[c*3+1]<<8)|fb_pal[c*3+2];
-		else if (c<16)
-			v=((uint32_t)def[c][0]<<16)|((uint32_t)def[c][1]<<8)|def[c][2];
-		pal32[c]=v;
-	}
+static uint32_t fb_w,fb_h,factor,offx,offy,palette[256];
+static void fb_palette(const uchar (*rgb)[3])
+{
+	for (int c=0;c<256;c++) palette[c]=color(rgb[c][0],rgb[c][1],rgb[c][2]);
 }
-static uint32_t fb_console[800*600];
-static int fb_console_saved;
-static int fb_console_fits(void){
-	return (uint64_t)stride*height <= sizeof(fb_console)/sizeof(fb_console[0]);
-}
-static void fb_present(void){
-	uint32_t tw=width,th=(uint32_t)((uint64_t)fb_h*width/fb_w);
-	if (th>height){th=height;tw=(uint32_t)((uint64_t)fb_w*height/fb_h);}
-	if (!tw||!th) return;
-	uint32_t offx=(width-tw)/2,offy=(height-th)/2;
-	if (!fb_present_ready){
-		for (uint32_t row=0;row<height;row++)
-			for (uint32_t col=0;col<stride;col++)
-				pixels[row*stride+col]=0;
-		fb_present_ready=1;
-	}
-	uint32_t sy=0,syacc=0;
-	for (uint32_t dy=0;dy<th;dy++){
-		const uchar *src=vframe+(uint64_t)sy*fb_w;
-		volatile uint32_t *dst=pixels+(uint64_t)(offy+dy)*stride+offx;
-		uint32_t sx=0,sxacc=0;
-		for (uint32_t dx=0;dx<tw;dx++){
-			dst[dx]=pal32[src[sx]];
-			sxacc+=fb_w;
-			while (sxacc>=tw){sxacc-=tw;sx++;}
-		}
-		syacc+=fb_h;
-		while (syacc>=th){syacc-=th;sy++;}
-	}
-}
-void fb_device_open(void){
+void fb_device_open(void)
+{
+	static const uchar grey[256][3]={{0,0,0},{208,208,208},{136,136,136},{80,80,80},
+		{168,168,168},{48,48,48},{0,0,0},{255,255,255}};
 	graphics=1;
-	if (fb_console_fits()){
-		for (uint64_t i=0;i<(uint64_t)stride*height;i++) fb_console[i]=pixels[i];
-		fb_console_saved=1;
-	}
-	fb_present_ready=0;
-	fb_pal_set=0;fb_build_pal();
+	fb_w=fb_h=0;
+	fb_palette(grey);
 }
-void fb_device_close(void){
-	if (fb_console_saved){
-		for (uint64_t i=0;i<(uint64_t)stride*height;i++) pixels[i]=fb_console[i];
-		fb_console_saved=0;
-	}
-	fb_present_ready=0;
-	graphics=0;fb_pal_set=0;fb_build_pal();
+void fb_device_close(void)
+{
+	graphics=0;
+	if (!pixels) return;
+	wash();
+	for (uint32_t i=0;i<rows*cols;i++) if (grid[i]) paint(i%cols,i/cols);
 }
-static int fb_mode_ok(uint32_t w,uint32_t h){
-	return (w==640&&h==480)||(w==1024&&h==768)||(w==1280&&h==720)||(w==1920&&h==1080);
-}
-static int fb_apply_mode(uint32_t w,uint32_t h){
-	if (!fb_mode_ok(w,h)) return -1;
-	if (fb_mode_set && (fb_w!=w||fb_h!=h)) for (uint64_t i=0;i<(uint64_t)fb_w*fb_h;i++) vframe[i]=0;
-	fb_w=w;fb_h=h;fb_mode_set=1;fb_present_ready=0;
+static int fb_mode(uint32_t w,uint32_t h)
+{
+	if (!pixels || w<320 || h<200 || w>width || h>height) return -22;
+	fb_w=w; fb_h=h;
+	factor=width/w<height/h ? width/w : height/h;
+	offx=(width-w*factor)/2; offy=(height-h*factor)/2;
+	wash();
 	return 0;
 }
-long fb_device_write(const void *buf,size_t len){
-	if (len==sizeof(struct fbmode)){
-		struct fbmode m;
-		__builtin_memcpy(&m,buf,sizeof(m));
-		if (fb_apply_mode(m.width,m.height)<0) return -1;
-		return (long)len;
+static int fb_rect(uint64_t src,struct fbrect r)
+{
+	static uchar in[LINE];
+	static uint32_t line[LINE];
+	for (uint32_t j=0;j<r.h;j++) {
+		if (task_copy_in(src+(uint64_t)(r.y+j)*fb_w+r.x,in,r.w)) return -14;
+		for (uint32_t i=0,k=0;i<r.w;i++)
+			for (uint32_t z=0;z<factor;z++) line[k++]=palette[in[i]];
+		for (uint32_t z=0;z<factor;z++) span(offx+r.x*factor,offy+(r.y+j)*factor+z,line,r.w*factor);
 	}
-	if (len==sizeof(struct fbconfig)){
-		struct fbconfig c;
-		__builtin_memcpy(&c,buf,sizeof(c));
-		if (c.flags&~FB_BANKED) return -1;
-		if (fb_apply_mode(c.width,c.height)<0) return -1;
-		return (long)len;
-	}
-	if (len==sizeof(struct fbpalette)){
-		const struct fbpalette *p=(const void *)buf;
-		if (p->magic!=FB_PALETTE_MAGIC) return -1;
-		__builtin_memcpy(fb_pal,p->rgb,sizeof(fb_pal));
-		fb_pal_set=1;
-		fb_build_pal();
-		return (long)len;
-	}
-	if (len==sizeof(struct fbupdate)){
-		uint pixels,count;
-		__builtin_memcpy(&pixels,buf,sizeof(pixels));
-		__builtin_memcpy(&count,buf+4,sizeof(count));
-		if (count<1||count>FB_DAMAGE_MAX) return -1;
-		if (!fb_mode_set) return -1;
-		uint64_t framebytes=(uint64_t)fb_w*fb_h;
-		if (!task_accessible(pixels,framebytes,0)) return -1;
-		for (uint i=0;i<count;i++){
-			struct fbrect r;
-			__builtin_memcpy(&r,(const void *)(buf+8+(size_t)i*16),sizeof(r));
-			if (r.w==0||r.h==0||r.x>=fb_w||r.y>=fb_h||r.w>fb_w-r.x||r.h>fb_h-r.y) return -1;
-			for (uint j=0;j<r.h;j++){
-				if (task_copy_in(pixels+((uint64_t)(r.y+j)*fb_w+r.x),vframe+((uint64_t)(r.y+j)*fb_w+r.x),(size_t)r.w)) return -1;
-			}
+	return 0;
+}
+long fb_device_read(void *buf,size_t len)
+{
+	struct fbinfo info={width,height,width,height};
+	if (!pixels || len<sizeof(info)) return -22;
+	__builtin_memcpy(buf,&info,sizeof(info));
+	return sizeof(info);
+}
+long fb_device_write(const void *buf,size_t len)
+{
+	int rc=0;
+	if (len==sizeof(struct fbmode) || len==sizeof(struct fbconfig)) {
+		const struct fbmode *m=buf;
+		if (len==sizeof(struct fbconfig) && (((const struct fbconfig *)buf)->flags&~FB_BANKED)) return -22;
+		rc=fb_mode(m->width,m->height);
+	} else if (len==sizeof(struct fbpalette)) {
+		const struct fbpalette *p=buf;
+		if (p->magic!=FB_PALETTE_MAGIC) return -22;
+		fb_palette(p->rgb);
+	} else if (len==sizeof(struct fbupdate)) {
+		struct fbupdate u;
+		__builtin_memcpy(&u,buf,sizeof(u));
+		if (!fb_w || !u.count || u.count>FB_DAMAGE_MAX) return -22;
+		if (!task_accessible(u.pixels,(uint64_t)fb_w*fb_h,0)) return -14;
+		for (uint i=0;i<u.count;i++) {
+			struct fbrect r=u.rect[i];
+			if (!r.w || !r.h || r.x>=fb_w || r.y>=fb_h || r.w>fb_w-r.x || r.h>fb_h-r.y) return -22;
 		}
-		fb_present();
-		return (long)len;
-	}
-	if (!fb_mode_set) return -1;
-	uint64_t framebytes=(uint64_t)fb_w*fb_h;
-	if (len!=(size_t)framebytes) return -1;
-	if (!task_accessible((uint64_t)(uintptr_t)buf,framebytes,0)) return -1;
-	for (size_t i=0;i<len;i++) vframe[i]=((const uchar *)buf)[i];
-	fb_present();
-	return (long)len;
+		for (uint i=0;i<u.count && !rc;i++) rc=fb_rect(u.pixels,u.rect[i]);
+	} else if (fb_w && len==(uint64_t)fb_w*fb_h) {
+		rc=fb_rect((uintptr_t)buf,(struct fbrect){0,0,fb_w,fb_h});
+	} else return -22;
+	return rc ? rc : (long)len;
 }

@@ -1,8 +1,9 @@
-setup-kinix [--wizard] [--hostname NAME] [--user NAME] [--user-password PW]
+setup-xii [--wizard] [--hostname NAME] [--user NAME] [--user-password PW]
             [--root-password PW] [--may] [--may-nopass]
 
-Install Kinix to the first IDE disk, writing the boot loader, kernel and
-a fresh MINIX V3 root filesystem. Existing disk contents are replaced.
+Install XII to the first IDE disk, writing the boot loader, kernel and
+a fresh MINIX V3 root filesystem. Existing disk contents are replaced. The
+filesystem takes the rest of the disk, from 8 up to 128 MiB.
 
 On a terminal, or with --wizard, an interactive wizard asks for the
 hostname, root password, an optional user account, and whether that user
@@ -18,4 +19,4 @@ Options configure the installed system without prompting:
 
 Passwords are stored as salted SHA-256 hashes in /etc/shadow. su, passwd
 and may are installed setuid root. The installed root omits
-/bin/setup-kinix; reboot to start the installed system.
+/bin/setup-xii; reboot to start the installed system.

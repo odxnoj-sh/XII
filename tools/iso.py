@@ -16,7 +16,7 @@ def record(extent, length, name, flags):
     r += bytes(len(r)%2)
     return bytes([len(r)])+r[1:]
 root = record(21,block,b'\0',2)
-put(16,0,b'\x01CD001\x01\0'+b'KINIX'.ljust(32)+b'KINIX'.ljust(32))
+put(16,0,b'\x01CD001\x01\0'+b'XII'.ljust(32)+b'XII'.ljust(32))
 put(16,80,both(24+n,4)); put(16,120,both(1,2)*2+both(block,2)+both(10,4))
 put(16,140,struct.pack('<I',19)); put(16,148,struct.pack('>I',20))
 put(16,156,root); put(16,881,b'\1')

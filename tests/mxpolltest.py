@@ -19,6 +19,8 @@ HARNESS=r'''
 #define PAGE 4096u
 struct inode {int type,aux,size;};struct file {int refs,node,flags,slot;};
 static struct inode nodes[8];static struct file files[NOPEN];
+#define NODE(i) nodes[i]
+#define nodeat(i) (nodes+(i))
 struct proc{int fd[NF],poll_active,poll_timed,wakeio;uint poll_until;};static struct proc p,*cur=&p;
 static uint ticks;static int serial_available=1,ready;
 static int inputready(int id){(void)id;return ready;}

@@ -1,4 +1,4 @@
-/* Derived from pinned sbase cron.c; Kinix fixes calendar and parser safety. */
+/* Derived from pinned sbase cron.c; XII fixes calendar and parser safety. */
 /* See LICENSE file for copyright and license details. */
 #include <sys/types.h>
 #include <sys/wait.h>

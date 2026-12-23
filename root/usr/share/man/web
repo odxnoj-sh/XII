@@ -1,0 +1,25 @@
+web [-d [-w columns]] [URL]
+Web browser for a wm terminal. Without a URL it opens https://wiby.me/.
+Pages are fetched with httpget, so HTTPS certificates are always verified.
+A redirect from HTTPS to HTTP is refused.
+
+The top row has buttons and the address. The bottom row shows the link under
+focus, progress or an error. Left-click follows links, edits fields and uses
+the buttons; the wheel scrolls.
+Keys: g types an address, e edits the current one, Tab and p select the next
+and previous link or field, Enter follows or edits it, b and f go back and
+forward, r reloads, h opens the home page, s saves the page to the current
+directory, Esc stops loading and q quits. Arrows, Page Up, Page Down, Space,
+Home and End scroll.
+An address without a dot, or with spaces, is searched on wiby.me. An address
+without a scheme uses https. A path starting with / opens a local file.
+
+HTML text, headings, lists, tables, links, forms, frames as links, PNG, GIF
+(first frame) and baseline JPEG images, and part of CSS are shown: display, visibility,
+font-weight, text-decoration, text-align and white-space, chosen by one tag,
+class or id. Table cells follow each other on one line.
+JavaScript, POST forms, cookies and progressive JPEG are not supported.
+Letters outside the wm font appear as boxes. Images need wm; other terminals
+show their description.
+
+-d prints the page as text and exits; -w sets its width, 80 by default.

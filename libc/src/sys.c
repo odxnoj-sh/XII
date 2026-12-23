@@ -1,4 +1,4 @@
-#include <kinix.h>
+#include <xii.h>
 #include <mxabi.h>
 #include <unistd.h>
 #include <fcntl.h>

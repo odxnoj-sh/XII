@@ -1,4 +1,4 @@
-"""Native compiler integration checks, executed in a Kinix guest."""
+"""Native compiler integration checks, executed in a XII guest."""
 
 def compiler(g, expect, includes):
     includes(g.cmd('kcc --version'), 'kcc 0.1')

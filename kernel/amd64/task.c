@@ -291,6 +291,7 @@ static int open_path(const char *path,unsigned flags,unsigned mode,unsigned opti
 	if (dev_of(path)>=0) {
 		int dev=dev_of(path);
 		if (options&MX_AT_DIRECTORY) return -20;
+		if (current->uid) return -13;
 		int i=-1;
 		for (int j=0;j<16;j++) if (!current->fd[j]) { i=j; break; }
 		if (i<0) return -24;
@@ -366,7 +367,7 @@ static int dev_stat(const char *path,void *dst)
 {
 	int h=dev_of(path);
 	if (h<0) return -2;
-	struct stat st={.type=DEV,.mode=h==FB_HANDLE?0200:0400,.size=0,.links=1,.ino=h};
+	struct stat st={.type=DEV,.mode=h==FB_HANDLE?0600:0400,.size=0,.links=1,.ino=h};
 	__builtin_memcpy(dst,&st,sizeof(st));
 	return 0;
 }
@@ -376,7 +377,7 @@ static int dev_statx(const char *path,void *dst)
 	if (h<0) return -2;
 	struct mxstatx x;
 	__builtin_memset(&x,0,sizeof(x));
-	struct stat st={.type=DEV,.mode=h==FB_HANDLE?0200:0400,.size=0,.links=1,.ino=h};
+	struct stat st={.type=DEV,.mode=h==FB_HANDLE?0600:0400,.size=0,.links=1,.ino=h};
 	__builtin_memcpy(&x.st,&st,sizeof(st));
 	x.uid=0;x.gid=0;
 	__builtin_memcpy(dst,&x,sizeof(x));
@@ -1043,7 +1044,7 @@ static long dispatch(long nr, long arg, uint64_t buf, uint64_t len)
 		if (!accessible(buf,sizeof(struct stat),1)) return -14;
 		if (dev_handle(slot_fd(arg))) {
 			int hf=slot_fd(arg);
-			struct stat st={.type=DEV,.mode=hf==FB_HANDLE?0200:0400,.size=0,.links=1,.ino=hf};
+			struct stat st={.type=DEV,.mode=hf==FB_HANDLE?0600:0400,.size=0,.links=1,.ino=hf};
 			__builtin_memcpy((void *)buf,&st,sizeof(st));
 			return 0;
 		}
@@ -1060,7 +1061,7 @@ static long dispatch(long nr, long arg, uint64_t buf, uint64_t len)
 			__builtin_memset((void *)buf,0,sizeof(struct mxstatx));
 			struct mxstatx x;
 			__builtin_memset(&x,0,sizeof(x));
-			struct stat st={.type=DEV,.mode=h==FB_HANDLE?0200:0400,.size=0,.links=1,.ino=h};
+			struct stat st={.type=DEV,.mode=h==FB_HANDLE?0600:0400,.size=0,.links=1,.ino=h};
 			__builtin_memcpy(&x.st,&st,sizeof(st));
 			x.uid=0;x.gid=0;
 			__builtin_memcpy((void *)buf,&x,sizeof(x));
@@ -1365,27 +1366,21 @@ static long dispatch(long nr, long arg, uint64_t buf, uint64_t len)
 	}
 	case GETENTROPY: {
 		if (len && !accessible(buf,len,1)) return -14;
-		static uint64_t state;
-		if (!state) state=0x9e3779b97f4a7c15ULL ^ ticks ^ ((uint64_t)current->pid<<32);
-		for (uint64_t i=0;i<len;i++) {
-			state^=state<<13; state^=state>>7; state^=state<<17;
-			((uint8_t *)buf)[i]=(uint8_t)state;
-		}
-		return (int)len;
+		return info_entropy((void *)buf,len);
 	}
 	case HOSTNAME: {
-		static char host[65]="kinix";
 		if (len>1) return -22;
 		if (len) {
 			if (!arg || arg>64 || !accessible(buf,arg,0)) return -14;
 			for (uint64_t i=0;i<(uint64_t)arg;i++) if (((uint8_t *)buf)[i]<33 || ((uint8_t *)buf)[i]>126) return -22;
-			__builtin_memcpy(host,(void *)buf,arg); host[arg]=0;
+			if (current->uid) return -1;
+			__builtin_memcpy(hostname,(void *)buf,arg); hostname[arg]=0;
 			return 0;
 		}
-		size_t n=__builtin_strlen(host)+1;
+		size_t n=__builtin_strlen(hostname)+1;
 		if (buf<n) return -36;
 		if (!accessible(arg,n,1)) return -14;
-		__builtin_memcpy((void *)arg,host,n);
+		__builtin_memcpy((void *)arg,hostname,n);
 		return 0;
 	}
 	case JOBCTL: {
@@ -1435,6 +1430,7 @@ static long dispatch(long nr, long arg, uint64_t buf, uint64_t len)
 				return done;
 			}
 			if (rh==MOUSE_HANDLE) return mouseread((char *)buf,len);
+			if (rh==FB_HANDLE) return fb_device_read((void *)buf,len);
 			return -9;
 		}
 		if (rh>=PTY_HANDLE) {
@@ -1456,6 +1452,7 @@ static long dispatch(long nr, long arg, uint64_t buf, uint64_t len)
 		int wh=slot_fd(arg);
 		if (dev_handle(wh)) {
 			if (wh!=FB_HANDLE) return -9;
+			if (!accessible(buf,len,0)) return -14;
 			return fb_device_write((void *)buf,len);
 		}
 		if (wh>=PTY_HANDLE) {
@@ -1925,6 +1922,7 @@ void run_userspace(void)
 	epoch_valid=rtcepoch(&epoch)==0;
 	if (!timer_start()) fail("PIT routing unavailable");
 	if (kbd_init()==0) mouse_init();
+	if (!kbd_present() || (efi && !hasmouse)) usb_start();
 	current->uid=current->ruid=current->suid=0;
 	current->gid=current->rgid=current->sgid=0;
 	size_t size=(uintptr_t)_binary_init_elf_end-(uintptr_t)_binary_init_elf_start;
@@ -1933,6 +1931,6 @@ void run_userspace(void)
 	if (rc==-2) rc=execute_image(_binary_init_elf_start,size,"init");
 	else if (!rc && root==1) put("ELF64 disk check PASS\n");
 	if (rc || execute_image(_binary_init_elf_start,size,"fault")!=270) fail("userspace status");
-	put("Kinix amd64 USER PASS\n");
+	put("XII amd64 USER PASS\n");
 	if (root) { execute_disk("/bin/init","init"); fail("init exited"); }
 }

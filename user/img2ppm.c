@@ -366,6 +366,74 @@ done:
 	return rc;
 }
 
+static int gif_frame(uchar *d, int n, int p, const uchar *pal, int npal, int clear, uchar *px, int w, int h)
+{
+	static ushort prefix[4096];
+	static uchar suffix[4096], stack[4097];
+	static const uchar begin[4] = {0,4,2,1}, step[4] = {8,8,4,2};
+	if (p + 10 > n) return -1;
+	int left = d[p] | d[p+1] << 8, top = d[p+2] | d[p+3] << 8, iw = d[p+4] | d[p+5] << 8, ih = d[p+6] | d[p+7] << 8, flags = d[p+8];
+	p += 9;
+	if (flags & 128) { pal = d + p; npal = 2 << (flags & 7); p += 3 * npal; }
+	if (p >= n || !npal || !iw || !ih || iw > 4096 || ih > 4096 || d[p] < 1 || d[p] > 8) return -1;
+	int min = d[p++], m = 0, in = 0;
+	uchar *s = d + p;
+	while (p < n && d[p]) {
+		int k = d[p++];
+		if (k > n - p) k = n - p;
+		memcopy(s + m, d + p, k);
+		m += k; p += k;
+	}
+	int first = 0, size = min + 1, end = (1 << min) + 1, next = end + 1, prev = -1, pass = 0, x = 0, y = 0, done = 0;
+	uint acc = 0;
+	for (int bits = 0; done < iw * ih; ) {
+		while (bits < size && in < m) { acc |= (uint)s[in++] << bits; bits += 8; }
+		if (bits < size) return -1;
+		int code = acc & ((1 << size) - 1), sp = 0;
+		acc >>= size; bits -= size;
+		if (code == end - 1) { size = min + 1; next = end + 1; prev = -1; continue; }
+		if (code == end || code > next || (prev < 0 && code > end)) return -1;
+		int c = code;
+		if (code == next) { stack[sp++] = first; c = prev; }
+		while (c > end) { stack[sp++] = suffix[c]; c = prefix[c]; }
+		first = stack[sp++] = c;
+		if (prev >= 0 && next < 4096) {
+			prefix[next] = prev; suffix[next++] = first;
+			if (next == 1 << size && size < 12) size++;
+		}
+		prev = code;
+		for (; sp && done < iw * ih; done++) {
+			int v = stack[--sp];
+			if (v != clear && v < npal && left + x < w && top + y < h)
+				memcopy(px + ((top + y) * w + left + x) * 3, pal + v * 3, 3);
+			if (++x < iw) continue;
+			x = 0;
+			if (!(flags & 64)) { y++; continue; }
+			y += step[pass];
+			while (y >= ih && pass < 3) y = begin[++pass];
+		}
+	}
+	return 0;
+}
+static int gif_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
+{
+	if (n < 13) return -1;
+	int w = d[6] | d[7] << 8, h = d[8] | d[9] << 8, p = 13, clear = -1, npal = 0;
+	if (d[10] & 128) { npal = 2 << (d[10] & 7); p += 3 * npal; }
+	if (!w || !h || w > 4096 || h > 4096) return -1;
+	while (p < n && d[p] == 0x21) {
+		if (p + 7 < n && d[p+1] == 0xf9 && (d[p+3] & 1)) clear = d[p+6];
+		for (p += 2; p < n && d[p]; ) p += d[p] + 1;
+		p++;
+	}
+	if (p >= n || d[p] != 0x2c) return -1;
+	uchar *px = malloc(w * h * 3);
+	if (!px) return -1;
+	for (int i = 0; i < w * h * 3; i++) px[i] = 255;
+	if (gif_frame(d, n, p + 1, d + 13, npal, clear, px, w, h) < 0) { free(px); return -1; }
+	*out = px; *ow = w; *oh = h;
+	return 0;
+}
 #define JMAXC 3
 struct jhuff { ushort count[17]; ushort symbol[256]; };
 struct jcomp { int id,h,v,tq,td,ta,pred; };
@@ -813,6 +881,7 @@ int main(int ac, char **av)
 	int w = 0, h = 0, rc;
 	if (n >= 4 && data[0] == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G') rc = png_decode(data, n, &rgb, &w, &h);
 	else if (n >= 2 && data[0] == 0xff && data[1] == 0xd8) rc = jpeg_decode(data, n, &rgb, &w, &h);
+	else if (n >= 6 && (memeq(data, "GIF87a", 6) || memeq(data, "GIF89a", 6))) rc = gif_decode(data, n, &rgb, &w, &h);
 	else if (n >= 2 && data[0] == 'P') rc = pnmdecode(data, n, &rgb, &w, &h);
 	else rc = -1;
 	free(data);

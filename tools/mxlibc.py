@@ -15,9 +15,9 @@ def compiler(d,sanitize=False):
     subprocess.run(['cc',*flags,str(d/'host.c'),'-o',str(d/'kcc')],check=True)
     return d/'kcc'
 
-def invoke(kcc,*args):
+def invoke(kcc,*args,cwd=None):
     e=dict(os.environ,ASAN_OPTIONS='detect_leaks=0:abort_on_error=1',UBSAN_OPTIONS='halt_on_error=1')
-    p=subprocess.run([str(kcc),*map(str,args)],env=e,capture_output=True,timeout=60)
+    p=subprocess.run([str(kcc),*map(str,args)],env=e,capture_output=True,timeout=60,cwd=cwd)
     if p.returncode:raise RuntimeError(f'{args}: {p.stderr.decode(errors="replace")}')
     return p.stdout
 

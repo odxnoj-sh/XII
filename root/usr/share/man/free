@@ -1,7 +1,7 @@
 FREE(1)
 
 NAME
-     free - show Kinix memory counters
+     free - show XII memory counters
 
 SYNOPSIS
      free

@@ -1,4 +1,5 @@
 #include "k.h"
+#include "kernel/pci.h"
 const char *sysnames[NSYS] = { "", "read", "write", "open", "close", "fork", "exec", "wait", "exit", "getpid", "pipe", "dup", "chdir", "getcwd", "stat", "mkdir", "unlink", "link", "readdir", "sleep", "kill", "chmod", "rmdir", "sbrk", "isatty", "ready", "rename", "jobctl", "lseek", "monoticks", "fstat", "readdirx", "dirrewind", "getppid", "waitx", "getpgid", "getsid", "setpgid", "setsid", "sigsend", "umask", "openmode", "mkdirmode", "getfl", "flock", "sigaction", "sigmask", "sigpending", "sigreturn", "alarm", "poll", "getcred", "setcred", "statx", "fstatx", "chown", "accessx", "ttyget", "ttyset", "ttygetpgrp", "ttysetpgrp", "sigactionx", "getgroups", "setgroups", "seteid", "fctl", "ftruncate", "fchmod", "ptyopen", "ttyname", "ptywin", "symlink", "readlink", "lstatx", "atop", "getprio", "setprio", "cputime", "utimens", "futimens", "chroot", "mkfifo", "hostname", "socketcall", "getentropy", "install" };
 void word(struct buf *b, const char *s)
 {
@@ -162,7 +163,7 @@ int info(int id, int pid, char *s, int cap)
 	}
 	switch (id) {
 	case 0:
-		word(b, "Kinix 0.1\n");
+		word(b, "XII 0.1\n");
 		break;
 	case 1:
 		word(b, "i686\n");
@@ -179,6 +180,11 @@ int info(int id, int pid, char *s, int cap)
 		word(b, "vendor ");
 		word(b, cpu);
 		word(b, "\n");
+		if (*cpumodel) {
+			word(b, "model ");
+			word(b, cpumodel);
+			word(b, "\n");
+		}
 		field(b, "signature", signature);
 		break;
 	case 5:
@@ -200,6 +206,15 @@ int info(int id, int pid, char *s, int cap)
 		field(b, "free", usable - used);
 		break;
 	case 19:for(int i=1;i<NSYS;i++)if(summary[i])field(b,sysnames[i],summary[i]);break;
+	case 23:
+		for (uint i = 0; i < pcicount; i++) {
+			char line[PCI_LINE];
+			pciline(pcidevs + i, line);
+			word(b, line);
+		}
+		if (pciomitted)
+			field(b, "omitted", pciomitted);
+		break;
  case 20:rtcinfo(b);break;case 21:word(b,"halt reboot\n");break;
  case 22:{uint bytes=0,pages=0;for(int j=0;j<NP;j++)if(procs[j].pd){uint n=procs[j].brkend-procs[j].brkbase;bytes+=n;pages+=(n+PAGE-1)/PAGE;}field(b,"user_break_bytes",bytes);field(b,"user_heap_pages",pages);break;}
  case 16:{uint live=0;for(int j=0;j<NP;j++)live+=!!procs[j].state;field(b,"processes",live);}field(b,"process_slots",NP);field(b,"per_process_fds",NF);field(b,"open_descriptions",NOPEN);field(b,"pipe_capacity_bytes",PAGE);field(b,"managed_frames",limit);fsstats(b);break;
@@ -220,7 +235,7 @@ int info(int id, int pid, char *s, int cap)
 			field(b, sysnames[i], calls[i]);
 		break;
 	case 11:
-		if(ethernet)word(b,"ether0 rtl8139\n");
+		if(ethernet){word(b,"ether0 ");word(b,netdriver());word(b,"\n");}
 		word(b, "cons vga-serial\n");
 		word(b, kbd_available ? "kbd i8042\n" : "kbd unavailable\n");
 		word(b, "null discard\nzero fill\n");
@@ -231,6 +246,7 @@ int info(int id, int pid, char *s, int cap)
 		break;
 	case 12:
 		fsstats(b);
+		diskstats(b);
 		break;
 	case 13:{
 			int at = cap;

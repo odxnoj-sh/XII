@@ -1,11 +1,15 @@
 cpkg update | search [text] | info name | list | verify | clean
-cpkg install name | install file.cpkg | upgrade | remove name
+cpkg install name | install file.cpkg | upgrade | rollback name | remove name
 
-Update checks the enabled repositories in /etc/cpkg/repos.conf. Install
-uses their cached signed indexes. A local file must match a trusted index
-entry. List marks explicit installs M and dependencies A. Remove refuses
-packages required by other installed packages. Clean removes downloads.
-Verify checks the installed executable against its recorded hash and inode.
+Update reads the signed indexes of the repositories enabled in
+/etc/cpkg/repos.conf. Install takes a package and its dependencies from them;
+a local file must match an entry. Each archive is checked by size and
+SHA-256. Programs go to /usr/local/bin, data to /usr/local/share.
+Upgrade installs newer versions. Rollback returns a package to the version
+installed before the current one, from the cache or the repository; the next
+upgrade moves it forward again. Remove refuses packages that others need.
+List marks explicit installs M and dependencies A. Verify checks installed
+files against their recorded hashes. Clean empties the download cache.
 
-Root privileges are required for changes. Optional commands live in
-/usr/local/bin. Back up the installed disk before changing packages.
+An interrupted change is finished by the next command that changes packages.
+Changes need root and an HTTPS-capable CPU (see httpsget).

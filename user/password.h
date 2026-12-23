@@ -1,5 +1,5 @@
-#ifndef KINIX_PASSWORD_H
-#define KINIX_PASSWORD_H
+#ifndef XII_PASSWORD_H
+#define XII_PASSWORD_H
 
 #define PW_ITER 2048
 

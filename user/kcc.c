@@ -8,14 +8,15 @@
 #define FUN_MAX 2048
 #define VAR_MAX 256
 #define ARG_MAX 16
-#define LOCAL_MAX 1024
+#define ARG_ANY (ARG_MAX+1)
+#define LOCAL_MAX 4096
 #define ARRAY_MAX 262144
 #define LOOP_MAX 16
 #define BREAK_MAX 256
 #define CASE_MAX 256
 #define BASE 0x40000000u
 #define HEADER 116
-#define GLOBAL_MAX 1024
+#define GLOBAL_MAX 2048
 #define DATA_MAX (1024*1024)
 #define FIXUP_MAX 32768
 
@@ -286,9 +287,10 @@ static int scalar(int t){return numeric(t)||ptr(t);}
 static int sizeof_type(int t){if(bitfield(t))fail("sizeof bit-field");if(!types[t].complete||!types[t].size)fail("incomplete type");return types[t].size;}
 static int promote(int t){if(bitfield(t))return types[t].count<32?TY_INT:types[t].base;return integer_type(t)&&(types[t].size<4||types[t].kind==K_ENUM)?TY_INT:unqual(t);}
 static int common(int a,int b){a=promote(a);b=promote(b);if(a==TY_DOUBLE||b==TY_DOUBLE)return TY_DOUBLE;if(a==TY_FLOAT||b==TY_FLOAT)return TY_FLOAT;if(a==TY_ULLONG||b==TY_ULLONG)return TY_ULLONG;if(a==TY_LLONG||b==TY_LLONG)return TY_LLONG;if(a==TY_ULONG||b==TY_ULONG)return TY_ULONG;if(a==TY_UINT||b==TY_UINT)return a==TY_LONG||b==TY_LONG?TY_ULONG:TY_UINT;if(a==TY_LONG||b==TY_LONG)return TY_LONG;return TY_INT;}
+static int unspecified(int t){return types[t].kind==K_FUNC&&types[t].variadic&&!types[t].count;}
 static int ptrcompat(int a,int b){a=unqual(a);b=unqual(b);if(a==b)return 1;if(!ptr(a)||!ptr(b))return 0;int x=types[a].base,y=types[b].base;
     if(types[y].qual&~types[x].qual)return 0;x=unqual(x);y=unqual(y);
-    return x==y||((x==TY_VOID||y==TY_VOID)&&types[x].kind!=K_FUNC&&types[y].kind!=K_FUNC);}
+    return x==y||x==TY_VOID||y==TY_VOID||(types[x].base==types[y].base&&types[x].kind==types[y].kind&&(unspecified(x)||unspecified(y)));}
 static void compatible(int dst,int src){int t=TYPE(src);if((unqual(dst)==TY_BOOL||(bitfield(dst)&&types[dst].base==TY_BOOL))&&scalar(t))return;if(numeric(dst)&&numeric(t))return;if(ptr(dst)&&((ptr(t)&&ptrcompat(dst,t))||(src&ZERO)))return;if(unqual(dst)==unqual(t)&&aggregate(dst))return;fail("incompatible types");}
 static int modifiable(int t,int depth){if(depth>64)fail("type nesting limit");if(types[t].qual&1)return 0;t=unqual(t);if(types[t].kind==K_ARRAY)return modifiable(types[t].base,depth+1);if(aggregate(t))for(int i=0;i<nmembers;i++)if(members[i].owner==t&&!modifiable(members[i].type,depth+1))return 0;return 1;}
 static uint mix(uint h,uint n){return (h^n)*16777619u;}
@@ -405,7 +407,7 @@ static void declops(char*s,int abstract,int*ops,int*n){
     if(tok=='('){int save=pos,b=begin,en=end,nt=numtype;wideuint v=value;next();if(abstract&&(typeword()||tok==')')){pos=save;begin=b;end=en;tok='(';value=v;numtype=nt;*s=0;}else{declops(s,abstract,ops,n);need(')');}}
     else if(tok==ID)name(s);else if(!abstract)fail("expected declarator name");else *s=0;
     for(;;){if(accept('[')){int i=dnew(D_ARRAY,ops,n);int absent=tok==']';uint count=absent?0:constint();if((!absent&&!count)||count>ARRAY_MAX)fail("invalid array length");declnodes[i].n=count;need(']');}
-        else if(accept('(')){int i=dnew(D_FUNC,ops,n);struct dnode*q=declnodes+i;int argc=0;if(tok!=')')do{if(accept(ELLIPSIS)){if(!argc)fail("variadic function requires named parameter type");q->variadic=1;break;}int b=decltype();if(b==TY_VOID&&argc==0&&tok==')')break;if(argc==ARG_MAX)fail("too many parameters");int pt=parse_decl(b,q->names[argc],1,0);if(types[pt].kind==K_ARRAY)pt=pointer(types[pt].base);if(types[pt].kind==K_FUNC)pt=pointer(pt);if(!scalar(pt)&&!(aggregate(pt)&&types[pt].complete))fail("unsupported parameter type");q->params[argc++]=pt;}while(accept(','));q->n=argc;need(')');}
+        else if(accept('(')){int i=dnew(D_FUNC,ops,n);struct dnode*q=declnodes+i;int argc=0;if(tok==')')q->variadic=1;else do{if(accept(ELLIPSIS)){if(!argc)fail("variadic function requires named parameter type");q->variadic=1;break;}int b=decltype();if(b==TY_VOID&&argc==0&&tok==')')break;if(argc==ARG_MAX)fail("too many parameters");int pt=parse_decl(b,q->names[argc],1,0);if(types[pt].kind==K_ARRAY)pt=pointer(types[pt].base);if(types[pt].kind==K_FUNC)pt=pointer(pt);if(!scalar(pt)&&!(aggregate(pt)&&types[pt].complete))fail("unsupported parameter type");q->params[argc++]=pt;}while(accept(','));q->n=argc;need(')');}
         else break;}
     while(np--){int i=dnew(D_PTR,ops,n);declnodes[i].n=pq[np];}leave();
 }
@@ -949,21 +951,35 @@ static void stmt(void){enter();if(keyword("_Static_assert")){staticassertion();}
     else if(keyword("goto")){char s[NAME_MAX+1];name(s);need(';');if(ngotos==256)fail("goto limit");gotos[ngotos].label=labelid(s);gotos[ngotos++].at=jump(0);}
     else if(keyword("return")){if(currentret==TY_VOID){if(tok!=';'&&TYPE(expr())!=TY_VOID)fail("void return requires void expression");need(';');imm(0,0);}else{if(aggregate(currentret)){byte(0x8b);byte(0x45);byte(8);byte(0x50);int e=commaexpr();compatible(currentret,e);copyaggregate(currentret);}else{int e=expr();compatible(currentret,e);convert(currentret,TYPE(e));}need(';');}epilogue();}
     else if(localdeclstart())fail("declare locals at start of function");else if(!accept(';')){expr();need(';');}leave();}
-static int funcs(const char*s,int argc,int mask){uint v;if(findglobal(s)>=0||aliasname(s)||constlookup(s,&v))fail("conflicting function name");int f=findfn(s);if(f<0){if(functions==FUN_MAX)fail("function limit");f=functions++;copyname(fn[f].name,s);fn[f].addr=-1;fn[f].argc=argc;fn[f].mask=mask;}else if(argc>=0&&fn[f].argc>=0&&(argc!=fn[f].argc||mask!=fn[f].mask))fail("conflicting function declaration");else if(argc>=0){fn[f].argc=argc;fn[f].mask=mask;}return f;}
+static int funcs(const char*s,int argc,int mask){uint v;if(findglobal(s)>=0||aliasname(s)||constlookup(s,&v))fail("conflicting function name");int f=findfn(s);if(f<0){if(functions==FUN_MAX)fail("function limit");f=functions++;copyname(fn[f].name,s);fn[f].addr=-1;fn[f].argc=argc;fn[f].mask=mask;}else if(argc>=0&&fn[f].argc>=0&&(argc!=fn[f].argc||mask!=fn[f].mask))failname("conflicting function declaration",s);else if(argc>=0){fn[f].argc=argc;fn[f].mask=mask;}return f;}
 static int hiddenfn(const char*s,int argc,int hash){if(functions==FUN_MAX)fail("function limit");int f=functions++;copyname(fn[f].name,s);fn[f].addr=-1;fn[f].argc=argc;fn[f].mask=hash;fn[f].internal=fn[f].hidden=1;return f;}
 static int hiddenglobal(const char*s,int bytes,int hash){if(globals==GLOBAL_MAX)fail("global limit");int g=globals++;copyname(var[VAR_MAX+g].name,s);var[VAR_MAX+g].offset=-1;var[VAR_MAX+g].internal=var[VAR_MAX+g].hidden=1;gbytes[g]=bytes;ghash[g]=hash;return g;}
-static int linkglobal(const char*s,int bytes,int hash){uint v;if(findfn(s)>=0||aliasname(s)||constlookup(s,&v))fail("conflicting global name");int g=findglobal(s);if(g<0){if(globals==GLOBAL_MAX)fail("global limit");g=globals++;copyname(var[VAR_MAX+g].name,s);var[VAR_MAX+g].offset=-1;gbytes[g]=bytes;ghash[g]=hash;}else if((gbytes[g]&&bytes&&gbytes[g]!=bytes)||ghash[g]!=hash)fail("conflicting global declaration");else if(bytes)gbytes[g]=bytes;return g;}
-static void dataval(int off,int n,wideuint val){for(int i=0;i<n;i++)data[off+i]=(uchar)(val>>(8*i));}
+static int declarefn(const char*s,int t){int ret=types[t].base,argc=types[t].count,*params=typeparams[t],old=findfn(s),f=funcs(s,unspecified(t)?-1:argc,signature(ret,argc,params,types[t].variadic));if(old>=0&&fn[f].ret!=ret)failname("conflicting function declaration",s);if(old<0||!unspecified(t)){fn[f].ret=ret;fn[f].ftype=t;for(int i=0;i<argc;i++)fn[f].param[i]=params[i];}return f;}
+static int linkglobal(const char*s,int bytes,int hash){uint v;if(findfn(s)>=0||aliasname(s)||constlookup(s,&v))fail("conflicting global name");int g=findglobal(s);if(g<0){if(globals==GLOBAL_MAX)fail("global limit");g=globals++;copyname(var[VAR_MAX+g].name,s);var[VAR_MAX+g].offset=-1;gbytes[g]=bytes;ghash[g]=hash;}else if((gbytes[g]&&bytes&&gbytes[g]!=bytes)||ghash[g]!=hash)failname("conflicting global declaration",s);else if(bytes)gbytes[g]=bytes;return g;}
+static int counting;
+static void dataval(int off,int n,wideuint val){if(counting)return;for(int i=0;i<n;i++)data[off+i]=(uchar)(val>>(8*i));}
 static void initaddr(int v,int off){if(v>=VAR_MAX+GLOBAL_MAX)frameaddr(VAR_MAX+GLOBAL_MAX-v);else addrvar(v);addimm(off);}
 static void localzero(int v,int t){initaddr(v,0);byte(0x57);byte(0x89);byte(0xc7);imm(0,0);imm(1,sizeof_type(t));byte(0xfc);byte(0xf3);byte(0xaa);byte(0x5f);}
 static int stringlen(void){int save=pos,b=begin,en=end,tk=tok,nt=numtype;wideuint vv=value;int n=0;while(tok==STR){for(int i=begin+1;i<end-1;i++){(void)stringbyte(&i);n++;}next();}pos=save;begin=b;end=en;tok=tk;numtype=nt;value=vv;return n;}
 static int chartype(int t){t=unqual(t);return t==TY_CHAR||t==TY_SCHAR||t==TY_UCHAR;}
-static int completearray(int t){if(types[t].kind!=K_ARRAY||types[t].complete||tok!='=')return t;
-    int save=pos,b=begin,en=end,tk=tok,nt=numtype;wideuint vv=value;next();int n=0;
+static void element(int v,int off,int t);
+static int completearray(int t){
+    if(types[t].kind!=K_ARRAY||types[t].complete||tok!='=')return t;
+    int save=pos,b=begin,en=end,tk=tok,nt=numtype,oldip=ip,oldfix=nfixups,oldlocals=locals,n=0;wideuint vv=value;next();
     if(tok==STR&&chartype(types[t].base))n=stringlen()+1;
-    else if(accept('{')){int index=0;while(tok!='}'){if(accept('[')){uint k=constint();if(k>=ARRAY_MAX)fail("array designator out of range");index=k;need(']');need('=');}if(index>=ARRAY_MAX)fail("array initializer limit");if(++index>n)n=index;int par=0,brace=0,brack=0;while(tok!=END){if(!par&&!brace&&!brack&&(tok==','||tok=='}'))break;if(tok=='(')par++;if(tok==')')par--;if(tok=='{')brace++;if(tok=='}')brace--;if(tok=='[')brack++;if(tok==']')brack--;if(par<0||brace<0||brack<0)fail("invalid initializer");next();}if(tok==END)fail("unterminated initializer");if(!accept(','))break;}need('}');if(!n)fail("empty array initializer");}
-    else fail("unsized array requires initializer");
-    pos=save;begin=b;end=en;tok=tk;numtype=nt;value=vv;return arraytype(types[t].base,n);}
+    else if(accept('{')){
+        int outer=counting,index=0;counting=1;
+        while(tok!='}'){
+            if(accept('[')){uint k=constint();if(k>=ARRAY_MAX)fail("array designator out of range");index=k;need(']');need('=');}
+            if(index>=ARRAY_MAX)fail("array initializer limit");
+            element(inbody?0:-1,0,types[t].base);if(++index>n)n=index;
+            if(!accept(','))break;
+        }
+        need('}');counting=outer;if(!n)fail("empty array initializer");
+    }else fail("unsized array requires initializer");
+    pos=save;begin=b;end=en;tok=tk;numtype=nt;value=vv;ip=oldip;nfixups=oldfix;locals=oldlocals;
+    return arraytype(types[t].base,n);
+}
 static void initbyte(int v,int off,int t,uint n){if(v<0)dataval(off,types[t].size,n);else{initaddr(v,off);byte(0x50);imm(0,n);store(t);}}
 static int constantoffset(int base){if(tok!='+'&&tok!='-')return 0;int op=tok;next();uint n=constint();return (int)((op=='-'?0u-n:n)*(uint)sizeof_type(base));}
 static void pointerinit(int off,int t,int cast){
@@ -1005,18 +1021,49 @@ static void pointerinit(int off,int t,int cast){
     fail("global pointer initializer must be null, a constant or a symbol address");
 }
 
+static int aggregatevalue(void){
+    int save=pos,b=begin,en=end,tk=tok,nt=numtype,oldip=ip,oldfix=nfixups,oldlocals=locals;wideuint vv=value;
+    int t=TYPE(assign());
+    pos=save;begin=b;end=en;tok=tk;numtype=nt;value=vv;ip=oldip;nfixups=oldfix;locals=oldlocals;
+    return aggregate(t);
+}
+static void element(int v,int off,int t){
+    int array=types[t].kind==K_ARRAY,i=0,n=0;
+    if(tok=='{'||(!array&&!aggregate(t))||(array&&chartype(types[t].base)&&tok==STR)||(!array&&v>=0&&aggregatevalue())){initializer(v,off,t);return;}
+    enter();
+    for(;;){
+        while(!array&&i<nmembers&&members[i].owner!=unqual(t))i++;
+        int child=array?types[t].base:i<nmembers?members[i].type:-1;
+        if(array?n==types[t].count:child<0||!types[child].complete||(n&&types[t].kind==K_UNION))break;
+        if(n){
+            int save=pos,b=begin,en=end,nt=numtype;wideuint vv=value;
+            if(!accept(','))break;
+            if(tok=='}'||tok=='['||tok=='.'){pos=save;begin=b;end=en;tok=',';numtype=nt;value=vv;break;}
+        }
+        element(v,off+(array?n*sizeof_type(child):(int)members[i].offset),child);n++;i++;
+    }
+    if(!n)fail("too many initializers");
+    leave();
+}
 static void initializer(int v,int off,int t){enter();int kind=types[t].kind;
     if(kind==K_ARRAY&&chartype(types[t].base)&&tok==STR){int n=0,cap=types[t].count;while(tok==STR){for(int i=begin+1;i<end-1;i++){int c=stringbyte(&i);if(n==cap)fail("string initializer too long");initbyte(v,off+n++,types[t].base,c);}next();}if(n<cap)initbyte(v,off+n,types[t].base,0);}
-    else if(accept('{')){if(kind==K_ARRAY){int n=0;uchar *seen=calloc((types[t].count+7)/8,1);if(!seen)fail("initializer out of memory");while(tok!='}'){if(accept('[')){uint k=constint();if(k>=(uint)types[t].count)fail("array designator out of range");n=k;need(']');need('=');}if(n==types[t].count||(seen[n/8]&(1u<<(n%8))))fail("duplicate or too many array initializers");seen[n/8]|=1u<<(n%8);initializer(v,off+n*sizeof_type(types[t].base),types[t].base);n++;if(!accept(','))break;}free(seen);}
-        else if(aggregate(t)){int owner=unqual(t),i=0,n=0;uchar seen[(MEMBERS+7)/8]={0};while(tok!='}'){if(tok=='.'||tok=='['){int eo=off,et=t,first=1;while(tok=='.'||tok=='['){if(accept('[')){if(types[et].kind!=K_ARRAY)fail("designator requires array");uint k=constint();need(']');if(k>=(uint)types[et].count)fail("array designator out of range");eo+=k*sizeof_type(types[et].base);et=types[et].base;}else{next();if(!aggregate(et))fail("member designator requires aggregate");char field[NAME_MAX+1];name(field);int o=unqual(et),j;for(j=0;j<nmembers;j++)if(members[j].owner==o&&eq(members[j].name,field))break;if(j==nmembers)fail("unknown member designator");if(first){i=j;if(kind==K_UNION&&n)fail("duplicate or too many aggregate initializers");if(seen[i/8]&(1u<<(i%8)))fail("duplicate aggregate initializer");seen[i/8]|=1u<<(i%8);first=0;n++;}eo+=members[j].offset;et=members[j].type;}}need('=');if(!types[et].complete)fail("flexible member initializer");initializer(v,eo,et);if(first){i++;}}else{while(i<nmembers&&members[i].owner!=owner)i++;if(i==nmembers||(kind==K_UNION&&n)||(seen[i/8]&(1u<<(i%8))))fail("duplicate or too many aggregate initializers");seen[i/8]|=1u<<(i%8);if(!types[members[i].type].complete)fail("flexible member initializer");initializer(v,off+members[i].offset,members[i].type);i++;n++;}if(!accept(','))break;}}
+    else if(accept('{')){if(kind==K_ARRAY){int n=0;uchar *seen=calloc((types[t].count+7)/8,1);if(!seen)fail("initializer out of memory");while(tok!='}'){if(accept('[')){uint k=constint();if(k>=(uint)types[t].count)fail("array designator out of range");n=k;need(']');need('=');}if(n==types[t].count||(seen[n/8]&(1u<<(n%8))))fail("duplicate or too many array initializers");seen[n/8]|=1u<<(n%8);element(v,off+n*sizeof_type(types[t].base),types[t].base);n++;if(!accept(','))break;}free(seen);}
+        else if(aggregate(t)){int owner=unqual(t),i=0,n=0;uchar seen[(MEMBERS+7)/8]={0};while(tok!='}'){if(tok=='.'||tok=='['){int eo=off,et=t,first=1;while(tok=='.'||tok=='['){if(accept('[')){if(types[et].kind!=K_ARRAY)fail("designator requires array");uint k=constint();need(']');if(k>=(uint)types[et].count)fail("array designator out of range");eo+=k*sizeof_type(types[et].base);et=types[et].base;}else{next();if(!aggregate(et))fail("member designator requires aggregate");char field[NAME_MAX+1];name(field);int o=unqual(et),j;for(j=0;j<nmembers;j++)if(members[j].owner==o&&eq(members[j].name,field))break;if(j==nmembers)fail("unknown member designator");if(first){i=j;if(kind==K_UNION&&n)fail("duplicate or too many aggregate initializers");if(seen[i/8]&(1u<<(i%8)))fail("duplicate aggregate initializer");seen[i/8]|=1u<<(i%8);first=0;n++;}eo+=members[j].offset;et=members[j].type;}}need('=');if(!types[et].complete)fail("flexible member initializer");element(v,eo,et);if(first){i++;}}else{while(i<nmembers&&members[i].owner!=owner)i++;if(i==nmembers||(kind==K_UNION&&n)||(seen[i/8]&(1u<<(i%8))))fail("duplicate or too many aggregate initializers");seen[i/8]|=1u<<(i%8);if(!types[members[i].type].complete)fail("flexible member initializer");element(v,off+members[i].offset,members[i].type);i++;n++;}if(!accept(','))break;}}
         else{initializer(v,off,t);accept(',');}need('}');}
     else if(aggregate(t)){if(v<0)fail("global aggregate requires brace initializer");initaddr(v,off);byte(0x50);int e=assign();compatible(t,e);copyaggregate(t);}
     else if(kind==K_ARRAY)fail("array requires brace or string initializer");
     else if(v<0){if(ptr(t))pointerinit(off,t,0);else {struct cval c=constexpr_eval(1,1);wideuint n=cconvert(c,bitfield(t)?types[t].base:t,1).v;if(bitfield(t)){int z=types[t].size,shift=types[t].bitoff;uint mask=bitmask(t),old=0;for(int i=0;i<z;i++)old|=(uint)data[off+i]<<(8*i);if(types[t].base==TY_BOOL)n=!!n;dataval(off,z,(old&~(mask<<shift))|((n&mask)<<shift));}else dataval(off,sizeof_type(t),unqual(t)==TY_BOOL?!!n:n);}}
     else{initaddr(v,off);byte(0x50);int e=val(assign());compatible(t,e);convert(t,TYPE(e));store(t);}leave();
 }
+static int functiondecl(const char *s,int t,int st){
+    int old=findfn(s),f=declarefn(s,t);
+    if(st&&old>=0&&!fn[f].internal)fail("conflicting function linkage");
+    if(st)fn[f].internal=1;
+    return f;
+}
 static void globaldecl(int base,int t,char*s,int ext,int td,int st){do{
     if(td){newalias(s,t);if(tok=='=')fail("typedef initializer");}
+    else if(types[t].kind==K_FUNC)functiondecl(s,t,st);
     else{t=completearray(t);int incomplete=types[t].kind==K_ARRAY&&!types[t].complete;
         if(incomplete&&!ext)fail("unsized tentative array unsupported");
         int z=incomplete?0:sizeof_type(t);uint hash=globalhash(t);int old=findglobal(s),g=linkglobal(s,z,hash?hash:1);struct variable*v=var+VAR_MAX+g;
@@ -1028,14 +1075,14 @@ static void globaldecl(int base,int t,char*s,int ext,int td,int st){do{
 
     if(!accept(','))break;t=declarator(base,s,0);}while(1);need(';');}
 static int localdeclstart(void){return typeword()||word("typedef")||word("static")||word("extern")||word("auto")||word("register");}
-static void localdecl(void){int td=keyword("typedef"),st=keyword("static"),ex=keyword("extern");if(!td&&!st&&!ex&&!keyword("auto"))keyword("register");if(td+st+ex>1)fail("conflicting storage class");int base=decltype();char s[NAME_MAX+1];if(accept(';')){if(!aggregate(base)&&types[base].kind!=K_ENUM)fail("empty declaration");return;}do{int t=declarator(base,s,0);if(td){newalias(s,t);continue;}if(ex){if(types[t].kind==K_FUNC){int ret=types[t].base,argc=types[t].count,*params=typeparams[t],f=funcs(s,argc,signature(ret,argc,params,types[t].variadic));fn[f].ret=ret;fn[f].ftype=t;for(int i=0;i<argc;i++)fn[f].param[i]=params[i];}else{t=completearray(t);int z=sizeof_type(t);uint h=globalhash(t);int g=linkglobal(s,z,h?h:1);struct variable*q=var+VAR_MAX+g;q->type=t;int v=variables;addvar(s,0,t);var[v].static_index=g;}if(accept('='))fail("block-scope extern initializer");continue;}
+static void localdecl(void){int td=keyword("typedef"),st=keyword("static"),ex=keyword("extern");if(!td&&!st&&!ex&&!keyword("auto"))keyword("register");if(td+st+ex>1)fail("conflicting storage class");int base=decltype();char s[NAME_MAX+1];if(accept(';')){if(!aggregate(base)&&types[base].kind!=K_ENUM)fail("empty declaration");return;}do{int t=declarator(base,s,0);if(td){newalias(s,t);continue;}if(ex||(!st&&types[t].kind==K_FUNC)){if(types[t].kind==K_FUNC)declarefn(s,t);else{t=completearray(t);int z=sizeof_type(t);uint h=globalhash(t);int g=linkglobal(s,z,h?h:1);struct variable*q=var+VAR_MAX+g;q->type=t;int v=variables;addvar(s,0,t);var[v].static_index=g;}if(accept('='))fail("block-scope extern initializer");continue;}
         t=completearray(t);int z=sizeof_type(t);if(st){uint h=globalhash(t);int g=hiddenglobal(s,z,h?h:1);struct variable*q=var+VAR_MAX+g;q->type=t;ndata=alignup(ndata,4);if(z>DATA_MAX-ndata)fail("static data limit");q->offset=ndata;ndata+=z;gstate[g]=2;int v=variables;addvar(s,0,t);var[v].static_index=g;if(accept('='))initializer(-1,q->offset,t);ndata=alignup(ndata,4);continue;}locals=alignup(locals+z,types[t].align);if(locals>LOCAL_MAX*4)fail("local stack limit");int v=variables;addvar(s,-locals,t);if(accept('=')){if(tok=='{'||types[t].kind==K_ARRAY)localzero(v,t);initializer(v,0,t);}}while(accept(','));need(';');}
 static void function(void){
     if(keyword("_Static_assert")){staticassertion();return;}
     int ext=0,td=0,st=0,inl=0;for(;;){if(keyword("extern"))ext++;else if(keyword("typedef"))td++;else if(keyword("static"))st++;else if(keyword("inline"))inl++;else break;}if(ext+td+st>1||inl>1||(inl&&!st))fail("unsupported/conflicting storage class (inline requires static)");int base=decltype();if(accept(';')){if(ext||td||st||(!aggregate(base)&&types[base].kind!=K_ENUM))fail("empty declaration");return;}
-    char s[NAME_MAX+1],names[ARG_MAX][NAME_MAX+1];int t=parse_decl(base,s,0,names);if(td||types[t].kind!=K_FUNC){if(inl)fail("inline requires function");globaldecl(base,t,s,ext,td,st);return;}
-    int ret=types[t].base,argc=types[t].count,*params=typeparams[t],old=findfn(s),f=funcs(s,argc,signature(ret,argc,params,types[t].variadic));if(st&&old>=0&&!fn[f].internal)fail("conflicting function linkage");if(st)fn[f].internal=1;
-    fn[f].ret=ret;fn[f].ftype=t;for(int i=0;i<argc;i++)fn[f].param[i]=params[i];
+    char s[NAME_MAX+1],names[ARG_MAX][NAME_MAX+1];int t=parse_decl(base,s,0,names);if(td||types[t].kind!=K_FUNC||tok==','){if(inl&&types[t].kind!=K_FUNC)fail("inline requires function");globaldecl(base,t,s,ext,td,st);return;}
+    if(tok!=';'&&unspecified(t))t=functiontype(types[t].base,0,0,0);
+    int ret=types[t].base,argc=types[t].count,f=functiondecl(s,t,st);
     if(accept(';'))return;if(fn[f].addr>=0)fail("duplicate function definition");variables=locals=scopebase=0;
     int off=8+(aggregate(ret)?4:0);for(int i=0;i<argc;i++){if(!names[i][0])fail("definition requires parameter names");addvar(names[i],off,rawparams[i]);off+=argbytes(rawparams[i]);if(off>4104)fail("argument storage limit");}
     deforder[ndefs++]=f;fn[f].addr=ip;currentret=ret;nlabels=ngotos=0;
@@ -1073,11 +1120,54 @@ static int compactaddr(int at,const int *removed)
     int f=deforder[pos];
     return at-removed[pos+(at>=defend[f])];
 }
-static void pruneobject(void)
+static int *dataorder,ndataorder,nzero;
+static int dataoffset(int g){return var[VAR_MAX+g].offset;}
+static int dataowner(int at)
 {
-    int *map=calloc(functions+1,sizeof(int)),*removed=calloc(ndefs+1,sizeof(int));
-    if(!map||!removed)fail("object compaction out of memory");
-    for(int f=0;f<functions;f++)map[f]=!fn[f].internal&&fn[f].addr>=0;
+    int lo=0,hi=ndataorder;
+    while(lo<hi){int mid=(lo+hi)/2;if(dataoffset(dataorder[mid])<=at)lo=mid+1;else hi=mid;}
+    if(!lo)fail("data without a symbol");
+    return dataorder[lo-1];
+}
+static int address(int f){return fn[f].addr;}
+static void sort(int *v,int n,int (*key)(int))
+{
+    for(int i=1;i<n;i++){int x=v[i],j=i;while(j&&key(v[j-1])>key(x)){v[j]=v[j-1];j--;}v[j]=x;}
+}
+static void linkorder(void)
+{
+    ndefs=ndataorder=0;dataorder=malloc((globals+1)*sizeof(int));if(!dataorder)fail("linker out of memory");
+    for(int f=0;f<functions;f++)if(fn[f].addr>=0)deforder[ndefs++]=f;
+    for(int g=0;g<globals;g++)if(dataoffset(g)>=0)dataorder[ndataorder++]=g;
+    sort(deforder,ndefs,address);sort(dataorder,ndataorder,dataoffset);
+    for(int i=0;i<ndefs;i++)defend[deforder[i]]=i+1<ndefs?fn[deforder[i+1]].addr:ip;
+}
+static void compactdata(const int *live)
+{
+    uchar *old=malloc(ndata+1),*initialized=calloc(globals+1,1);int *shift=calloc(globals+1,sizeof(int));
+    if(!old||!initialized||!shift)fail("linker out of memory");
+    bytes(old,data,ndata);
+    for(int i=0;i<nfixups;i++)if(fixups[i].kind>=R_DGLOBAL)initialized[dataowner(fixups[i].at)]=1;
+    int out=0;
+    for(int zero=0;zero<2;zero++){
+        for(int i=0;i<ndataorder;i++){
+            int g=dataorder[i],from=dataoffset(g),to=i+1<ndataorder?dataoffset(dataorder[i+1]):ndata;
+            for(int j=from;j<to&&!initialized[g];j++)if(old[j])initialized[g]=1;
+            if(!live[g]||initialized[g]==zero)continue;
+            shift[g]=out-from;bytes(data+out,old+from,to-from);out=alignup(out+to-from,4);
+        }
+        if(!zero)nzero=out;
+    }
+    for(int i=0;i<nfixups;i++)if(fixups[i].kind>=R_DGLOBAL)fixups[i].at+=shift[dataowner(fixups[i].at)];
+    for(int g=0;g<globals;g++)if(dataoffset(g)>=0)var[VAR_MAX+g].offset=live[g]?dataoffset(g)+shift[g]:-1;
+    nzero=out-nzero;ndata=out;free(old);free(initialized);free(shift);
+}
+static int startsymbol(const char *s){return eq(s,"main")||eq(s,"__mx_init")||eq(s,"__mx_finish");}
+static void prune(int linking)
+{
+    int *map=calloc(functions+1,sizeof(int)),*removed=calloc(ndefs+1,sizeof(int)),*live=calloc(globals+1,sizeof(int));
+    if(!map||!removed||!live)fail("object compaction out of memory");
+    for(int f=0;f<functions;f++)map[f]=!fn[f].internal&&(linking?startsymbol(fn[f].name):fn[f].addr>=0);
     int changed;
     do{
         changed=0;
@@ -1086,7 +1176,8 @@ static void pruneobject(void)
             if(k<R_DGLOBAL){
                 int pos=preceding(fixups[i].at);
                 if(pos>=0&&!map[deforder[pos]]&&fixups[i].at<defend[deforder[pos]])continue;
-            }
+            }else if(linking&&!live[dataowner(fixups[i].at)])continue;
+            if(k==R_GLOBAL||k==R_DGLOBAL){if(!live[target]){live[target]=1;changed=1;}continue;}
             if(k==R_CODE||k==R_DCODE){
                 int pos=preceding(target);
                 if(pos<0||target>=defend[deforder[pos]])continue;
@@ -1108,12 +1199,12 @@ static void pruneobject(void)
             int pos=preceding(at);
             if(pos>=0&&map[deforder[pos]]<0&&at<defend[deforder[pos]])continue;
             fixups[i].at=compactaddr(at,removed);
-        }
+        }else if(linking&&!live[dataowner(at)])continue;
         if(k==R_CODE||k==R_DCODE)fixups[i].target=compactaddr(fixups[i].target,removed);
         if(k==R_CALL||k==R_FNADDR||k==R_DFNADDR)fixups[i].target=map[fixups[i].target];
         fixups[out++]=fixups[i];
     }
-    nfixups=out;
+    nfixups=out;if(linking)compactdata(live);
     int start=HEADER,dest=HEADER;
     for(int j=0;j<ndefs;j++){
         int f=deforder[j],at=fn[f].addr;
@@ -1122,11 +1213,11 @@ static void pruneobject(void)
     }
     bytes(image+dest,image+start,ip-start);ip=dest+ip-start;
     for(int f=0;f<functions;f++)if(map[f]>=0)fn[map[f]]=fn[f];
-    functions=count;free(removed);free(map);
+    functions=count;free(removed);free(map);free(live);
 }
 static int makeobj(void)
 {
-    pruneobject();
+    prune(0);
     int width=32;
     for(int i=0;i<functions;i++)if(len(fn[i].name)>=32)width=64;
     for(int i=0;i<globals;i++)if(len(var[VAR_MAX+i].name)>=32)width=64;
@@ -1135,7 +1226,7 @@ static int makeobj(void)
     bytes(object,(const uchar*)(width==32?"MXO3":"MXO4"),4);write32(object+4,text);write32(object+8,ndata);
     write32(object+12,functions);write32(object+16,globals);write32(object+20,nfixups);
     uchar*p=object+OH;bytes(p,image+HEADER,text);p+=text;bytes(p,data,ndata);p+=ndata;
-    for(int i=0;i<functions;i++,p+=(width+12))objsym(p,width,fn[i].name,fn[i].addr<0?-1:fn[i].addr-HEADER,fn[i].argc|(fn[i].internal?0x80000000u:0),fn[i].mask);
+    for(int i=0;i<functions;i++,p+=(width+12))objsym(p,width,fn[i].name,fn[i].addr<0?-1:fn[i].addr-HEADER,(fn[i].argc<0?ARG_ANY:fn[i].argc)|(fn[i].internal?0x80000000u:0),fn[i].mask);
     for(int i=0;i<globals;i++,p+=(width+12))objsym(p,width,var[VAR_MAX+i].name,var[VAR_MAX+i].offset,gbytes[i]|(var[VAR_MAX+i].internal?0x80000000u:0)|(gstate[i]==1?0x40000000u:0),ghash[i]);
     for(int i=0;i<nfixups;i++,p+=RELSZ){
         write32(p,fixups[i].at-(fixups[i].kind>=R_DGLOBAL?0:HEADER));write32(p+4,fixups[i].kind);
@@ -1164,7 +1255,8 @@ static void addobject(int n)
     for(uint i=0;i<nf;i++,p+=(width+12)){
         checksymbol(p,width);uint offset=get32(p+width),argc=get32(p+width+4),mask=get32(p+width+8);
         int internal=argc>>31;argc&=0x7fffffffu;
-        if(argc>ARG_MAX||!mask||(offset!=0xffffffffu&&offset>=text))fail("invalid function symbol");
+        if(argc>ARG_ANY||!mask||(offset!=0xffffffffu&&offset>=text))fail("invalid function symbol");
+        if(argc==ARG_ANY)argc=-1;
         int f=internal?hiddenfn((char*)p,argc,mask):funcs((char*)p,argc,mask);fm[i]=f;
         if(offset!=0xffffffffu){if(fn[f].addr>=0)failname("duplicate function definition",(char*)p);fn[f].addr=textbase+offset;}
     }
@@ -1206,7 +1298,7 @@ static void elf(void)
     if(n){byte(0x8b);byte(0x04);byte(0x24);byte(0x8b);byte(0x4c);byte(0x24);byte(4);if(n==3){byte(0x8b);byte(0x54);byte(0x24);byte(8);byte(0x52);}byte(0x51);byte(0x50);}
     call(fn[f].addr);if(n){byte(0x83);byte(0xc4);byte(n*4);}if(fini>=0){byte(0x50);call(fn[fini].addr);byte(0x58);}byte(0x89);byte(0xc3);imm(0,EXIT);trap();byte(0x0f);byte(0x0b);
     int textend=ip,dbase=(ip+4095)&~4095;
-    if(ndata&&ndata>IMAGE_MAX-dbase)fail("linked executable exceeds file limit");
+    if(ndata&&ndata-nzero>IMAGE_MAX-dbase)fail("linked executable exceeds file limit");
     for(int i=0;i<nfixups;i++){
         int at=fixups[i].at,t=fixups[i].target;
         if(fixups[i].kind>=R_DGLOBAL){uint addr;if(fixups[i].kind==R_DGLOBAL){int off=var[VAR_MAX+t].offset;if(off<0)fail("declared global not defined");addr=BASE+dbase+off;}else if(fixups[i].kind==R_DFNADDR){if(fn[t].addr<0)fail("declared function not defined");addr=BASE+fn[t].addr;}else addr=BASE+t;write32(data+at,addr+get32(data+at));}
@@ -1220,9 +1312,9 @@ static void elf(void)
     set16(40,52);set16(42,32);set16(44,ndata?2:1);
     set32(52,1);set32(60,BASE);set32(64,BASE);set32(68,textend);set32(72,textend);set32(76,5);set32(80,4096);
     if(ndata){
-        set32(84,1);set32(88,dbase);set32(92,BASE+dbase);set32(96,BASE+dbase);set32(100,ndata);set32(104,ndata);set32(108,6);set32(112,4096);
+        set32(84,1);set32(88,dbase);set32(92,BASE+dbase);set32(96,BASE+dbase);set32(100,ndata-nzero);set32(104,ndata);set32(108,6);set32(112,4096);
         while(ip<dbase)byte(0);
-        for(int i=0;i<ndata;i++)byte(data[i]);
+        for(int i=0;i<ndata-nzero;i++)byte(data[i]);
     }
 }
 static int inputfile(const char*path,uchar*buf,int cap){
@@ -1246,7 +1338,7 @@ static int objectshape(const uchar*b,int n){
     uint text=get32(b+4),ds=get32(b+8),nf=get32(b+12),ng=get32(b+16),nr=get32(b+20);
     if(text>IMAGE_MAX-HEADER||ds>DATA_MAX||ds%4||nf>FUN_MAX||ng>GLOBAL_MAX||nr>FIXUP_MAX||OH+text+ds+(nf+ng)*(width+12)+nr*RELSZ!=(uint)n)fail("invalid archive member size");
     const uchar*p=b+OH+text+ds;
-    for(uint i=0;i<nf+ng;i++,p+=(width+12)){checksymbol(p,width);uint off=get32(p+width),v=get32(p+width+4),h=get32(p+width+8);if(!h)fail("invalid archive symbol type");if(i<nf){if((v&0x7fffffffu)>ARG_MAX||(off!=0xffffffffu&&off>=text))fail("invalid archive function");}else{uint z=v&0x3fffffffu;if(z>DATA_MAX||((v&0x40000000u)&&off==0xffffffffu)||(off!=0xffffffffu&&(!z||off%4||off>ds||z>ds-off)))fail("invalid archive global");}}
+    for(uint i=0;i<nf+ng;i++,p+=(width+12)){checksymbol(p,width);uint off=get32(p+width),v=get32(p+width+4),h=get32(p+width+8);if(!h)fail("invalid archive symbol type");if(i<nf){if((v&0x7fffffffu)>ARG_ANY||(off!=0xffffffffu&&off>=text))fail("invalid archive function");}else{uint z=v&0x3fffffffu;if(z>DATA_MAX||((v&0x40000000u)&&off==0xffffffffu)||(off!=0xffffffffu&&(!z||off%4||off>ds||z>ds-off)))fail("invalid archive global");}}
     uchar *seen=calloc((text+ds+7)/8+1,1);if(!seen)fail("archive validation out of memory");
     for(uint i=0;i<nr;i++,p+=RELSZ){uint at=get32(p),k=get32(p+4),t=get32(p+8);if(k>=R_DGLOBAL){if(ds<4||at>ds-4)fail("invalid archive data relocation");}else{if(!at||text<4||at>text-4)fail("invalid archive text relocation");int op=b[OH+at-1];if(k==R_CALL?op!=0xe8:op<0xb8||op>0xbf)fail("invalid archive relocation opcode");}
         if(!((k==R_CALL||k==R_FNADDR||k==R_DFNADDR)&&t<nf)&&!((k==R_GLOBAL||k==R_DGLOBAL)&&t<ng)&&!((k==R_CODE||k==R_DCODE)&&t<text))fail("invalid archive relocation target");markreloc(seen,at+(k>=R_DGLOBAL?text:0));}
@@ -1309,7 +1401,7 @@ static int ppwidth(const char*s,int n){if(n<1)return 0;int c=*s,i=1;
  return i;}
 static void pplex(struct ppv*v,const char*s,int n,int line){int i=0,ws=0;while(i<n){if(space(s[i])||s[i]=='\v'||s[i]=='\f'){ws=1;if(s[i]=='\n')line++;i++;continue;}int z=ppwidth(s+i,n-i);pppush(v,pptok(s+i,z,ws,line));i+=z;ws=0;}}
 static int ppfind(struct ppt t){if(ppid(t))for(int i=0;i<ppnm;i++)if(ppmac[i].active&&ppiseq(t,ppmac[i].name))return i;return -1;}
-static int ppbuiltin(struct ppt t){return ppiseq(t,"__LINE__")||ppiseq(t,"__FILE__")||ppiseq(t,"__KINIX__")||ppiseq(t,"__KCC__");}
+static int ppbuiltin(struct ppt t){return ppiseq(t,"__LINE__")||ppiseq(t,"__FILE__")||ppiseq(t,"__XII__")||ppiseq(t,"__KCC__");}
 static int ppdefined(struct ppt t){return ppfind(t)>=0||ppbuiltin(t);}
 static int ppparam(struct ppm*m,struct ppt t){for(int i=0;i<m->argc;i++)if(ppiseq(t,m->args[i]))return i;return -1;}
 static void ppname(char*s,struct ppt t){if(!ppid(t)||t.n>31)pperr("invalid macro identifier");ppcopy(s,t.s,t.n);s[t.n]=0;}
@@ -1462,7 +1554,7 @@ int main(int ac,char **av)
     if(mode!=3){object=calloc(IMAGE_MAX,1);if(!object)fail("object buffer out of memory");}
     if(mode!=3&&mode!=4){image=calloc(IMAGE_MAX,1);data=calloc(DATA_MAX,1);if(!image||!data)fail("code buffer out of memory");}
     int size;const uchar*buf=image;
-    if(mode==2){inittypes();linkinputs(first,last,av);elf();size=ip;}
+    if(mode==2){inittypes();linkinputs(first,last,av);linkorder();prune(1);elf();size=ip;}
     else if(mode==4){uchar*b=malloc(IMAGE_MAX);if(!b)fail("archive out of memory");size=makearchive(first,last,av,b);buf=b;}
     else{
         inittypes();ppread(av[first],0);if(mode==3){size=ppoutn;buf=(const uchar*)ppout;if(!out)return send(1,buf,size)<0?1:0;}else{ppcopy(source,ppout,ppoutn+1);pos=begin=end=0;next();while(tok!=END)function();emitwide();if(mode==1){size=makeobj();buf=object;}else{elf();size=ip;}}

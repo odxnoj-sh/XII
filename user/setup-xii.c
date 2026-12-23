@@ -6,7 +6,7 @@ struct setup { const char *host, *user, *upass, *rpass; int may, nopass; };
 
 static void usage(void)
 {
-    put(2, "usage: setup-kinix [--wizard] [--hostname NAME] [--user NAME]\n"
+    put(2, "usage: setup-xii [--wizard] [--hostname NAME] [--user NAME]\n"
            "                   [--user-password PW] [--root-password PW]\n"
            "                   [--may] [--may-nopass]\n");
 }
@@ -114,10 +114,10 @@ static int yesno(const char *label, int def)
 static void wizard(struct setup *o)
 {
     static char host[64], user[33], upass[128], rpass[128];
-    put(1, "\nKinix installation\n\n");
+    put(1, "\nXII installation\n\n");
     for (;;) {
-        put(1, "hostname [kinix]: ");
-        if (readline(host, sizeof(host)) < 0 || !host[0]) { copytext(host, sizeof(host), "kinix"); break; }
+        put(1, "hostname [xii]: ");
+        if (readline(host, sizeof(host)) < 0 || !host[0]) { copytext(host, sizeof(host), "xii"); break; }
         if (hostok(host)) break;
         put(1, "invalid hostname\n");
     }
@@ -178,29 +178,29 @@ static int configure(struct setup *o)
         for (const char *s = o->host; *s; s++) line[n++] = *s;
         line[n++] = '\n';
         line[n] = 0;
-        if (writefile("/etc/hostname", line, 0644) < 0) { put(2, "setup-kinix: hostname failed\n"); return -1; }
+        if (writefile("/etc/hostname", line, 0644) < 0) { put(2, "setup-xii: hostname failed\n"); return -1; }
     }
     if (o->rpass) {
         char hash[160];
         if (mkhash(o->rpass, hash, sizeof(hash)) < 0 || acc_sethash("root", hash) < 0) {
-            put(2, "setup-kinix: root password failed\n"); return -1;
+            put(2, "setup-xii: root password failed\n"); return -1;
         }
     }
     if (o->user) {
         struct account a;
-        if (acc_find(o->user, ~0u, &a) == 0) { put(2, "setup-kinix: user exists\n"); return -1; }
+        if (acc_find(o->user, ~0u, &a) == 0) { put(2, "setup-xii: user exists\n"); return -1; }
         uint id = acc_nextid();
         char hash[160];
-        if (o->upass) { if (mkhash(o->upass, hash, sizeof(hash)) < 0) { put(2, "setup-kinix: password failed\n"); return -1; } }
+        if (o->upass) { if (mkhash(o->upass, hash, sizeof(hash)) < 0) { put(2, "setup-xii: password failed\n"); return -1; } }
         else { hash[0] = '*'; hash[1] = 0; }
-        if (acc_adduser(o->user, id, hash) < 0) { put(2, "setup-kinix: user failed\n"); return -1; }
+        if (acc_adduser(o->user, id, hash) < 0) { put(2, "setup-xii: user failed\n"); return -1; }
         char home[96];
         int n = 0;
         const char *prefix = "/home/";
         for (const char *s = prefix; *s; s++) home[n++] = *s;
         for (const char *s = o->user; *s; s++) home[n++] = *s;
         home[n] = 0;
-        if (S(MKDIR, home, 0755, 0) < 0) { put(2, "setup-kinix: home failed\n"); return -1; }
+        if (S(MKDIR, home, 0755, 0) < 0) { put(2, "setup-xii: home failed\n"); return -1; }
         S(CHOWN, home, id, id);
     }
     if (o->may) {
@@ -211,7 +211,7 @@ static int configure(struct setup *o)
         for (const char *s = o->user; *s; s++) conf[n++] = *s;
         conf[n++] = '\n';
         conf[n] = 0;
-        if (writefile("/etc/may.conf", conf, 0644) < 0) { put(2, "setup-kinix: may config failed\n"); return -1; }
+        if (writefile("/etc/may.conf", conf, 0644) < 0) { put(2, "setup-xii: may config failed\n"); return -1; }
     }
     S(CHMOD, "/etc/shadow", 0600, 0);
     S(CHMOD, "/bin/su", 04555, 0);
@@ -235,14 +235,15 @@ int main(int ac, char **av)
         else if (eq(av[i], "--help")) { usage(); return 0; }
         else { usage(); return 2; }
     }
-    if (o.host && !hostok(o.host)) { put(2, "setup-kinix: invalid hostname\n"); return 2; }
-    if (o.user && !nameok(o.user)) { put(2, "setup-kinix: invalid user name\n"); return 2; }
-    if (o.may && !o.user) { put(2, "setup-kinix: --may requires --user\n"); return 2; }
+    if (o.host && !hostok(o.host)) { put(2, "setup-xii: invalid hostname\n"); return 2; }
+    if (o.user && !nameok(o.user)) { put(2, "setup-xii: invalid user name\n"); return 2; }
+    if (o.may && !o.user) { put(2, "setup-xii: --may requires --user\n"); return 2; }
     if (!wizardmode && ac == 1 && S(ISATTY, 0, 0, 0) > 0) wizardmode = 1;
     if (wizardmode) wizard(&o);
     if (configure(&o) < 0) return 1;
-    if (S(INSTALL, 0, 0, 0) < 0) { put(2, "setup-kinix: failed\n"); return 1; }
-    put(1, "Kinix installed to the first IDE disk.\nReboot to start the installed system.\n");
-    S(UNLINK, "/bin/setup-kinix", 0, 0);
+    int r = S(INSTALL, 0, 0, 0);
+    if (r < 0) { put(2, r == -28 ? "setup-xii: disk too small\n" : "setup-xii: disk missing or not writable\n"); return 1; }
+    put(1, "XII installed to the first IDE disk.\nReboot to start the installed system.\n");
+    S(UNLINK, "/bin/setup-xii", 0, 0);
     return 0;
 }

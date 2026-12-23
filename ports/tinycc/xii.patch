@@ -4,7 +4,7 @@
  # endif
  #endif
  
-+#undef TCC_IS_NATIVE /* Kinix executes compiled programs through exec. */
++#undef TCC_IS_NATIVE /* XII executes compiled programs through exec. */
  #if defined CONFIG_TCC_BACKTRACE && CONFIG_TCC_BACKTRACE==0
  # undef CONFIG_TCC_BACKTRACE
  #else

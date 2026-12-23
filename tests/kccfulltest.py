@@ -55,6 +55,20 @@ WIDE=['int main(void){long long x=0x100000000LL;return '
  'x/2==0x4000000000000000ULL?42:1;}',
  'int main(void){int x=42;long long '
  'a=1;while(a){a<<=32;if(a==0x100000000LL)break;}return x;}']
+ELISION=['struct S{unsigned a[4];int b;};int main(void){struct S s={0},t={1,2,3,4,38};return s.a[0]+s.b+t.a[3]+t.b;}',
+ 'struct P{int x,y;};struct S{struct P p[2];int z;};struct S g={1,2,3,4,5},h={{{1,2},{3,4}},5};int main(void){return g.p[1].y+h.p[1].y+g.z+h.z+24;}',
+ 'int g[][2]={1,2,3,4,5};int main(void){int l[][3]={1,2,3,4};return sizeof(g)/sizeof(g[0])*10+g[2][0]+g[2][1]+sizeof(l)/sizeof(l[0])*3+l[1][0]-3;}',
+ 'struct N{char n[8];int v;};struct N t[]={"ab",10,"cd",30};int main(void){return sizeof(t)==24&&t[1].n[1]==100?t[0].v+t[1].v+2:1;}',
+ 'struct P{int x,y;};int main(void){struct P a={20,1},b={21,0};struct{struct P p,q;int r;}s={a,b,0};struct P v[]={a,b,1,2};return s.p.x+s.q.x+s.p.y+(sizeof(v)/sizeof(v[0])==4&&v[3].x==0?0:0)+v[2].x-1;}',
+ 'int a[2][3]={{1,2},3,4,5};int b[3][2]={[1]=20,21,[0]={1,}};int main(void){return a[0][1]+a[1][0]+a[1][2]+b[1][0]+b[1][1]+b[0][0]-10;}',
+ 'union U{int i;char c[4];};struct S{union U u[2];int z;};struct S s={40,1,1};int main(void){return s.u[0].i+s.u[1].i+s.z;}',
+ 'int f(void){return 6;}int main(void){int n=7,m[2][2]={n,f(),n*f(),n};return m[1][0];}']
+DECLS=['static int f(int),g(void),x=2;int y=1,h(int);int main(void){return f(g())+h(y)-1+x;}static int f(int n){return n*2;}static int g(void){return 20;}int h(int n){return n;}',
+ 'int main(void){void f(int*);int g(void);int x=0;f(&x);return x+g();}void f(int*p){*p=40;}int g(void){return 2;}',
+ 'int add(int a,int b){return a+b;}int call(void*p){int(*f)(int,int)=p;return f(40,2);}int main(void){void*p=add;'
+ 'return p==(void*)add&&call(add)==42?call(p):1;}',
+ 'void set();typedef void(*any)();any table[]={set};int got;int main(void){int g();set(&got,40);((void(*)(int*,int))table[0])(&got,got+1);'
+ 'return g()+got;}void set(int*p,int n){*p=n;}int g(){return 1;}']
 FLOAT=['int main(void){float x=2.5f;return (int)(x*16.8f);}',
  'int main(void){double x=2.5;return (int)(x*16.8);}',
  'int main(void){double x=100.5,y=58.5;return (int)(x-y);}',
@@ -150,7 +164,7 @@ def run(sanitize=False):
             return out
         def result(p,want=42):
             assert CPU((d/p).read_bytes()).run(limit=2000000)==(want,b''),p
-        for group,cases in [('wide',WIDE),('float',FLOAT),('aggregate',AGG)]:
+        for group,cases in [('wide',WIDE),('float',FLOAT),('aggregate',AGG),('declaration',DECLS),('elision',ELISION)]:
             for i,s in enumerate(cases):
                 try: result(compile(group+str(i),s))
                 except Exception as e:raise AssertionError((group,i,s)) from e
@@ -183,6 +197,12 @@ def run(sanitize=False):
             out='link'+str(i);cmd('--link',*order,'-o',out);result(out)
         t=compile('tent','int x;int main(void){return x;}',True);t2=compile('strong','int x=42;',True)
         cmd('--link',t,t2,'-o','tentative');result('tentative')
+        l=compile('live','extern int (*table[])(void);extern int big[];extern int one;int main(void){static int zero[500];big[2999]=one;return table[1]()+zero[499]+big[2999]-1;}',True)
+        k=compile('kept','int missing(void);int big[3000];int one=1;static int f(void){return 1;}static int g(void){return 42;}int dead(void){return missing();}int (*deadtable[])(void)={dead};int (*table[])(void)={f,g};',True)
+        cmd('--link',l,k,'-o','pruned');result('pruned');raw=(d/'pruned').read_bytes();filesz,memsz=struct.unpack_from('<II',raw,100)
+        assert filesz<200 and memsz>=14000,(filesz,memsz)
+        cmd('--link',compile('needs','int missing(void);int main(void){return missing();}',True),'-o','undefined',ok=False)
+        print('link-time pruning of unreachable code and data, zero data left out of the file: PASS',flush=True)
         for i,blob in enumerate((b'MXL1',b'MXL1\x01\0\0\0\xff\xff\xff\xff',(d/'first.mxa').read_bytes()+b'X')):
             (d/'bad.mxa').write_bytes(blob);cmd('--link',a,'bad.mxa','second.mxa','-o','bad'+str(i),ok=False);assert not (d/('bad'+str(i))).exists()
         cmd('--link',a,'second.mxa','-o','missing',ok=False)
@@ -217,7 +237,7 @@ def run(sanitize=False):
             want=(d/'oracle.bin').read_bytes();assert actual[:len(want)]==want,(typ,actual.hex(),want.hex())
             (d/out).unlink()
         print('114 decimal/hex floating initializer byte comparisons with GCC i386: PASS',flush=True)
-        bad=['int main(void){long double x=0;return 0;}','int main(void){int n=3;int a[n];return 0;}','struct S{int x;};int main(void){struct S a;return a+1;}','int main(void){return 0x10000000000000000ULL;}','int main(void){return sizeof(void);}','int main(void){return 1e999999;}']
+        bad=['int f();char*f(int a){return 0;}int main(void){return 0;}','int main(void){long double x=0;return 0;}','int main(void){int n=3;int a[n];return 0;}','struct S{int x;};int main(void){struct S a;return a+1;}','int main(void){return 0x10000000000000000ULL;}','int main(void){return sizeof(void);}','int main(void){return 1e999999;}']
         for i,s in enumerate(bad):compile('invalid'+str(i),s,ok=False)
         print(len(bad),'unsupported/invalid sources rejected: PASS',flush=True)
 if __name__=='__main__':

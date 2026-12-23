@@ -8,8 +8,9 @@ from install import format_minix
 dest, program, *apps = map(Path, sys.argv[1:])
 payload = program.read_bytes()
 files = {'/bin/check64': payload,
-         '/usr/share/misc/mascot-default': Path('root/usr/share/misc/mascot-default').read_bytes(), '/etc/version': b'Kinix 0.1 x86_64\n',
-         '/etc/wm.conf': Path('root/etc/wm.conf').read_bytes()}
+         '/usr/share/misc/mascot-default': Path('root/usr/share/misc/mascot-default').read_bytes(), '/etc/version': b'XII 0.1 x86_64\n',
+         '/etc/wm.conf': Path('root/etc/wm.conf').read_bytes(),
+         '/usr/share/gallant-license': Path('root/usr/share/gallant-license').read_bytes()}
 for app in apps:
     name = 'init' if app.stem=='supervisor' else app.stem
     files['/bin/'+name] = app.read_bytes()
@@ -31,5 +32,5 @@ with temp.open('w+b') as out:
     out.truncate(16*1024*1024)
     format_minix(out,0,16384,packed)
     out.seek(0)
-    out.write(b"KINIX-AMD64FS1\0\0"+bytes(1))
+    out.write(b"XII-AMD64FS1\0\0\0\0"+bytes(1))
 os.replace(temp,dest)
