@@ -19,27 +19,11 @@ yes. i changed the logo and the name for the 4th time.
 | ![wm](screenshots/wm-amd64.png) | ![wm](screenshots/wm-i686.png) |
 | ![menu](screenshots/wm-menu.png) | ![hidden](screenshots/wm-hidden-menu.png) |
 
-Run `wm` in the guest to start it. The window manager follows the rio model,
-with grey bevelled frames and the old X11 weave on the desktop. The colours,
-the wallpaper and the fonts can be changed (see below). The text console uses
+Run `wm` in the guest to start it. The colours, the wallpaper and the fonts can be changed (see below). The text console uses
 Sun Gallant too, except on i686 machines without a Bochs-style framebuffer,
 which stay in VGA text mode.
 
-Windows are created with `Super+Enter` or from the right click menu. The menu
-has New, Resize, Move, Delete and Hide, followed by any hidden windows. Every
-operation then asks for a window or a rectangle, like rio does: New sweeps
-the new window, Resize picks a window and sweeps its new shape, the others
-pick a window. Hiding keeps the window's process and terminal contents alive;
-selecting its label restores it. Another mouse button or Escape cancels.
-
-Mouse:
-
-- Button 1 selects and focuses a window and selects text. Dragging the title
-  bar moves it; dragging a border or corner resizes it.
-- Button 2 opens the text menu: snarf, paste, send and scroll.
-- Button 3 opens the menu. Move over an item and release to choose it.
-  On a border it moves the window.
-- The scroll bar works like rio's: 1 goes back, 3 forward, 2 jumps.
+Windows are created with `Super+Enter` or from the right click menu.
 
 
 Keyboard: `Super+Enter` new, `Super+Q` delete, `Super+M` hide,
