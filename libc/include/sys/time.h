@@ -7,5 +7,4 @@ int gettimeofday(struct timeval *,void *);
 int settimeofday(const struct timeval *,const void *);
 int utimes(const char *,const struct timeval *);
 int futimes(int,const struct timeval *);
-#define FD_SETSIZE 32
 #endif

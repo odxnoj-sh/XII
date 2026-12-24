@@ -1,0 +1,13 @@
+play [-v percent] file ...
+Play WAV files through the sound card, and on x86_64 also MP3, Ogg Vorbis
+and FLAC. The name - reads standard input, so
+	httpget https://example.org/a.wav | play -
+plays a file while it downloads. -v sets the volume, 100 by default.
+WAV files hold integer PCM with 8, 16, 24 or 32 bits, one to eight channels and rates from
+1000 to 192000 Hz; only the first two channels are heard.
+
+Sound needs an Intel HD Audio controller with an analog output. In QEMU add
+	-audiodev pa,id=a -device intel-hda -device hda-output,audiodev=a
+Programs write signed 16-bit little-endian stereo samples at 48000 Hz to
+/dev/audio. One program can open it at a time. About a quarter of a second is
+buffered and plays on after the program ends.

@@ -24,11 +24,11 @@
 #define SSIZE_MAX INT_MAX
 #define _POSIX_PATH_MAX 192
 #define _POSIX_NAME_MAX 31
-#define _POSIX_ARG_MAX 1536
+#define _POSIX_ARG_MAX 32768
 #define _POSIX_HOST_NAME_MAX 64
 #define _POSIX_LOGIN_NAME_MAX 32
-#define _POSIX_CHILD_MAX 48
-#define _POSIX_OPEN_MAX 32
+#define _POSIX_CHILD_MAX 128
+#define _POSIX_OPEN_MAX 64
 #define LOGIN_NAME_MAX 32
 #define HOST_NAME_MAX 64
 #define TTY_NAME_MAX 32
@@ -36,8 +36,6 @@
 #define LINK_MAX 1024
 #define MAX_CANON 255
 #define MAX_INPUT 255
-#define NAME_MAX 60
-#define PATH_MAX 192
 #define _POSIX_LINK_MAX 1024
 #define _POSIX_MAX_CANON 255
 #define _POSIX_MAX_INPUT 255
@@ -45,7 +43,7 @@
 #define _POSIX_SSIZE_MAX INT_MAX
 #define _POSIX_TTY_NAME_MAX 32
 #define _POSIX2_LINE_MAX 2048
-#define ARG_MAX 1536
-#define CHILD_MAX 48
-#define OPEN_MAX 32
+#define ARG_MAX 32768
+#define CHILD_MAX 128
+#define OPEN_MAX 64
 #endif

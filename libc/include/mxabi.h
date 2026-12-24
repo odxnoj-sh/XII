@@ -87,6 +87,7 @@
 #define MX_SYS_GETENTROPY 84
 #define MX_UTIME_NOW 1073741823U
 #define MX_UTIME_OMIT 1073741822U
+#define MX_VTKEY 8U
 struct mx_cpu_time { unsigned int self_lo,self_hi,child_lo,child_hi; };
 struct mx_statx_request { int type,mode,size,links,ino; unsigned int uid,gid; };
 struct mx_time_request { unsigned int lo,hi,ns; };

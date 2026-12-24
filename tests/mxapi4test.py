@@ -31,7 +31,7 @@ static uint input_mask,output_mask;
 static unsigned char livefp[512];
 static int deaths;
 void wakeio(void){}
-int valid(uint a,uint n,int wr){(void)wr;uint lo=(uint)(uintptr_t)stack;uint hi=lo+sizeof(stack);if(a>=lo&&a<=hi&&n<=hi-a)return 1;if(a==0x40000000||a==0x40001000)return n==1;
+int valid(unsigned long a,unsigned long n,int wr){(void)wr;uint lo=(uint)(uintptr_t)stack;uint hi=lo+sizeof(stack);if(a>=lo&&a<=hi&&n<=hi-a)return 1;if(a==0x40000000||a==0x40001000)return n==1;
 return (a==(uint)(uintptr_t)&input_action||a==(uint)(uintptr_t)&output_action)&&n==sizeof(input_action) || (a==(uint)(uintptr_t)&input_mask||a==(uint)(uintptr_t)&output_mask)&&n==4;}
 void fpsave(struct proc*p){memcpy(p->fp,livefp,512);}void fprestore(struct proc*p){memcpy(livefp,p->fp,512);}
 void fifo_cancel(struct proc*p){(void)p;}

@@ -77,7 +77,9 @@ void DG_SleepMs(uint32_t ms)
 
 uint32_t DG_GetTicksMs(void)
 {
-	return mx_monoticks() * 10;
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
 int DG_GetKey(int *pressed, unsigned char *key)
@@ -117,7 +119,7 @@ void DG_SetWindowTitle(const char *title)
 
 int main(int argc, char **argv)
 {
-	char *args[32];
+	char *args[33];
 	int iwad = 0;
 	if (argc > 29) {
 		fputs("doom: too many arguments\n", stderr);

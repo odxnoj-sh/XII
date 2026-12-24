@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SHIM = runpy.run_path(str(ROOT / 'tests/editorcompilertest.py'))['SHIM']
 HEADER = '''#include "abi.h"
-int mx_call(int,unsigned,unsigned,unsigned);
+int mx_call(int,unsigned long,unsigned long,unsigned long);
 #define S(n,a,b,c) mx_call(n,(uint)(a),(uint)(b),(uint)(c))
 #define open(p,f) S(OPEN,p,f,0)
 #define close(f) S(CLOSE,f,0,0)

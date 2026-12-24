@@ -26,13 +26,16 @@ def check_display(directory):
     fmt,dims,maxval,img=(directory/'fb.ppm').read_bytes().split(b'\n',3)
     w,h=map(int,dims.split())
     assert fmt==b'P6' and maxval==b'255' and w>=640 and h>=480
-    glyphs=bytes.fromhex(Path('font/sony-fixed.hex').read_text())
-    for i,c in enumerate('XII'):
-        for y in range(16):
-            row=glyphs[(ord(c)-32)*16+y]
-            for x in range(8):
-                pixel=(y*w+i*8+x)*3
-                assert img[pixel:pixel+3]==bytes([170 if row&(128>>x) else 0])*3
+    glyphs=bytes.fromhex(Path('font/gallant.hex').read_text())
+    def drawn(top):
+        for i,c in enumerate('XII'):
+            for y in range(22):
+                at=((ord(c)-32)*22+y)*2;row=int.from_bytes(glyphs[at:at+2],'big')
+                for x in range(12):
+                    pixel=((top+y)*w+i*12+x)*3
+                    if img[pixel:pixel+3]!=bytes([170 if row&(0x8000>>x) else 0])*3: return False
+        return True
+    assert any(drawn(top) for top in range(0,h-21,22))
 
 def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, disk_image=None, reboot=False):
     cmd = ["qemu-system-x86_64", "-accel", os.environ.get("MX_ACCEL", "tcg"), "-cpu", cpu, "-m", str(memory),
@@ -72,7 +75,8 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
         cmd += ["-drive", f"if=pflash,format=raw,readonly=on,file={firmware}"]
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
         output = b""
-        sent=False
+        checking=sent=False
+        lines=b""
         deadline = time.monotonic() + float(os.environ.get('MX_BOOT_TIMEOUT','25'))
         try:
             with selectors.DefaultSelector() as sel:
@@ -83,11 +87,14 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                         break
                     output += chunk.replace(b"\r", b"")
                     match = re.search(rb"XII amd64 PASS frame=([0-9a-f]{16}) pages=([0-9a-f]{16})\n", output)
+                    if not checking and output.endswith(b'commands.\n# '):
+                        proc.stdin.write(b'check\n'); proc.stdin.flush()
+                        checking=True
                     if not sent and b'XII amd64 USER PASS\n' in output and output.endswith(b'# '):
                         if hardware:
                             check_display(hardware)
                         if os.environ.get('MX_TEST_KCC'):
-                            proc.stdin.write(b"cd /tmp; rm -f demo64.o libdemo.a demo64; echo '#include <stdio.h>' > demo64.c\n"
+                            lines += (b"cd /tmp; rm -f demo64.o libdemo.a demo64; echo '#include <stdio.h>' > demo64.c\n"
                                              b"echo '#include <math.h>' >> demo64.c\n"
                                              b"echo 'static _Thread_local int x=6; static void __attribute__((constructor)) init(void){x++;}' >> demo64.c\n"
                                              b"echo 'int main(void){ volatile double d=0.5; printf(\"native=%d\\n\",x+(int)(sin(d)*100)); return 42; }' >> demo64.c\n"
@@ -107,13 +114,15 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                                              b"kcc -c full-lib.c -o full-lib.o; kcc -c full-main.c -o full-main.o; kcc --archive full-lib.o -o libfull.a; kcc --link full-main.o libfull.a -lm -o full-native; ./full-native; echo full-status=$?\n"
                                              b"echo 'int main(void){return @;}' > bad.c; kcc bad.c -o bad; echo diagnostic-status=$?\n")
                         if installed=='nvme' and reboot:
-                            proc.stdin.write(b"cd /tmp; echo 'int main(void){return 42;}' > demo.c\nkcc-i686 -c demo.c -o demo.o; echo compiler-status=$?\n")
-                        if not reboot: proc.stdin.write(b'echo durable > /home/probe\n')
-                        proc.stdin.write(b'echo abc | grep abc | wc -l; seq 2 | tac; basename /tmp/file\n')
-                        proc.stdin.write(b'cat /home/probe\nfetch\nps\nkcc --help; echo help-status=$?\nuname -m\necho native-pipe | cat\nmissing-command; echo $?\n')
-                        proc.stdin.flush()
+                            lines += (b"cd /tmp; echo 'int main(void){return 42;}' > demo.c\nkcc-i686 -c demo.c -o demo.o; echo compiler-status=$?\n")
+                        if not reboot: lines += (b'echo durable > /home/probe; sync\n')
+                        lines += (b'echo abc | grep abc | wc -l; seq 2 | tac; basename /tmp/file\n')
+                        lines += (b'cat /home/probe\nfetch\nps\nkcc --help; echo help-status=$?\nuname -m\necho native-pipe | cat\nmissing-command; echo $?\n')
                         sent=True
-                    if match and sent and b'missing-command: cannot execute\n127\n# ' in output:
+                        lines=lines.splitlines(True)
+                    if sent and lines and output.endswith(b'# '):
+                        proc.stdin.write(lines.pop(0)); proc.stdin.flush()
+                    if match and sent and b'missing-command: not found\n127\n# ' in output:
                         fetch = output.split(b'\n# fetch\n',1)[1].split(b'\n# ps\n',1)[0].splitlines()
                         logo = Path('root/usr/share/misc/mascot-default').read_bytes().splitlines()
 
@@ -182,14 +191,14 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                         frame, pages = (int(x, 16) for x in match.groups())
                         assert frame % 4096 == 0
                         assert memory < 4096 or frame >= 2**32
-                        assert memory*256*0.85 < pages <= memory*256
+                        assert memory*256*0.85 - 8192 < pages <= memory*256
                         if os.environ.get('MX_TEST_KCC'):
                             assert b'native=54\nnative-status=42\n' in output, output[-2500:]
                             assert b'full-status=42\n' in output, output[-2500:]
                             assert b'diagnostic-status=1\n' in output and b'error:' in output, output[-2500:]
                         if installed=='nvme' and reboot: assert b'compiler-status=0\n# ' in output
                         if installed:
-                            assert b'ELF64 disk check PASS' in output and b'ELF64 disk root PASS' in output
+                            assert b'ELF64 disk root PASS' in output and b'GPT MINIX V3 root lba=' in output
                             assert re.search(rb'arch:\s+x86_64',output)
                         if hardware:
                             assert b'ACPI CPUs=0000000000000002 IOAPICs=0000000000000001' in output

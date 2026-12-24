@@ -71,3 +71,9 @@ XII programs.  Only the curated default set is staged into `/bin`.
   daemonizing and reaps exited jobs without treating stopped jobs as done.
   It retains the upstream restricted grammar (no mixed ranges/lists, no
   special @ forms, day-of-month and weekday both must match).
+
+* `glue/touch.c` drops the time-zone adjustment of a `Z` suffix.  XII keeps
+  time in UTC and picolibc's `struct tm` has no `tm_gmtoff` or `tm_zone`.
+
+On x86_64 every command except `cols`, `getconf`, `logger`, `tftp`, `sync`,
+`ed` and `mknod` is built from here with picolibc and `user/amd64/posix.c`.

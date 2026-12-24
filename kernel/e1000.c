@@ -164,4 +164,4 @@ static int interrupt(void)
 	return rd(ICR);
 }
 
-const struct nic e1000 = { "e1000", start, send, receive, linkup, interrupt };
+const struct nic e1000 = { .name = "e1000", .start = start, .send = send, .receive = receive, .link = linkup, .interrupt = interrupt };

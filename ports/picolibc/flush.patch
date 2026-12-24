@@ -1,0 +1,34 @@
+diff -ru a/libc/stdio/bufio_exit_flush.c b/libc/stdio/bufio_exit_flush.c
+--- a/libc/stdio/bufio_exit_flush.c
++++ b/libc/stdio/bufio_exit_flush.c
+@@ -42,17 +42,8 @@
+ void
+ _bufio_exit_flush(void)
+ {
+-    for (;;) {
+-        __LIBC_LOCK();
+-        FILE                *f = __stdio_file_list;
+-        struct __file_bufio *bf = (struct __file_bufio *)f;
+-        if (bf)
+-            __stdio_file_list = bf->next;
+-        __LIBC_UNLOCK();
+-        if (!f)
+-            break;
++    for (FILE *f = __stdio_file_list; f; f = ((struct __file_bufio *)f)->next)
+         fflush(f);
+-    }
+ }
+ 
+ __attribute__((constructor)) static void
+diff -ru a/picolibc.h.in b/picolibc.h.in
+--- a/picolibc.h.in
++++ b/picolibc.h.in
+@@ -120,6 +120,8 @@
+ 
+ #cmakedefine __IO_LONG_LONG
+ 
++#define __STDIO_EXIT_FLUSH
++
+ #cmakedefine __IO_LONG_DOUBLE
+ 
+ #cmakedefine __IO_MINIMAL_LONG_LONG

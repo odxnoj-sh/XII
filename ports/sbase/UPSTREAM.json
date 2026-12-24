@@ -761,7 +761,7 @@
   "license_file": "LICENSE",
   "xii_additions": {
     "XII.md": {
-      "sha256": "d36ecb52df48d3214690bbf999a7e7e64f4a48bea62a3564d6829b675fe62649"
+      "sha256": "f261409c1dac95ddc197424baef957b91c236fe57254fd09766844c957841caa"
     },
     "glue/cron.c": {
       "sha256": "0e66d64b67922e97722f58a075813f5afdde64b42b9d20160468ac77ba77cd9b"
@@ -777,6 +777,9 @@
     },
     "glue/seq.c": {
       "sha256": "752ca001cafd58d131b125b3196c2d68d3033c938a474d5b8b48071b4cfeac3f"
+    },
+    "glue/touch.c": {
+      "sha256": "7e11b008d218714594c4ac06fe2e5d9f151685a5b90932444b34973c85d73947"
     },
     "glue/uniq.c": {
       "sha256": "428abb6bc154214cdc572f7c87d8265571fd81a70cff9512dd39337f50c6fe0d"

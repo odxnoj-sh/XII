@@ -1,13 +1,13 @@
 #include "u.h"
 #include "../font/unicode.h"
-#define WORDS 96
-#define STAGES 12
+enum { MANY = 1, ONE, PATHLEN = 192 };
 struct token {
 	char *s;
-	int op, fd, source;
+	int op, fd, source, at;
 };
-static char pool[3072], vars[20][128], *environment[21];
-static unsigned char pattern[sizeof(pool)];
+static struct token *words;
+static char *pool, **environment;
+static int wordcap, poolcap, envcap;
 static int nv, status, interrupted, errexit;
 static int scriptfd=-1,scriptargc;static char**scriptargv;
 static int operator(char c)
@@ -21,6 +21,11 @@ static int namechar(char c)
 	    || c == '_';
 }
 
+static int wild(int c)
+{
+	return c == '*' ? MANY : c == '?' ? ONE : c;
+}
+
 static int setvar(const char *s)
 {
 	int n = 0;
@@ -29,29 +34,34 @@ static int setvar(const char *s)
 			return 1;
 		n++;
 	}
-	if (!n || s[n] != '=' || len(s) >= 128)
+	if (!n || s[n] != '=')
 		return 1;
 	int i;
 	for (i = 0; i < nv; i++) {
 		int j = 0;
-		while (j < n && s[j] == vars[i][j])
+		while (j < n && s[j] == environment[i][j])
 			j++;
-		if (j == n && vars[i][j] == '=')
+		if (j == n && environment[i][j] == '=')
 			break;
 	}
-	if (i == 20)
+	char *copy = duplicate(s);
+	if (!copy || reserve(&environment, &envcap, nv + 2, sizeof(*environment)) < 0) {
+		free(copy);
 		return 1;
-	if (i == nv)
-		nv++;
-	environment[i] = vars[i];
-	for (int j = 0; (vars[i][j] = s[j]); j++);
+	}
+	env = environment;
+	if (i < nv)
+		free(environment[i]);
+	else
+		environment[++nv] = 0;
+	environment[i] = copy;
 	return 0;
 }
 
-static int tokens(char **src, struct token *t, int *end)
+static int tokens(char **src, int *end)
 {
-	char *s = *src, *d = pool, *limit = pool + sizeof(pool) - 1;
-	int n = 0;
+	char *s = *src;
+	int n = 0, d = 0;
 	*end = 0;
 	while (*s) {
 		while (*s == ' ' || *s == '\t')
@@ -63,10 +73,8 @@ static int tokens(char **src, struct token *t, int *end)
 			s += (*s == ';' || *s == '\n') ? 1 : 2;
 			break;
 		}
-		if (n >= WORDS)
+		if (reserve(&words, &wordcap, n + 1, sizeof(*words)) < 0)
 			return -1;
-
-
         int fd = -1;
         char *q = s;
         while (*q >= '0' && *q <= '9') q++;
@@ -89,10 +97,10 @@ static int tokens(char **src, struct token *t, int *end)
                     op = 'D';
                 }
             }
-            t[n++] = (struct token) { 0, op, fd, source };
+            words[n++] = (struct token) { 0, op, fd, source, 0 };
             continue;
         }
-		t[n++] = (struct token) { d, 0, 0, 0 };
+		words[n++] = (struct token) { 0, 0, 0, 0, d };
 		int quote = 0;
 		while (*s && (quote || (*s != ' ' && *s != '\t' && !operator(*s)))) {
 			char c = *s++;int expand=!quote;
@@ -110,7 +118,7 @@ static int tokens(char **src, struct token *t, int *end)
 					return -1;
 				if(quote!='"'||*s=='"'||*s=='\\'||*s=='$')c = *s++;
 			} else if (c == '$' && quote != '\'') {
-				char key[128], value[16];
+				char key[256], value[16];
 				char *v;
 				int j = 0;
 				if (*s == '?' || *s=='#' || *s=='$') {
@@ -126,7 +134,7 @@ static int tokens(char **src, struct token *t, int *end)
 				} else {
 					int brace=*s=='{';if(brace)s++;
 					while (namechar(*s)) {
-						if (j == 127)
+						if (j == 255)
 							return -1;
 						key[j++] = *s++;
 					}
@@ -134,21 +142,19 @@ static int tokens(char **src, struct token *t, int *end)
 					key[j] = 0;
 					v = j==1&&key[0]>='0'&&key[0]<='9'?(key[0]-'0'<scriptargc?scriptargv[key[0]-'0']:""):j?getenv(key):"$";
 				}
-				if (v)
-					while (*v) {
-						if (d >= limit)
-							return -1;
-						pattern[d-pool]=!quote&&(*v=='*'||*v=='?');*d++ = *v++;
-					}
+				if (v && reserve(&pool, &poolcap, d + len(v) + 2, 1) < 0)
+					return -1;
+				for (; v && *v; v++)
+					pool[d++] = quote ? *v : wild(*v);
 				continue;
 			}
-			if (d >= limit)
+			if (reserve(&pool, &poolcap, d + 2, 1) < 0)
 				return -1;
-			pattern[d-pool]=expand&&(c=='*'||c=='?');*d++ = c;
+			pool[d++] = expand ? wild(c) : c;
 		}
-		if (quote || d >= limit)
+		if (quote || reserve(&pool, &poolcap, d + 1, 1) < 0)
 			return -1;
-		*d++ = 0;
+		pool[d++] = 0;
 	}
 	if (*s == '#') {
 		while (*s && *s != '\n')
@@ -158,13 +164,15 @@ static int tokens(char **src, struct token *t, int *end)
 			s++;
 		}
 	}
+	for (int i = 0; i < n; i++)
+		if (!words[i].op)
+			words[i].s = pool + words[i].at;
 	*src = s;
 	return n;
 }
 
 struct cmd {
-	char *av[97];
-	int first, nr;
+	int av, first, nr;
 };
 static int builtin(char **v)
 {
@@ -202,67 +210,149 @@ static int redir(struct cmd *c, struct redirect *r)
     return 0;
 }
 
-static char paths[8192];static int pathused;
-static int matches(const char *p,const char *end,const char *s){
- const char *star=0,*again=0;
- while(*s){if(p<end&&pattern[p-pool]&&*p=='*'){star=++p;again=s;continue;}
- if(p<end&&((pattern[p-pool]&&*p=='?')||*p==*s)){p++;s++;continue;}
- if(!star)return 0;
- p=star;s=++again;}
- while(p<end&&pattern[p-pool]&&*p=='*')p++;
- return p==end;
+static struct cmd *cmds;
+static struct redirect *redirects;
+static char **args, **found;
+static int *pids, cmdcap, redircap, argcap, foundcap, pidcap, argcount, foundcount;
+static int addarg(char *s)
+{
+	if (reserve(&args, &argcap, argcount + 1, sizeof(*args)) < 0)
+		return -1;
+	args[argcount++] = s;
+	return 0;
 }
-static int expandpath(char **av,int *argc,char *path,int used,const char *pat,int depth){
- if(depth>=20)return -1;
- if(!*pat){struct stat st;if(stat(path,&st)<0)return 0;
- if(*argc==96||pathused+used+1>(int)sizeof(paths))return -1;
- char *d=paths+pathused;av[(*argc)++]=d;pathused+=used+1;for(int i=0;i<=used;i++)d[i]=path[i];return 0;}
- const char *end=pat;int wild=0;while(*end&&*end!='/'){wild|=pattern[end-pool];end++;}
- if(!wild){int n=end-pat+(*end=='/');if(n+used>=192)return -1;for(int j=0;j<n;j++)path[used+j]=pat[j];path[used+n]=0;return expandpath(av,argc,path,used+n,pat+n,depth+1);}
- path[used]=0;int fd=open(used?path:".",RD);if(fd<0)return 0;
- struct dirent60 d;int r=0;while(readdir(fd,&d)>0){if((d.name[0]=='.'&&*pat!='.')||!matches(pat,end,d.name))continue;
- int n=len(d.name);if(used+n+2>192){r=-1;break;}for(int j=0;j<n;j++)path[used+j]=d.name[j];if(*end)path[used+n++]='/';path[used+n]=0;
- if(expandpath(av,argc,path,used+n,end+!!*end,depth+1)<0){r=-1;break;}}
- close(fd);return r;
+static char *plain(char *s)
+{
+	for (char *p = s; *p; p++)
+		if (*p == MANY || *p == ONE)
+			*p = *p == MANY ? '*' : '?';
+	return s;
 }
-static int globword(char **av,int *argc,char *s){
- int wild=0,first=*argc;for(char*p=s;*p;p++)wild|=pattern[p-pool];
- if(wild){char path[192]={0};if(expandpath(av,argc,path,0,s,0)<0)return -1;}
- if(*argc==first){if(first==96)return -1;av[(*argc)++]=s;}
- for(int i=first+1;i<*argc;i++){char*p=av[i];int j=i;while(j>first&&cmp(av[j-1],p)>0){av[j]=av[j-1];j--;}av[j]=p;}return 0;
+static int matches(const char *p, const char *end, const char *s)
+{
+	const char *star = 0, *again = 0;
+	while (*s) {
+		if (p < end && *p == MANY) { star = ++p; again = s; continue; }
+		if (p < end && (*p == ONE || *p == *s)) { p++; s++; continue; }
+		if (!star)
+			return 0;
+		p = star;
+		s = ++again;
+	}
+	while (p < end && *p == MANY)
+		p++;
+	return p == end;
+}
+static int expandpath(char *path, int used, const char *pat)
+{
+	if (!*pat) {
+		struct stat st;
+		char *copy;
+		if (stat(path, &st) < 0)
+			return 0;
+		if (reserve(&found, &foundcap, foundcount + 1, sizeof(*found)) < 0 || !(copy = duplicate(path)))
+			return -1;
+		found[foundcount++] = copy;
+		return addarg(copy);
+	}
+	const char *end = pat;
+	int any = 0;
+	for (; *end && *end != '/'; end++)
+		any |= *end == MANY || *end == ONE;
+	if (!any) {
+		int n = end - pat + (*end == '/');
+		if (used + n >= PATHLEN)
+			return 0;
+		copybytes(path + used, pat, n);
+		path[used + n] = 0;
+		return expandpath(path, used + n, pat + n);
+	}
+	path[used] = 0;
+	int fd = open(used ? path : ".", RD), r = 0;
+	struct dirent60 d;
+	if (fd < 0)
+		return 0;
+	while (!r && readdir(fd, &d) > 0) {
+		int n = len(d.name);
+		if ((d.name[0] == '.' && *pat != '.') || !matches(pat, end, d.name) || used + n + 1 >= PATHLEN)
+			continue;
+		copybytes(path + used, d.name, n);
+		if (*end)
+			path[used + n++] = '/';
+		path[used + n] = 0;
+		r = expandpath(path, used + n, end + !!*end);
+	}
+	close(fd);
+	return r;
+}
+static int globword(char *s)
+{
+	int first = argcount;
+	for (char *p = s; *p; p++)
+		if (*p == MANY || *p == ONE) {
+			char path[PATHLEN] = "";
+			if (expandpath(path, 0, s) < 0)
+				return -1;
+			break;
+		}
+	if (argcount == first)
+		return addarg(plain(s));
+	for (int i = first + 1; i < argcount; i++) {
+		char *p = args[i];
+		int j = i;
+		for (; j > first && cmp(args[j - 1], p) > 0; j--)
+			args[j] = args[j - 1];
+		args[j] = p;
+	}
+	return 0;
+}
+static int nextcmd(int k)
+{
+	if (reserve(&cmds, &cmdcap, k + 1, sizeof(*cmds)) < 0 || reserve(&pids, &pidcap, k + 1, sizeof(*pids)) < 0)
+		return -1;
+	cmds[k] = (struct cmd) { argcount, 0, 0 };
+	return 0;
 }
 static int pipeline(struct token *t, int n)
 {
-	struct cmd cmds[STAGES] = { 0 };
-	struct redirect redirects[WORDS];
-	int k = 0, a = 0, nr = 0;pathused=0;
+	int k = 0, nr = 0;
+	while (foundcount)
+		free(found[--foundcount]);
+	argcount = 0;
+	if (nextcmd(0) < 0)
+		goto memory;
 	for (int i = 0; i < n; i++) {
 		struct cmd *c = cmds + k;
 		if (!t[i].op) {
-			if(globword(c->av,&a,t[i].s)<0){put(2,"sh: expansion too large\n");return 2;}
+			if (globword(t[i].s) < 0)
+				goto memory;
 		} else if (t[i].op == '|') {
-			if (!a || ++k == STAGES)
+			if (argcount == c->av)
 				return 2;
-			a = 0;
+			if (addarg(0) < 0 || nextcmd(++k) < 0)
+				goto memory;
 		} else {
             struct token op = t[i];
             char *path = 0;
             if (op.op != 'D') {
                 if (++i == n || t[i].op) return 2;
-                path = t[i].s;
+                path = plain(t[i].s);
             }
             if (!c->nr) c->first = nr;
+            if (reserve(&redirects, &redircap, nr + 1, sizeof(*redirects)) < 0) goto memory;
             redirects[nr++] = (struct redirect){path, op.op, op.fd, op.source};
             c->nr++;
 		}
 	}
-	if (!a)
+	if (argcount == cmds[k].av)
 		return 2;
-	if (!k && (eq(cmds->av[0], "cd") || eq(cmds->av[0], "exit") || eq(cmds->av[0], "export"))) {
+	if (addarg(0) < 0)
+		goto memory;
+	if (!k && (eq(args[0], "cd") || eq(args[0], "exit") || eq(args[0], "export"))) {
 		int save[3] = { dup(0, -1), dup(1, -1), dup(2, -1) };
 		int r = 1;
 		if (save[0] >= 0 && save[1] >= 0 && save[2] >= 0 && redir(cmds, redirects) == 0)
-			r = builtin(cmds->av);
+			r = builtin(args);
 		for (int i = 0; i < 3; i++)
 			if (save[i] >= 0) {
 				dup(save[i], i);
@@ -270,13 +360,14 @@ static int pipeline(struct token *t, int n)
 			}
 		return r;
 	}
-	int prev = -1, pids[STAGES], launched = 0, rc = 1;
+	int prev = -1, launched = 0, rc = 1;
 	S(JOBCTL, JOB_BEGIN, 0, 0);
 	for (int i = 0; i <= k; i++) {
 		int pp[2] = { -1, -1 };
 		if (i < k && S(PIPE, pp, 0, 0) < 0)
 			break;
 		int p = fork();
+		char **av = args + cmds[i].av;
 		if (!p) {
  if(scriptfd>2)close(scriptfd);
 			if (prev >= 0 && prev != 0) {
@@ -297,11 +388,11 @@ static int pipeline(struct token *t, int n)
 				put(2, "redirection failed\n");
 				exit(1);
 			}
-			int r = builtin(cmds[i].av);
+			int r = builtin(av);
 			if (r >= 0)
 				exit(r);
-			run(cmds[i].av, env);
-			put(2, cmds[i].av[0]);
+			run(av, env);
+			put(2, av[0]);
 			put(2, ": cannot execute\n");
 			exit(127);
 		}
@@ -329,22 +420,23 @@ static int pipeline(struct token *t, int n)
 		return 130;
 	}
 	return launched == k + 1 ? rc : 1;
+memory:
+	put(2, "sh: out of memory\n");
+	return 2;
 }
-
 
 static int line(char *s)
 {
 	int sep = 0;
 	interrupted = 0;
 	while (*s) {
-		struct token t[WORDS];
-		int next = 0, n = tokens(&s, t, &next);
+		int next = 0, n = tokens(&s, &next);
 		if (n < 0) {
 			status = 2;
 			return errexit;
 		}
 		if (n && !(sep == '&' && status) && !(sep == '|' && !status)) {
-			status = pipeline(t, n);
+			status = pipeline(words, n);
 			if (interrupted)
 				return errexit;
 
@@ -380,13 +472,8 @@ static int options(int ac, char **av, int *command, int *force)
 }
 
 #define PLEN 2
-#define HIST 8
-static char hist[HIST][1024];
-static int histn;
-static void hcopy(char *d, const char *s)
-{
-	while ((*d++ = *s++));
-}
+static char **hist, *input;
+static int histn, histcap, inputcap;
 static void back(int n)
 {
 	while (n-- > 0)
@@ -473,31 +560,55 @@ static void remember(const char *s)
 {
 	if (!*s)
 		return;
-	if (histn == HIST) {
-		for (int i = 1; i < HIST; i++)
-			hcopy(hist[i - 1], hist[i]);
-		histn--;
-	}
-	hcopy(hist[histn++], s);
+	if (reserve(&hist, &histcap, histn + 1, sizeof(*hist)) == 0 && (hist[histn] = duplicate(s)))
+		histn++;
 }
-static int edit(int f, char *buf)
+static int recall(const char *s)
 {
-	int n = 0, pos = 0, hindex = histn, overflow = 0, pending = 0;
+	int n = len(s);
+	if (reserve(&input, &inputcap, n + 1, 1) < 0)
+		return 0;
+	copybytes(input, s, n + 1);
+	return n;
+}
+static int insert(int n, int pos, const char *s, int size)
+{
+	if (reserve(&input, &inputcap, n + size + 1, 1) < 0)
+		return 0;
+	for (int i = n; i > pos; i--)
+		input[i + size - 1] = input[i - 1];
+	copybytes(input + pos, s, size);
+	return size;
+}
+static int typed(int n, int *pos, const char *s, int size)
+{
+	int oldcells = buf_cells(input, 0, *pos), oldend = buf_cells(input, 0, n);
+	size = insert(n, *pos, s, size);
+	*pos += size;
+	if (*pos == n + size)
+		send(1, s, size);
+	else
+		redraw(input, n + size, *pos, oldcells, oldend);
+	return n + size;
+}
+static int edit(int f)
+{
+	int n = 0, pos = 0, hindex = histn, pending = 0;
+	recall("");
 	for (;;) {
 		char c;
 		if (pending > 0) {
 			c = (char)(pending - 1);
 			pending = 0;
 		} else if (read(f, &c, 1) != 1) {
-			buf[n] = 0;
+			input[n] = 0;
 			return 0;
 		}
 		uchar k = (uchar) c;
 		if (k == '\n') {
 			put(1, "\n");
-			if(overflow){put(2,"line too long\n");status=2;return -2;}
-			buf[n] = 0;
-			remember(buf);
+			input[n] = 0;
+			remember(input);
 			return 1;
 		}
 		if (k == 3) {
@@ -509,124 +620,115 @@ static int edit(int f, char *buf)
 			if (!n)
 				return 0;
 			if (pos < n) {
-				int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
-				int len = next_cp_len(buf, pos, n);
+				int oldcells = buf_cells(input, 0, pos), oldend = buf_cells(input, 0, n);
+				int len = next_cp_len(input, pos, n);
 				for (int i = pos; i < n - len; i++)
-					buf[i] = buf[i + len];
+					input[i] = input[i + len];
 				n -= len;
-				redraw(buf, n, pos, oldcells, oldend);
+				redraw(input, n, pos, oldcells, oldend);
 			}
 			continue;
 		}
 		if (k == 8 || k == 127) {
 			if (pos) {
-				int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
-				int len = prev_cp_len(buf, pos);
+				int oldcells = buf_cells(input, 0, pos), oldend = buf_cells(input, 0, n);
+				int len = prev_cp_len(input, pos);
 				for (int i = pos - len; i < n - len; i++)
-					buf[i] = buf[i + len];
+					input[i] = input[i + len];
 				n -= len;
 				pos -= len;
-				redraw(buf, n, pos, oldcells, oldend);
+				redraw(input, n, pos, oldcells, oldend);
 			}
 			continue;
 		}
 		if (k == KEY_LEFT) {
 			if (pos) {
-				int len = prev_cp_len(buf, pos);
-				int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
+				int len = prev_cp_len(input, pos);
+				int oldcells = buf_cells(input, 0, pos), oldend = buf_cells(input, 0, n);
 				pos -= len;
-				redraw(buf, n, pos, oldcells, oldend);
+				redraw(input, n, pos, oldcells, oldend);
 			}
 			continue;
 		}
 		if (k == KEY_RIGHT) {
 			if (pos < n) {
-				int len = next_cp_len(buf, pos, n);
-				int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
+				int len = next_cp_len(input, pos, n);
+				int oldcells = buf_cells(input, 0, pos), oldend = buf_cells(input, 0, n);
 				pos += len;
-				redraw(buf, n, pos, oldcells, oldend);
+				redraw(input, n, pos, oldcells, oldend);
 			}
 			continue;
 		}
 		if (k == KEY_HOME || k == 1) {
-			int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
+			int oldcells = buf_cells(input, 0, pos), oldend = buf_cells(input, 0, n);
 			pos = 0;
-			redraw(buf, n, pos, oldcells, oldend);
+			redraw(input, n, pos, oldcells, oldend);
 			continue;
 		}
 		if (k == KEY_END || k == 5) {
-			int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
+			int oldcells = buf_cells(input, 0, pos), oldend = buf_cells(input, 0, n);
 			pos = n;
-			redraw(buf, n, pos, oldcells, oldend);
+			redraw(input, n, pos, oldcells, oldend);
 			continue;
 		}
 		if (k == KEY_DEL) {
 			if (pos < n) {
-				int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
-				int len = next_cp_len(buf, pos, n);
+				int oldcells = buf_cells(input, 0, pos), oldend = buf_cells(input, 0, n);
+				int len = next_cp_len(input, pos, n);
 				for (int i = pos; i < n - len; i++)
-					buf[i] = buf[i + len];
+					input[i] = input[i + len];
 				n -= len;
-				redraw(buf, n, pos, oldcells, oldend);
+				redraw(input, n, pos, oldcells, oldend);
 			}
 			continue;
 		}
 		if (k == KEY_UP) {
 			if (hindex > 0) {
-				int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
-				hindex--;
-				hcopy(buf, hist[hindex]);
-				n = len(buf);
-				pos = n;
-				redraw(buf, n, pos, oldcells, oldend);
+				int oldcells = buf_cells(input, 0, pos), oldend = buf_cells(input, 0, n);
+				pos = n = recall(hist[--hindex]);
+				redraw(input, n, pos, oldcells, oldend);
 			}
 			continue;
 		}
 		if (k == KEY_DOWN) {
-			int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
-			if (hindex < histn - 1) {
+			int oldcells = buf_cells(input, 0, pos), oldend = buf_cells(input, 0, n);
+			if (hindex < histn)
 				hindex++;
-				hcopy(buf, hist[hindex]);
-			} else {
-				hindex = histn;
-				buf[0] = 0;
-			}
-			n = len(buf);
-			pos = n;
-			redraw(buf, n, pos, oldcells, oldend);
+			pos = n = recall(hindex < histn ? hist[hindex] : "");
+			redraw(input, n, pos, oldcells, oldend);
 			continue;
 		}
 		if (k == 11) {
-			int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
+			int oldcells = buf_cells(input, 0, pos), oldend = buf_cells(input, 0, n);
 			n = pos;
-			redraw(buf, n, pos, oldcells, oldend);
+			redraw(input, n, pos, oldcells, oldend);
 			continue;
 		}
 		if (k == 21) {
-			int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
+			int oldcells = buf_cells(input, 0, pos), oldend = buf_cells(input, 0, n);
 			n = pos = 0;
-			redraw(buf, n, pos, oldcells, oldend);
+			redraw(input, n, pos, oldcells, oldend);
 			continue;
 		}
 		if (k == 12) {
 			put(1, "\f");
 			put(1, "# ");
-			send(1, buf, n);
-			back(buf_cells(buf, 0, pos));
+			send(1, input, n);
+			back(buf_cells(input, 0, pos));
 			continue;
 		}
 		if (k == 23) {
-			int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
+			int oldcells = buf_cells(input, 0, pos), oldend = buf_cells(input, 0, n);
 			int start = pos;
-			while (start && buf[start - 1] == ' ')
+			while (start && input[start - 1] == ' ')
 				start--;
-			while (start && buf[start - 1] != ' ')
+			while (start && input[start - 1] != ' ')
 				start--;
 			for (int i = start; i < n - (pos - start); i++)
-				buf[i] = buf[i + (pos - start)];
+				input[i] = input[i + (pos - start)];
 			n -= pos - start;
 			pos = start;
-			redraw(buf, n, pos, oldcells, oldend);
+			redraw(input, n, pos, oldcells, oldend);
 			continue;
 		}
 		if(k=='\t') k=c=' ';
@@ -651,52 +753,17 @@ static int edit(int f, char *buf)
 				valid = 0;
 			if (!valid)
 				continue;
-			if (n + slen > 1023) {
-				overflow = 1;
-				continue;
-			}
-			if (pos == n) {
-				for (int i = 0; i < slen; i++)
-					buf[n++] = seq[i];
-				pos += slen;
-				send(1, seq, slen);
-			} else {
-				int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
-				for (int i = n; i > pos; i--)
-					buf[i + slen - 1] = buf[i - 1];
-				for (int i = 0; i < slen; i++)
-					buf[pos + i] = seq[i];
-				n += slen;
-				pos += slen;
-				redraw(buf, n, pos, oldcells, oldend);
-			}
+			n = typed(n, &pos, seq, slen);
 			continue;
 		}
-		if (k >= 0x80)
-			continue;
-		if (k >= 32 && k < 127) {
-			if (n >= 1023){overflow=1;continue;}
-			if (pos == n) {
-				buf[n++] = k;
-				pos++;
-				send(1, &c, 1);
-			} else {
-				int oldcells = buf_cells(buf, 0, pos), oldend = buf_cells(buf, 0, n);
-				for (int i = n; i > pos; i--)
-					buf[i] = buf[i - 1];
-				buf[pos] = k;
-				n++;
-				pos++;
-				redraw(buf, n, pos, oldcells, oldend);
-			}
-		}
+		if (k >= 32 && k < 127)
+			n = typed(n, &pos, &c, 1);
 	}
 }
 int main(int ac, char **av)
 {
 	for (char **p = env; *p; p++)
 		setvar(*p);
-	env = environment;
 	int command, force, i = options(ac, av, &command, &force);
 	if (i < 0) {
 		put(2, "sh: invalid options or missing command\n");
@@ -715,36 +782,45 @@ int main(int ac, char **av)
 		return 1;
 	scriptfd = f;
 	int interactive = force || (i == ac && !errexit && S(ISATTY,0,0,0));
-	char buf[1024];
+	struct mxtermios raw, cooked;
+	int tty = interactive && !S(TTYGET, 0, &raw, 0);
+	if (tty) {
+		raw.lflag = 0;
+		cooked = raw;
+		cooked.lflag = 3;
+	}
 	if(interactive&&!force)S(JOBCTL,JOB_REGISTER,1,0);
 	for (;;) {
 		if (interactive) {
+			if (tty)
+				S(TTYSET, 0, &raw, 0);
 			put(1, "# ");
-			int r = edit(f, buf);
+			int r = edit(f);
 			if (r == 0)
 				return status;
-			if (r > 0)
-				line(buf);
+			if (tty)
+				S(TTYSET, 0, &cooked, 0);
+			if (r > 0) {
+				line(input);
+				if (tty && status >= 128)
+					put(1, "\033[?1049l\033[?25h\033[m");
+			}
 			continue;
 		}
-		int n = 0, overflow = 0;
-		char c = 0;
-		int r;
-		while ((r = read(f, &c, 1)) == 1) {
-			if (c == '\n')
-				break;
-			if (n == 1023)
-				overflow = 1;
-			else
-				buf[n++] = c;
+		int n = 0, r;
+		char c;
+		while ((r = read(f, &c, 1)) == 1 && c != '\n') {
+			if (reserve(&input, &inputcap, n + 2, 1) < 0) {
+				put(2, "sh: out of memory\n");
+				return 2;
+			}
+			input[n++] = c;
 		}
-		buf[n] = 0;
-		if (overflow) {
-			put(2, "line too long\n");
-			status = 2;
-			if (errexit) return status;
-		} else if (line(buf))
-			return status;
+		if (n) {
+			input[n] = 0;
+			if (line(input))
+				return status;
+		}
 		if (r != 1)
 			return status;
 	}

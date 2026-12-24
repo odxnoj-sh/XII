@@ -1,5 +1,5 @@
 help [topic]
 List installed commands and shell builtins. An asterisk marks a
 command with a manual page. In the live system, setup-xii installs
-XII to the first IDE disk. With a topic, show that manual page,
+XII to a disk. With a topic, show that manual page,
 the same as man topic.

@@ -16,15 +16,12 @@ cp ports/tinycc/config.h "$src/"
 cc=${CC:-gcc}
 headers=$($cc -print-file-name=include)
 compile() {
-    "$cc" -m64 -Os -ffreestanding -fno-pie -fno-stack-protector -ffunction-sections -fdata-sections \
+    "$cc" -m64 -Os -ftls-model=local-exec -ffreestanding -fno-pie -fno-stack-protector -ffunction-sections -fdata-sections \
         -nostdinc -isystem "$out/sysroot/include" -isystem "$headers" "$@"
 }
 compile -Dmain=tcc_main -c "$src/tcc.c" -o "$out/kcc-backend.o"
-compile -c user/amd64/crt.S -o "$out/sdk/start.o"
-compile -c user/amd64/runtime.c -o "$out/sdk/runtime.o"
-ld -r "$out/sdk/start.o" "$out/sdk/runtime.o" -o "$out/sdk/crt0.o"
-objcopy --strip-debug "$out/sysroot/lib/libc.a" "$out/sdk/libc.a"
 objcopy --strip-debug "$("$cc" -print-libgcc-file-name)" "$out/sdk/libgcc.a"
+ar t "$out/sdk/libgcc.a" | grep -E '^bid|_[sdt]d(_|\.)|(bitint|fix|fixuns)[sdt]d|(float|floatuns?)[a-z]*[sdt]d\.|bitintpow10' | xargs ar d "$out/sdk/libgcc.a"
 compile -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-s,-T,user/amd64/link.ld \
     ports/tinycc/kcc.c "$out/kcc-backend.o" "$out/sdk/crt0.o" "$out/sdk/libc.a" -lgcc -o "$out/kcc.elf.new"
 python3 -c 'import sys; f=open(sys.argv[1],"r+b"); f.seek(7); f.write(bytes((255,1)))' "$out/kcc.elf.new"

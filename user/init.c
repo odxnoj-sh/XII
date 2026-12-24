@@ -1,4 +1,5 @@
 #include "u.h"
+#include "account.h"
 
 static uint backoff(uint delay,uint elapsed,int failed)
 {
@@ -17,11 +18,36 @@ static void cooloff(uint ticks)
         S(SLEEP,left>10?10:left,0,0);
     }
 }
+static int setting(const char *key)
+{
+    char *text=readfile("/etc/wm.conf",0),*p=text,*name,*value;
+    int on=0;
+    while (text&&*p) if (confline(&p,&name,&value)>0&&eq(name,key)) on=eq(value,"yes");
+    free(text);
+    return on;
+}
+static void endsession(void)
+{
+    struct dirent60 d;
+    int f=open("/proc",RD);
+    if (f<0) return;
+    while (readdir(f,&d)>0) {
+        char dir[64],path[96],*text,*p,*line;
+        int user=0,pid=integer(d.name);
+        if (pid<=1||join(dir,sizeof(dir),"/proc",d.name)<0||join(path,sizeof(path),dir,"status")<0) continue;
+        if (!(text=p=readfile(path,0))) continue;
+        while ((line=acc_line(&p))) if (starts(line,"uid ")) user=!eq(line,"uid 0");
+        free(text);
+        if (user) S(KILL,pid,9,0);
+    }
+    close(f);
+}
 int main(int ac,char **av)
 {
     (void)ac;(void)av;
-    char *args[]={"/bin/sh",0},*environment[]={"PATH=/bin:/usr/local/bin","USER=root","SHELL=/bin/sh","HOME=/home","LANG=C","TERM=dumb","TMPDIR=/tmp",0};
+    char *environment[]={"PATH=/bin:/usr/local/bin","USER=root","SHELL=/bin/sh","HOME=/home","LANG=C","TERM=xii","TMPDIR=/tmp",0};
     uint delay=0;
+    int text=0;
     struct mxtermios baseline;
     int have_tty=S(TTYGET,0,&baseline,0)==0;
     char host[65];
@@ -35,8 +61,14 @@ int main(int ac,char **av)
         if(ok)S(HOSTNAME,host,n,1);
     }
     if(have_tty)put(1,"XII 0.1\nType help for available commands.\n");
+    struct stat st;
+    int rc=stat("/etc/rc",&st)?-1:fork();
+    if(!rc){char *startup[]={"/bin/sh","/etc/rc",0};exec(startup[0],startup,environment);exit(127);}
+    while(rc>0&&S(WAITX,-1,0,0)!=rc);
     for (;;) {
         if(have_tty){S(TTYSETPGRP,0,S(GETPID,0,0,0),0);S(TTYSET,0,&baseline,delay?2:0);}
+        int login=setting("login"),window=!text&&setting("autostart");
+        char *args[]={window?"/bin/wm":login?"/bin/login":"/bin/sh",window&&login?"--login":0,0};
         uint start=(uint)S(MONOTICKS,0,0,0);
         int p=fork();
         if (!p) {exec(args[0],args,environment);exit(127);}
@@ -44,7 +76,9 @@ int main(int ac,char **av)
         if (p>0) {
             do {child=S(WAITX,-1,&status,0);} while ((child>0 && child!=p)||child==-4);
         }
-        delay=backoff(delay,(uint)S(MONOTICKS,0,0,0)-start,p<0||child!=p||status!=0);
+        if (login) endsession();
+        text=window&&(!login||child!=p||status);
+        delay=text?0:backoff(delay,(uint)S(MONOTICKS,0,0,0)-start,p<0||child!=p||status!=0);
         if (delay) cooloff(delay);
     }
 }

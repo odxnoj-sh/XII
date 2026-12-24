@@ -14,11 +14,11 @@
 #include "netif/ethernet.h"
 #include <string.h>
 static struct netif nic;
-static const struct nic *hardware;
+static struct card { const struct nic *hw; uchar mac[6]; uint line; } cards[4], *active;
+static uint cardcount;
 static uchar frame[NIC_FRAME + 4];
 static uint rxframes, txframes, drops;
 int ethernet;
-static uint irqline = 16;
 static int rxpending;
 
 static err_t sendframe(struct netif *n, struct pbuf *p)
@@ -32,7 +32,7 @@ static err_t sendframe(struct netif *n, struct pbuf *p)
 		memset(buf + len, 0, 60 - len);
 		len = 60;
 	}
-	if (hardware->send(buf, len) < 0)
+	if (active->hw->send(buf, len) < 0)
 		return ERR_MEM;
 	txframes++;
 	return ERR_OK;
@@ -50,39 +50,71 @@ static err_t iface(struct netif *n)
 	return ERR_OK;
 }
 
-void netinit(void)
+static void attach(const struct pcidev *d)
 {
-	static const struct nic *const drivers[] = { &rtl8139, &e1000 };
-	lwip_init();
-	for (const struct pcidev *d = pcifind(0x020000, 0); d; d = pcifind(0x020000, d)) {
-		for (uint i = 0; i < 2 && !hardware; i++)
-			if (drivers[i]->start(d, nic.hwaddr) == 0)
-				hardware = drivers[i];
-		if (!hardware)
-			continue;
-		if (!netif_add(&nic, 0, 0, 0, 0, iface, ethernet_input))
-			return;
-		netif_set_default(&nic);
-		netif_set_up(&nic);
-		if (hardware->link())
-			netif_set_link_up(&nic);
-		uint line = pciread(d, 0x3c) & 255;
-		if (line >= 3 && line < 16) {
-			irqline = line;
-			ushort pic = line < 8 ? 0x21 : 0xa1;
-			out(pic, in(pic) & ~(1u << (line % 8)));
-			if (line >= 8)
-				out(0x21, in(0x21) & ~4u);
-		}
-		ethernet = 1;
+	struct card *c = cards + cardcount;
+	if (cardcount == sizeof(cards) / sizeof(*cards))
 		return;
+	for (const struct nic *const *n = nics; *n && !c->hw; n++) {
+		int used = 0;
+		for (uint i = 0; i < cardcount; i++)
+			used |= cards[i].hw == *n;
+		if (!used && (*n)->start(d, c->mac) == 0)
+			c->hw = *n;
+	}
+	if (!c->hw)
+		return;
+	cardcount++;
+	uint line = pciread(d, 0x3c) & 255;
+	if (line >= 3 && line < 16) {
+		c->line = line;
+		ushort pic = line < 8 ? 0x21 : 0xa1;
+		out(pic, in(pic) & ~(1u << (line % 8)));
+		if (line >= 8)
+			out(0x21, in(0x21) & ~4u);
 	}
 }
 
-static void drain(void)
+static void choose(void)
+{
+	struct card *best = 0;
+	for (struct card *c = cards; c < cards + cardcount && !best; c++)
+		if (c->hw->link())
+			best = c;
+	if (best == active && netif_is_link_up(&nic))
+		return;
+	if (netif_is_link_up(&nic))
+		netif_set_link_down(&nic);
+	if (best)
+		active = best;
+	memcpy(nic.hwaddr, active->mac, 6);
+	if (best)
+		netif_set_link_up(&nic);
+}
+
+void netinit(void)
+{
+	lwip_init();
+	for (uint class = 0x020000; class <= 0x028000; class += 0x8000)
+		for (const struct pcidev *d = pcifind(class, 0); d; d = pcifind(class, d))
+			attach(d);
+	if (!cardcount)
+		return;
+	active = cards;
+	if (!netif_add(&nic, 0, 0, 0, 0, iface, ethernet_input))
+		return;
+	netif_set_default(&nic);
+	netif_set_up(&nic);
+	ethernet = 1;
+	choose();
+}
+
+void netdrain(void)
 {
 	int n = 0;
-	for (int packet = 0; packet < 32 && (n = hardware->receive(frame)); packet++) {
+	if (!ethernet)
+		return;
+	for (int packet = 0; packet < PBUF_POOL_SIZE && (n = active->hw->receive(frame)); packet++) {
 		struct pbuf *p = n > 0 ? pbuf_alloc(PBUF_RAW, n, PBUF_POOL) : 0;
 		if (!p) {
 			drops++;
@@ -98,8 +130,9 @@ static void drain(void)
 
 void netirq(uint line)
 {
-	if (line == irqline && hardware->interrupt())
-		drain();
+	for (struct card *c = cards; c < cards + cardcount; c++)
+		if (line && c->line == line && c->hw->interrupt() && c == active)
+			netdrain();
 }
 
 void netpoll(void)
@@ -111,14 +144,12 @@ void netpoll(void)
 	if (!ethernet)
 		return;
 	if (ticks % 10 == 0) {
-		int up = hardware->link();
-		if (up && !netif_is_link_up(&nic))
-			netif_set_link_up(&nic);
-		else if (!up && netif_is_link_up(&nic))
-			netif_set_link_down(&nic);
+		for (struct card *c = cards; c < cards + cardcount; c++)
+			c->hw->interrupt();
+		choose();
 	}
-	if (irqline == 16 || rxpending || ticks % 10 == 0)
-		drain();
+	if (!active->line || rxpending || ticks % 10 == 0)
+		netdrain();
 }
 
 struct conn {
@@ -127,20 +158,55 @@ struct conn {
 	struct tcp_pcb *t;
 	struct udp_pcb *u;
 	struct raw_pcb *r;
-	struct pbuf *pending;
+	struct inflow in;
 	ip_addr_t peer;
 	ushort port, seq;uint senttick,rtt,ttl;
 };
 static struct conn con[NETSLOTS];
+
+void inflow_add(struct inflow *q, struct pbuf *p)
+{
+	struct pbuf *last = q->count ? q->part[(q->head + q->count - 1) % INFLOW_PARTS] : 0;
+	if (last && last->tot_len + p->tot_len <= 0xffff)
+		pbuf_cat(last, p);
+	else
+		q->part[(q->head + q->count++) % INFLOW_PARTS] = p;
+}
+
+uint inflow_take(struct inflow *q, char *d, uint n)
+{
+	struct pbuf **p = q->part + q->head;
+	if (n > (*p)->tot_len)
+		n = (*p)->tot_len;
+	pbuf_copy_partial(*p, d, n, 0);
+	*p = pbuf_free_header(*p, n);
+	if (!*p) {
+		q->head = (q->head + 1) % INFLOW_PARTS;
+		q->count--;
+	}
+	return n;
+}
+
+uint inflow_drop(struct inflow *q)
+{
+	uint n = 0;
+	for (; q->count; q->count--) {
+		n += q->part[q->head]->tot_len;
+		pbuf_free(q->part[q->head]);
+		q->head = (q->head + 1) % INFLOW_PARTS;
+	}
+	return n;
+}
+
 static void received(void *arg, struct udp_pcb *u, struct pbuf *p, const ip_addr_t *ip, u16_t port)
 {
 	struct conn *c = arg;
 	(void) u;
-	if (c->pending || !ip_addr_cmp(ip, &c->peer) || port != c->port) {
+	if (c->in.count || !ip_addr_cmp(ip, &c->peer) || port != c->port) {
 		pbuf_free(p);
 		return;
 	}
-	c->pending = p;
+	inflow_add(&c->in, p);
 	wakeio();
 }
 
@@ -151,10 +217,8 @@ static err_t tcpin(void *arg, struct tcp_pcb *t, struct pbuf *p, err_t e)
 	(void) e;
 	if (!p)
 		c->eof = 1;
-	else if (c->pending)
-		pbuf_cat(c->pending,p);
 	else
-		c->pending = p;
+		inflow_add(&c->in, p);
 	wakeio();
 	return ERR_OK;
 }
@@ -208,8 +272,8 @@ static u8_t echo(void *arg, struct raw_pcb *r, struct pbuf *p, const ip_addr_t *
 	uint ttl=pbuf_get_at(p,8);
 	if (pbuf_remove_header(p, off))
 		return 0;
-	if (!inet_chksum_pbuf(p) && !c->pending){c->ttl=ttl;c->rtt=ticks-c->senttick;
-		c->pending = p;}
+	if (!inet_chksum_pbuf(p) && !c->in.count){c->ttl=ttl;c->rtt=ticks-c->senttick;
+		inflow_add(&c->in, p);}
 	else
 		pbuf_free(p);
 	wakeio();
@@ -240,8 +304,7 @@ static void disconnect(struct conn *c)
 		udp_remove(c->u);
 	if (c->r)
 		raw_remove(c->r);
-	if (c->pending)
-		pbuf_free(c->pending);
+	inflow_drop(&c->in);
 	memset(c, 0, sizeof(*c));
 }
 
@@ -287,7 +350,7 @@ static void addr(struct buf *b, const ip_addr_t *ip)
 
 const char *netdriver(void)
 {
-	return hardware->name;
+	return active->hw->name;
 }
 
 void netinfo(struct buf *b)
@@ -295,7 +358,7 @@ void netinfo(struct buf *b)
 	field(b, "interfaces", ethernet);
 	if (ethernet) {
 		word(b, "driver ");
-		word(b, hardware->name);
+		word(b, active->hw->name);
 		word(b, "\n");
 		field(b, "rx_frames", rxframes);
 		field(b, "tx_frames", txframes);
@@ -386,25 +449,19 @@ static int data(struct conn *c, int wr, char *d, uint n)
 {
 	if (!c || !c->state || c->state < 0)
 		return -1;
-	if (c->state == 1 || (!wr && !c->pending && !c->eof)) {
+	if (c->state == 1 || (!wr && !c->in.count && !c->eof)) {
 		if ((int) (ticks - c->deadline) >= 0)
 			return -1;
 		return netwait(c);
 	}
 	if (!wr) {
-		if (!c->pending)
+		if (!c->in.count)
 			return 0;
-		uint m = c->pending->tot_len;
-		if (n > m)
-			n = m;
-		pbuf_copy_partial(c->pending, d, n, 0);
-		if (c->kind == NTCP) {
-			c->pending = pbuf_free_header(c->pending,n);
-			if(c->t)tcp_recved(c->t,n);
-		} else {
-			pbuf_free(c->pending);
-			c->pending = 0;
-		}
+		n = inflow_take(&c->in, d, n);
+		if (c->kind != NTCP)
+			inflow_drop(&c->in);
+		else if (c->t)
+			tcp_recved(c->t, n);
 		c->deadline = ticks + 1000;
 		return n;
 	}
@@ -412,6 +469,8 @@ static int data(struct conn *c, int wr, char *d, uint n)
 		return -1;
 	if (c->t) {
 		uint m = tcp_sndbuf(c->t);
+		if (m > 0xffff)
+			m = 0xffff;
 		if (n > m)
 			n = m;
 		if (!n)
@@ -452,6 +511,25 @@ static int data(struct conn *c, int wr, char *d, uint n)
 	return n;
 }
 
+const struct nic *netwifi(void)
+{
+	for (struct card *c = cards; c < cards + cardcount; c++)
+		if (c->hw->text)
+			return c->hw;
+	return 0;
+}
+
+static int copyout(const char *text, uint len, char *d, uint n, int *pos)
+{
+	if ((uint) *pos >= len)
+		return 0;
+	if (n > len - *pos)
+		n = len - *pos;
+	memcpy(d, text + *pos, n);
+	*pos += n;
+	return n;
+}
+
 int netio(int id, int slot, int wr, char *d, uint n, int *pos)
 {
 	int f = id >= NEND ? (id - NEND) % NFIELDS : -1;
@@ -461,13 +539,17 @@ int netio(int id, int slot, int wr, char *d, uint n, int *pos)
 	if (f == NDATA)
 		return data(c, wr, d, n);
 	if (wr) {
-		char s[128];
+		char s[256];
 		if (n >= sizeof(s))
 			return -1;
 		memcpy(s, d, n);
 		s[n] = 0;
 		if (n && s[n - 1] == '\n')
 			s[n - 1] = 0;
+		if (id == NWIFI) {
+			int rc = netwifi()->control(s);
+			return rc ? rc : (int) n;
+		}
 		if(id==NIP&&eq(s,"release")){dhcp_release_and_stop(&nic);netif_set_addr(&nic,IP4_ADDR_ANY4,IP4_ADDR_ANY4,IP4_ADDR_ANY4);dns_setserver(0,IP_ADDR_ANY);}
 		else if (id == NIP && eq(s, "dhcp")) {
 			if ((dhcp_supplied_address(&nic)?dhcp_renew(&nic):dhcp_start(&nic)) != ERR_OK)
@@ -502,6 +584,10 @@ int netio(int id, int slot, int wr, char *d, uint n, int *pos)
 			return -1;
 		return n;
 	}
+	if (id == NWIFI) {
+		static char list[8192];
+		return copyout(list, netwifi()->text(list, sizeof(list)), d, n, pos);
+	}
 	char text[256];
 	struct buf b = { text, 0, sizeof(text) };
 	if (id == NADDR) {
@@ -514,7 +600,7 @@ int netio(int id, int slot, int wr, char *d, uint n, int *pos)
 		}
 	} else if (id == NSTATS) {
 		netinfo(&b);
-	} else if(id==NTYPE){word(&b,"ethernet");} else if (id == NSTATUS) {
+	} else if(id==NTYPE){word(&b,active->hw->text?"wifi":"ethernet");} else if (id == NSTATUS) {
 		word(&b, netif_is_link_up(&nic) ? "link up" : "link down");
 		struct dhcp *lease=netif_dhcp_data(&nic);
 		int state=lease?lease->state:DHCP_STATE_OFF;
@@ -544,11 +630,5 @@ int netio(int id, int slot, int wr, char *d, uint n, int *pos)
 	} else
 		return -1;
 	word(&b, "\n");
-	if (*pos >= b.n)
-		return 0;
-	if (n > (uint) (b.n - *pos))
-		n = b.n - *pos;
-	memcpy(d, text + *pos, n);
-	*pos += n;
-	return n;
+	return copyout(text, b.n, d, n, pos);
 }

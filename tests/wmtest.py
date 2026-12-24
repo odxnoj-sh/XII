@@ -92,7 +92,7 @@ class Driver:
             + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
 
 def title(d, x, y, active):
-    return d.pixel(x, y) == (BLACK if active else WHITE)
+    return all(abs(got - (0 if active else 170)) < 4 for got in d.pixel(x, y))
 
 def geometry(d, want):
     d.moveto(639, 479)
@@ -106,42 +106,49 @@ def graphical(Guest, tmp, ram, save=None):
             m = dict(line.split() for line in vm.cmd('mem').splitlines())
             f = dict(line.split() for line in vm.cmd('cat /kern/files').splitlines())
             return m['allocated'], f.get('open_files'), f.get('pipes'), len(vm.cmd('ls /proc').splitlines())
-        before = resources()
-        vm.p.stdin.write(b'wm --defaults -r 640x480 -s 1\n'); vm.p.stdin.flush()
-        time.sleep(1.2)
-        d = Driver(vm, save)
+        vm.cmd('for i in 1 2 3 4 5 6 7 8; do ls -lR /usr >/dev/null; done')
+        for used in 'warm', 'counted':
+            before = resources()
+            vm.p.stdin.write(b'wm --defaults -r 640x480 -s 1\n'); vm.p.stdin.flush()
+            time.sleep(1.2)
+            d = Driver(vm, save)
+            if used == 'warm':
+                for _ in range(9):
+                    d.sendkey('meta_l-ret'); time.sleep(.2)
+                d.sendkey('meta_l-shift-q'); time.sleep(1.2)
+                vm.prompt()
 
-        assert title(d, 300, 5, True), 'initial window is not active'
-        assert d.pixel(600, 400) == WHITE, 'desktop is not empty white'
+        assert title(d, 300, 33, True), 'initial window is not active'
+        assert d.region(600, 400, 4, 4).count(WHITE) == 12, 'desktop is not the light weave'
         assert d.ink(312, 232, 20, 20) > 8, 'kitty paw cursor not drawn'
 
         d.sendkey('meta_l-q'); time.sleep(.5)
-        assert d.pixel(300, 5) == WHITE, 'closed window left pixels'
+        assert d.ink(0, 0, 300, 200) == 0, 'closed window left pixels'
         d.capture('wm-empty')
 
         d.sendkey('meta_l-ret'); time.sleep(.8)
         d.sendkey('meta_l-ret'); time.sleep(.8)
-        assert title(d, 316, 21, False), 'first new window should be inactive'
-        assert title(d, 332, 37, True), 'top window should be active'
+        assert title(d, 300, 58, False), 'first new window should be inactive'
+        assert title(d, 300, 83, True), 'top window should be active'
         d.capture('wm-overlap')
 
-        d.moveto(100, 21); d.btn('left', True); d.btn('left', False); time.sleep(.4)
-        assert title(d, 316, 21, True), 'click did not focus the lower window'
+        d.moveto(100, 60); d.btn('left', True); d.btn('left', False); time.sleep(.4)
+        assert title(d, 300, 58, True), 'click did not focus the lower window'
         d.capture('wm-active')
 
-        before_a = d.region(20, 30, 200, 80)
-        before_b = d.region(402, 40, 12, 120)
+        before_a = d.region(68, 76, 200, 80)
+        before_b = d.region(440, 110, 12, 120)
         d.type('echo one\n'); time.sleep(.5)
-        assert d.region(20, 30, 200, 80) != before_a, 'typing did not reach the active window'
-        assert d.region(402, 40, 12, 120) == before_b, 'typing leaked into the inactive window'
+        assert d.region(68, 76, 200, 80) != before_a, 'typing did not reach the active window'
+        assert d.region(440, 110, 12, 120) == before_b, 'typing leaked into the inactive window'
 
-        d.moveto(405, 100); d.btn('left', True); d.btn('left', False); time.sleep(.4)
-        assert title(d, 332, 37, True), 'clicking the visible strip did not focus'
-        before_a = d.region(20, 30, 12, 120)
-        before_b = d.region(36, 46, 200, 80)
+        d.moveto(445, 150); d.btn('left', True); d.btn('left', False); time.sleep(.4)
+        assert title(d, 300, 83, True), 'clicking the visible strip did not focus'
+        before_a = d.region(52, 110, 12, 120)
+        before_b = d.region(93, 101, 200, 80)
         d.type('echo two\n'); time.sleep(.5)
-        assert d.region(36, 46, 200, 80) != before_b, 'typing did not reach the newly active window'
-        assert d.region(20, 30, 12, 120) == before_a, 'typing leaked into the previous window'
+        assert d.region(93, 101, 200, 80) != before_b, 'typing did not reach the newly active window'
+        assert d.region(52, 110, 12, 120) == before_a, 'typing leaked into the previous window'
 
         d.moveto(590, 300)
         d.btn('right', True); time.sleep(.4)
@@ -149,11 +156,11 @@ def graphical(Guest, tmp, ram, save=None):
         d.btn('right', False); time.sleep(.3)
 
         d.menu_cancel(590, 300, 2)
-        assert title(d, 332, 37, True), 'menu cancel changed focus'
+        assert title(d, 300, 83, True), 'menu cancel changed focus'
 
         d.sendkey('meta_l-q'); time.sleep(.6)
         d.sendkey('meta_l-q'); time.sleep(.6)
-        assert d.pixel(300, 5) == WHITE and d.pixel(316, 21) == WHITE, 'windows not deleted'
+        assert d.ink(0, 0, 300, 200) == 0, 'windows not deleted'
 
         d.menu(590, 300, 0)
         d.drag(450, 50, 450, 50)
@@ -166,7 +173,7 @@ def graphical(Guest, tmp, ram, save=None):
         geometry(d, (100, 500, 100, 400))
 
         d.type('echo touch /tmp/sent\n'); time.sleep(.5)
-        d.drag(112, 148, 112, 166)
+        d.drag(118, 153, 118, 171)
         d.capture('wm-selection')
         d.menu(300, 200, 2, 'middle'); time.sleep(.5)
         d.menu(590, 300, 1); d.click(300, 250, 'right')
@@ -187,7 +194,7 @@ def graphical(Guest, tmp, ram, save=None):
         d.moveto(639, 479)
         d.capture('wm-resized')
         d.menu(300, 25, 4); d.click(300, 250, 'right')
-        assert d.pixel(500, 25) == WHITE, 'hidden window still drawn'
+        assert d.ink(480, 22, 40, 20) == 0, 'hidden window still drawn'
         d.moveto(590, 300)
         d.btn('right', True); time.sleep(.4)
         d.capture('wm-hidden-menu')
@@ -195,7 +202,7 @@ def graphical(Guest, tmp, ram, save=None):
         d.menu(590, 300, 5); time.sleep(.5)
         assert title(d, 500, 25, True), 'restored window missing or inactive'
         d.menu(300, 25, 3); d.click(300, 250, 'right')
-        assert d.pixel(500, 25) == WHITE, 'deleted window still drawn'
+        assert d.ink(480, 22, 40, 20) == 0, 'deleted window still drawn'
 
         for _ in range(3):
             d.sendkey('meta_l-ret'); time.sleep(.6)
@@ -218,7 +225,7 @@ def apexed(Guest, tmp, ram, save=None):
         time.sleep(1.3)
         d = Driver(vm, save)
         def cell(cx, cy):
-            return (12 + cx * 8 + 4, 21 + cy * 18 + 9)
+            return (43 + cx * 8 + 4, 51 + cy * 18 + 9)
         d.type('cd /tmp\n'); time.sleep(.4)
         d.type('apex apex.txt\n'); time.sleep(1.5)
         d.moveto(*cell(0, 2)); d.btn('left', True); d.btn('left', False); time.sleep(.4)
@@ -282,7 +289,7 @@ def resolutions(Guest, tmp, save=None):
             assert img[-3:] == WHITE, 'desktop does not reach the last pixel'
             d.moveto(w - 1, h - 1)
             d.moveto(0, 0)
-            assert title(d, min(300, w - 10), 5, True)
+            assert title(d, 300, 35 * (1 if scale == '1' or w < 1920 and scale == 'auto' else 2), True)
             d.capture(f'wm-{w}x{h}-{scale}')
             d.sendkey('meta_l-shift-q'); time.sleep(1.0)
             vm.prompt()

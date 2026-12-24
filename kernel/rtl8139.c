@@ -112,4 +112,4 @@ static int interrupt(void)
 	return status;
 }
 
-const struct nic rtl8139 = { "rtl8139", start, send, receive, linkup, interrupt };
+const struct nic rtl8139 = { .name = "rtl8139", .start = start, .send = send, .receive = receive, .link = linkup, .interrupt = interrupt };

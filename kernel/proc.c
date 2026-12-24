@@ -3,8 +3,8 @@ struct proc procs[NP], *cur;
 uint ticks, irqs[16], calls[NSYS], switches, uptime_seconds;
 static uint second_ticks;
 static int nextpid = 1;
-static char args[2][MAXARG][MAXSTR];
-static int argc[2];
+static char argtext[ARGTEXT], *args[2][MAXARG];
+static int argc[2], argused;
 struct elf {
 	uchar ident[16];
 	ushort type, machine;
@@ -22,6 +22,8 @@ static char *phys(struct proc *p, uint va)
 static int vector(uint v, int which)
 {
 	argc[which] = 0;
+	if (!which)
+		argused = 0;
 	if (!v)
 		return 0;
 	for (int i = 0; i <= MAXARG; i++) {
@@ -31,20 +33,26 @@ static int vector(uint v, int which)
 		v += 4;
 		if (!s)
 			return 0;
-		if (i == MAXARG || ustr(s, args[which][i], MAXSTR) < 0)
+		if (i == MAXARG || ustr(s, argtext + argused, ARGTEXT - argused) < 0)
 			return -1;
+		args[which][i] = argtext + argused;
+		argused += len(args[which][i]) + 1;
 		argc[which]++;
 	}
 	return -1;
 }
 
+static void unhold(struct proc *p)
+{
+	for (int i = 0; i < NP; i++)
+		if (procs[i].heldby == p->pid) {
+			procs[i].heldby = 0;
+			*(procs[i].state == STOPPED ? &procs[i].stopped_from : &procs[i].state) = RUN;
+		}
+}
+
 static int load(struct proc *p, const char *path)
 {
-	int chars = 0;
-	for (int i = 0; i < argc[0]; i++)
-		chars += len(args[0][i]) + 1;
-	if (chars > (int)sizeof(p->args))
-		return -7;
 	int id = lookup(path);
 	struct elf h;
 	struct phdr ph;
@@ -94,7 +102,8 @@ static int load(struct proc *p, const char *path)
 		goto bad;
 	for (uint va = TOP - 16 * PAGE; va < TOP; va += PAGE)
 		if (map(t, va, 1) < 0){error=-12;goto bad;}
-	uint sp = TOP, ptr[2][MAXARG + 1], vec[2];
+	static uint ptr[2][MAXARG + 1];
+	uint sp = TOP, vec[2];
 	for (int k = 0; k < 2; k++) {
 		for (int i = 0; i < argc[k]; i++) {
 			int n = len(args[k][i]) + 1;
@@ -119,6 +128,7 @@ static int load(struct proc *p, const char *path)
 	*(uint *)phys(t, sp) = argc[0];
 	activate(0);
 	drop(p);
+	unhold(p);
 	p->brkbase=BASE;for(int j=0;j<USER_PAGES-17;j++)if(userpte(t,j))p->brkbase=BASE+(j+1)*PAGE;p->brkend=p->brkbase;
 	p->pd = t->pd;
 	p->pt = t->pt;
@@ -162,7 +172,7 @@ static struct proc *slot(void)
 	return 0;
 }
 
-static int clone(void)
+static int clone(int lend)
 {
 	if(cur->jobactive && cur->cancelled) return -1;
 	struct proc *p = slot();
@@ -170,12 +180,10 @@ static int clone(void)
 		return -1;
 	if (space(p) < 0)
 		goto bad;
-	for (int i = 0; i < USER_PAGES; i++)
-		if (userpte(cur,i)) {
-			if (map(p, BASE + i * PAGE, userpte(cur,i) & 2) < 0)
-				goto bad;
-			memcpy(phys(p, BASE + i * PAGE), phys(cur, BASE + i * PAGE), PAGE);
-		}
+	int shared = share(p, cur, lend);
+	activate(cur);
+	if (shared < 0)
+		goto bad;
 	inherit(p, cur);
 	p->brkbase=cur->brkbase;p->brkend=cur->brkend;
 	p->parent = cur->pid;
@@ -196,6 +204,10 @@ static int clone(void)
 	copy(p->args, cur->args, sizeof(p->args));
 	tracefork(p->pid);
 	event(TFORK, p->pid, 0, 0, 0);
+	if (lend) {
+		cur->heldby = p->pid;
+		cur->state = HELD;
+	}
 	return p->pid;
       bad:drop(p);
 	unproc(p->pid);
@@ -208,6 +220,11 @@ void wakeio(void)
 	for (int i = 0; i < NP; i++)
 		if (procs[i].state == BLOCK && procs[i].wakeio)
 			procs[i].state = RUN;
+}
+
+int curpid(void)
+{
+	return cur ? cur->pid : 0;
 }
 
 int retry(void)
@@ -242,6 +259,7 @@ static void die(struct proc *p, int rc)
 	if (p == cur)
 		activate(0);
 	drop(p);
+	unhold(p);
 	for (int i = 0; i < NP; i++)
 		if (procs[i].parent == p->pid)
 			procs[i].parent = 1;
@@ -255,7 +273,7 @@ static void die(struct proc *p, int rc)
 
 
 
-static int live(struct proc *p){return p->state==RUN||p->state==BLOCK||p->state==STOPPED;}
+static int live(struct proc *p){return p->state==RUN||p->state==BLOCK||p->state==HELD||p->state==STOPPED;}
 static int canceljob(struct proc *leader,int closing){
  if(!closing&&!leader->jobactive)return 0;
  int id=leader->pid,rc=closing?143:130;
@@ -338,7 +356,7 @@ void procinit(void)
 	cur->umask = 022;
 	rootfds(cur);
 	argc[0] = 1;
-	copy(args[0][0], "/bin/init", MAXSTR);
+	args[0][0] = "/bin/init";
 	if (load(cur, "/bin/init") < 0)
 		panic("init ELF");
 	kstack((uint)(cur->stack + 1536));
@@ -637,9 +655,9 @@ static int dispatch(int op, uint a, uint b, uint c)
 	char path[PATH];
 	switch (op) {
 	case JOBCTL: return jobctl(a,b);
-	case INSTALL: return installrun();
+	case INSTALL: return cur->uid ? -1 : installrun(a,b,c);
 	case FORK:
-		return clone();
+		return clone(a == 1);
 	case EXEC: {
 		if (ustr(a, path, PATH) < 0 || vector(b, 0) < 0 || vector(c, 1) < 0)
 			return -1;
@@ -739,6 +757,7 @@ struct frame *trap(struct frame *f)
 			ticks++;
             fsclocktick();
             netpoll();
+            audiotick();
             serialpoll();
             for (int i=0;i<NP;i++) {
                 struct proc *p=procs+i;
@@ -808,6 +827,8 @@ struct frame *trap(struct frame *f)
 		uint addr = 0;
 		if (v == 14) {
 			asm volatile ("mov %%cr2,%0":"=r" (addr));
+			if ((f->error & 3) == 3 && ownpage(addr))
+				return f;
 			event(TFAULT, addr, f->error, f->eip, 0);
 		}
 		die(cur, 128 + v);

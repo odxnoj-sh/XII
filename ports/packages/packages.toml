@@ -1,0 +1,1424 @@
+[source.ncurses]
+url = "https://ftp.gnu.org/gnu/ncurses/ncurses-6.5.tar.gz"
+sha256 = "136d91bc269a9a5785e5f9e980bc76ab57428f604ce3e5a5a90cebc767971cc6"
+prepare = '''
+cat "$PORTS/xii.terminfo" >>misc/terminfo.src
+mkdir obj && cd obj
+../configure --host=x86_64-elf --build=x86_64-linux-gnu BUILD_CC="$HOSTCC" CFLAGS=-Os --prefix="$PREFIX" \
+    --without-ada --without-cxx --without-cxx-binding --without-manpages --without-progs --without-tests --without-debug \
+    --without-shared --without-tack --enable-widec --disable-database --disable-home-terminfo --disable-big-core \
+    --enable-overwrite --with-fallbacks=xii,xterm-256color,xterm,linux,vt100
+make -C ncurses fallback.c
+make -j4 libs
+cp lib/*.a "$PREFIX/lib/"
+for name in curses eti form menu ncurses_dll panel term termcap unctrl; do cp "include/$name.h" "$PREFIX/include/"; done
+ln -sf curses.h "$PREFIX/include/ncurses.h"
+for name in form menu ncurses panel; do ln -sf "lib${name}w.a" "$PREFIX/lib/lib$name.a"; done
+ln -sf libncursesw.a "$PREFIX/lib/libcurses.a"
+ln -sf libncursesw.a "$PREFIX/lib/libtinfo.a"
+'''
+
+[source.byacc]
+url = "https://invisible-island.net/archives/byacc/byacc-20241231.tgz"
+sha256 = "192c2fae048d4e7f514ba451627f9c4e612765099f819c19191f9fde3e609673"
+version = "2.0.20241231"
+license = "public-domain"
+notice = ["README"]
+prepare = '''
+mkdir host && cd host
+CC="$HOSTCC" CPPFLAGS= LDFLAGS= ../configure
+make -j4
+cp yacc "$PREFIX/bin/yacc"
+'''
+
+[source.words]
+url = "https://raw.githubusercontent.com/dolph/dictionary/master/enable1.txt"
+sha256 = "3f16130220645692ed49c7134e24a18504c2ca55b3c012f7290e3e77c63b1a89"
+single = "words"
+version = "1.0.0"
+license = "public-domain"
+notice = ["$PORTS/words.txt"]
+
+[package.words]
+source = "words"
+about = "ENABLE English word list"
+test = ["grep -c zebra /usr/local/share/words", "^[1-9]"]
+data = true
+build = 'cp words "$OUT/words"'
+
+[source.bsdgames]
+url = "https://deb.debian.org/debian/pool/main/b/bsdgames/bsdgames_2.17.orig.tar.gz"
+sha256 = "066f924aef6c1c5ea946f588e36f303021f5dfc093944738f025d8edbc6fff60"
+version = "2.17.0"
+license = "BSD"
+notice = ["COPYING"]
+needs = ["ncurses", "byacc", "words"]
+flags = ["-Iinclude", "-include", "$PORTS/bsdgames.h"]
+libs = ["-lncurses"]
+files = {}
+prepare = '''
+host="-w -fcommon -fpermissive -Dlint -include $PORTS/bsdgames-host.h -I$PWD/include"
+sed 's:@quiz_dir@:/usr/share/quiz:' quiz/datfiles/index.in >quiz/index
+rm -rf include
+mkdir -p include/sys
+echo '#include <endian.h>' >include/sys/endian.h
+echo '#include <termios.h>' >include/sys/ttydefaults.h
+for file in $(find . -name pathnames.h.in) boggle/boggle/bog.h.in; do
+    sed -e 's:@pager@:/bin/more:' -e 's:@hangman_wordsfile@:/usr/local/share/words:' \
+        -e 's:@quiz_dir@:/usr/share/quiz:' -e 's:@atc_dir@:/usr/share/atc:' -e 's:@fortune_dir@:/usr/share/fortunes:' \
+        -e 's:@phantasia_dir@:/var/games:' -e 's:@sail_dir@:/tmp:' -e 's:@hack_dir@:/var/games/hack:' \
+        -e 's:@boggle_dir@:/usr/share/boggle:' -e 's:@gamesdir@:/usr/local/bin:' -e 's:@\([a-z]*\)_\([a-z]*\)file@:/var/games/\1.\2:' "$file" >"${file%.in}"
+done
+(cd adventure && "$HOSTCC" $host -include "$PORTS/adventure.h" setup.c -o setup && ./setup glorkz >data.c && rm setup.c)
+(cd monop && "$HOSTCC" $host initdeck.c -o initdeck && ./initdeck cards.inp cards.pck)
+(cd atc && "$YACC" -d grammar.y && mv y.tab.c grammar.c && mv y.tab.h grammar.h)
+"$HOSTCC" $host fortune/strfile/strfile.c -o strfile
+for name in fortunes startrek zippy limerick; do cat fortune/datfiles/$name; done >fortune.txt
+./strfile fortune.txt
+"$HOSTCC" $host -Iboggle/boggle boggle/mkdict/mkdict.c -o mkdict
+"$HOSTCC" $host -Iboggle/boggle boggle/mkindex/mkindex.c -o mkindex
+./mkdict <../words/words >dictionary
+./mkindex <dictionary >dictindex
+cd phantasia
+sed 's:/var/games/::' pathnames.h >host.h
+sed 's/pathnames.h/host.h/' setup.c >host.c
+"$HOSTCC" $host host.c phantglobs.c -lm -o setup
+./setup -m monsters.asc
+'''
+
+[package.tetris]
+source = "bsdgames"
+about = "The classic falling blocks game"
+test = ["tetris", "   ", "!", "q", "\n", "Your score"]
+compile = ["tetris/*.c"]
+[package.worm]
+source = "bsdgames"
+about = "Growing worm game"
+test = ["worm", "lll", "!", "^C", "Worm"]
+compile = ["worm/*.c"]
+[package.worms]
+source = "bsdgames"
+about = "Animated worms on the terminal"
+test = ["worms", "", "!", "^C", "O"]
+compile = ["worms/*.c"]
+[package.snake]
+source = "bsdgames"
+about = "Collect money while a snake chases you"
+test = ["snake", "ll", "!", "^C", "\\$"]
+compile = ["snake/snake/*.c"]
+libs = ["-lncurses", "-lm"]
+[package.robots]
+source = "bsdgames"
+about = "Outrun and crash the robots"
+test = ["robots", "ll", "!", "^C", "Score"]
+compile = ["robots/*.c"]
+flags = ["-DFANCY", "-DMAX_PER_UID=5"]
+[package.adventure]
+source = "bsdgames"
+about = "The original cave text adventure"
+test = ["adventure", "no\n", "east\n", "quit\n", "yes\n", "building"]
+compile = ["adventure/*.c"]
+flags = ["-include", "$PORTS/adventure.h"]
+[package.battlestar]
+source = "bsdgames"
+about = "Tropical space text adventure"
+test = ["battlestar", "look\n", "quit\n", "tower|world|luxurious"]
+compile = ["battlestar/*.c", "lib/fgetln.c"]
+[package.arithmetic]
+source = "bsdgames"
+about = "Simple arithmetic quiz"
+test = ["arithmetic -r 5", "1\n", "^C", "What|Right"]
+compile = ["arithmetic/*.c"]
+[package.backgammon]
+source = "bsdgames"
+about = "Backgammon against the computer"
+test = ["backgammon -n -pb", "!", "^C", "to play red"]
+compile = ["backgammon/backgammon/*.c", "backgammon/common_source/*.c"]
+flags = ["-Ibackgammon/common_source", "-DV7", '-DEXEC_PATH="/usr/local/bin/backgammon"', '-DTEACH_PATH="/usr/local/bin/teachgammon"']
+[package.teachgammon]
+source = "bsdgames"
+about = "Learn to play backgammon"
+test = ["teachgammon", "!", "^C", "rules consist"]
+compile = ["backgammon/teachgammon/*.c", "backgammon/common_source/*.c"]
+flags = ["-Ibackgammon/common_source", "-DV7", '-DEXEC_PATH="/usr/local/bin/backgammon"', '-DTEACH_PATH="/usr/local/bin/teachgammon"']
+[package.banner]
+source = "bsdgames"
+about = "Print a large vertical banner"
+test = ["banner -w 30 X", "##"]
+compile = ["banner/*.c"]
+[package.bcd]
+source = "bsdgames"
+about = "Print text as punched cards"
+test = ["bcd hi", "]888"]
+compile = ["bcd/*.c"]
+[package.caesar]
+source = "bsdgames"
+about = "Decrypt Caesar ciphers"
+test = ["echo uryyb | caesar 13", "hello"]
+compile = ["caesar/*.c"]
+libs = ["-lm"]
+[package.canfield]
+source = "bsdgames"
+about = "Canfield solitaire with betting"
+test = ["canfield", "n\n", "!", "q\n", "n\n", "Canfield"]
+compile = ["canfield/canfield/*.c"]
+[package.cribbage]
+source = "bsdgames"
+about = "Cribbage card game"
+test = ["cribbage", "n\n", "!", "^C", "Long"]
+compile = ["cribbage/*.c"]
+[package.factor]
+source = "bsdgames"
+about = "Factor numbers into primes"
+test = ["factor 1984 9999999967", "1984: 2 2 2 2 2 2 31"]
+compile = ["factor/*.c", "primes/pr_tbl.c"]
+flags = ["-Iprimes"]
+[package.primes]
+source = "bsdgames"
+about = "List prime numbers"
+test = ["primes 100 130", "101\n103\n107\n109\n113\n127"]
+compile = ["primes/*.c"]
+[package.fish]
+source = "bsdgames"
+about = "Go Fish card game"
+test = ["fish", "n\n", "^D", "Your hand is"]
+compile = ["fish/*.c"]
+files = {"/var/games/fish.instr" = "fish/fish.instr"}
+[package.gomoku]
+source = "bsdgames"
+about = "Five in a row"
+test = ["gomoku", "\n", "!", "^C", "Black moves first"]
+compile = ["gomoku/*.c"]
+[package.hangman]
+source = "bsdgames"
+about = "Guess the word"
+test = ["hangman", "e", "a", "!", "^C", "Guessed"]
+deps = "words>=1.0.0"
+compile = ["hangman/*.c"]
+[package.mille]
+source = "bsdgames"
+about = "Mille Bornes card game"
+test = ["mille", "!", "^C", "y", "HAND"]
+compile = ["mille/*.c"]
+without = ["mille/table.c"]
+[package.monop]
+source = "bsdgames"
+about = "Monopoly for several players"
+test = ["monop", "2\n", "ann\n", "bob\n", "quit\n", "y\n", "ann"]
+compile = ["monop/*.c"]
+without = ["monop/initdeck.c", "monop/malloc.c"]
+files = {"/var/games/monop.cards" = "monop/cards.pck"}
+[package.morse]
+source = "bsdgames"
+about = "Print text as Morse code"
+test = ["morse sos", "dit dit dit"]
+compile = ["morse/*.c"]
+[package.number]
+source = "bsdgames"
+about = "Write numbers in English words"
+test = ["number 1984", "one thousand"]
+compile = ["number/*.c"]
+[package.phantasia]
+source = "bsdgames"
+about = "Fantasy role playing game"
+test = ["phantasia", "!", "^C", "P h a n t a s i a"]
+compile = ["phantasia/*.c"]
+without = ["phantasia/map.c", "phantasia/setup.c", "phantasia/host.c"]
+libs = ["-lncurses", "-lm"]
+files = {"/var/games/gold" = "phantasia/gold", "/var/games/lastdead" = "phantasia/lastdead", "/var/games/mess" = "phantasia/mess", "/var/games/monsters" = "phantasia/monsters", "/var/games/motd" = "phantasia/motd", "/var/games/void" = "phantasia/void"}
+[package.pig]
+source = "bsdgames"
+about = "Translate text to Pig Latin"
+test = ["echo hello world | pig", "ellohay orldway"]
+compile = ["pig/*.c"]
+[package.pom]
+source = "bsdgames"
+about = "Show the phase of the moon"
+test = ["pom", "Moon"]
+compile = ["pom/*.c"]
+libs = ["-lm"]
+[package.ppt]
+source = "bsdgames"
+about = "Print text as paper tape"
+test = ["ppt hi", "oo o"]
+compile = ["ppt/*.c"]
+[package.quiz]
+source = "bsdgames"
+about = "Random knowledge quiz"
+test = ["quiz europe capital", "\n", "\n", "^C", "\\?"]
+compile = ["quiz/*.c", "lib/fgetln.c"]
+files = {"/usr/share/quiz/index" = "quiz/index", "/usr/share/quiz/africa" = "quiz/datfiles/africa", "/usr/share/quiz/america" = "quiz/datfiles/america", "/usr/share/quiz/areas" = "quiz/datfiles/areas", "/usr/share/quiz/arith" = "quiz/datfiles/arith", "/usr/share/quiz/asia" = "quiz/datfiles/asia", "/usr/share/quiz/babies" = "quiz/datfiles/babies", "/usr/share/quiz/bard" = "quiz/datfiles/bard", "/usr/share/quiz/chinese" = "quiz/datfiles/chinese", "/usr/share/quiz/collectives" = "quiz/datfiles/collectives", "/usr/share/quiz/ed" = "quiz/datfiles/ed", "/usr/share/quiz/elements" = "quiz/datfiles/elements", "/usr/share/quiz/europe" = "quiz/datfiles/europe", "/usr/share/quiz/flowers" = "quiz/datfiles/flowers", "/usr/share/quiz/greek" = "quiz/datfiles/greek", "/usr/share/quiz/inca" = "quiz/datfiles/inca", "/usr/share/quiz/latin" = "quiz/datfiles/latin", "/usr/share/quiz/locomotive" = "quiz/datfiles/locomotive", "/usr/share/quiz/midearth" = "quiz/datfiles/midearth", "/usr/share/quiz/morse" = "quiz/datfiles/morse", "/usr/share/quiz/mult" = "quiz/datfiles/mult", "/usr/share/quiz/murders" = "quiz/datfiles/murders", "/usr/share/quiz/poetry" = "quiz/datfiles/poetry", "/usr/share/quiz/posneg" = "quiz/datfiles/posneg", "/usr/share/quiz/pres" = "quiz/datfiles/pres", "/usr/share/quiz/province" = "quiz/datfiles/province", "/usr/share/quiz/seq-easy" = "quiz/datfiles/seq-easy", "/usr/share/quiz/seq-hard" = "quiz/datfiles/seq-hard", "/usr/share/quiz/sexes" = "quiz/datfiles/sexes", "/usr/share/quiz/sov" = "quiz/datfiles/sov", "/usr/share/quiz/spell" = "quiz/datfiles/spell", "/usr/share/quiz/state" = "quiz/datfiles/state", "/usr/share/quiz/trek" = "quiz/datfiles/trek", "/usr/share/quiz/ucc" = "quiz/datfiles/ucc"}
+[package.rain]
+source = "bsdgames"
+about = "Animated raindrops"
+test = ["rain", "", "!", "^C", "O"]
+compile = ["rain/*.c"]
+[package.random]
+source = "bsdgames"
+about = "Pick random lines or numbers"
+test = ["seq 5 | random -f /dev/stdin 1 || true", ""]
+compile = ["random/*.c"]
+[package.sail]
+source = "bsdgames"
+about = "Naval battles under sail"
+test = ["sail", "!", "^C", "Scenario number"]
+compile = ["sail/*.c"]
+libs = ["-lncurses", "-lm"]
+[package.trek]
+source = "bsdgames"
+about = "Star Trek strategy game"
+test = ["trek", "s\n", "n\n", "x\n", "srscan\n", "terminate\n", "n\n", "[Ss]tardate"]
+compile = ["trek/*.c"]
+libs = ["-lm"]
+[package.wump]
+source = "bsdgames"
+about = "Hunt the Wumpus"
+test = ["wump", "n\n", "^C", "cave"]
+compile = ["wump/*.c"]
+files = {"/var/games/wump.info" = "wump/wump.info"}
+[package.fortune]
+source = "bsdgames"
+about = "Print a random saying"
+test = ["fortune -s", "\\w"]
+compile = ["fortune/fortune/*.c"]
+flags = ["-Ifortune/strfile", "-DHAVE_REGCOMP", "-D__linux__"]
+files = {"/usr/share/fortunes/fortunes" = "fortune.txt", "/usr/share/fortunes/fortunes.dat" = "fortune.txt.dat"}
+[package.boggle]
+source = "bsdgames"
+about = "Find words in a grid of letters"
+test = ["boggle", " ", "!", "^C", "to begin"]
+compile = ["boggle/boggle/*.c"]
+flags = ["-DNEW_STYLE"]
+files = {"/usr/share/boggle/dictionary" = "dictionary", "/usr/share/boggle/dictindex" = "dictindex", "/usr/share/boggle/helpfile" = "boggle/boggle/helpfile"}
+[package.atc]
+source = "bsdgames"
+about = "Air traffic controller"
+test = ["atc -g default", "!", "^C", "Ed James"]
+compile = ["atc/*.c", "$ROOT/ports/packages/atc-lex.c"]
+flags = ["-DBSD", "-Iatc"]
+libs = ["-lncurses", "-lm"]
+files = {"/usr/share/atc/Atlantis" = "atc/games/Atlantis", "/usr/share/atc/Game_List" = "atc/games/Game_List", "/usr/share/atc/Killer" = "atc/games/Killer", "/usr/share/atc/OHare" = "atc/games/OHare", "/usr/share/atc/Tic-Tac-Toe" = "atc/games/Tic-Tac-Toe", "/usr/share/atc/airports" = "atc/games/airports", "/usr/share/atc/box" = "atc/games/box", "/usr/share/atc/crosshatch" = "atc/games/crosshatch", "/usr/share/atc/crossover" = "atc/games/crossover", "/usr/share/atc/default" = "atc/games/default", "/usr/share/atc/easy" = "atc/games/easy", "/usr/share/atc/game_2" = "atc/games/game_2", "/usr/share/atc/game_3" = "atc/games/game_3", "/usr/share/atc/game_4" = "atc/games/game_4", "/usr/share/atc/novice" = "atc/games/novice", "/usr/share/atc/two-corners" = "atc/games/two-corners"}
+
+[source.nbsdgames]
+url = "https://codeload.github.com/abakh/nbsdgames/tar.gz/600fc8b5606d8848fe180fa7ed4e1c769bce5a73"
+sha256 = "faac5d5ac1835e6b5854fb6093be3b466e0d9de1f74266649a07750ca544ee8f"
+version = "5.0.0"
+license = "CC0-1.0"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+flags = ['-DSCORES_DIR="/var/games"', "-DNO_MOUSE"]
+libs = ["-lncurses", "-lm"]
+files = {}
+
+[package.jewels]
+source = "nbsdgames"
+about = "Gem matching puzzle"
+test = ["jewels", "\n", "\n", "!", "^C", "Rotate"]
+compile = ["src/jewels.c"]
+
+[package.sudoku]
+source = "nbsdgames"
+about = "Sudoku number puzzle"
+test = ["sudoku", "\n", "\n", "!", "^C", "Solved:"]
+compile = ["src/sudoku.c"]
+
+[package.mines]
+source = "nbsdgames"
+about = "Minesweeper"
+test = ["mines", "\n", "\n", "!", "^C", "Flags:"]
+compile = ["src/mines.c"]
+
+[package.reversi]
+source = "nbsdgames"
+about = "Reversi against the computer"
+test = ["reversi", "\n", "\n", "!", "^C", "EVERSI"]
+compile = ["src/reversi.c"]
+
+[package.checkers]
+source = "nbsdgames"
+about = "Checkers against the computer"
+test = ["checkers", "\n", "\n", "!", "^C", "HECKERS"]
+compile = ["src/checkers.c"]
+
+[package.battleship]
+source = "nbsdgames"
+about = "Battleship against the computer"
+test = ["battleship", "\n", "\n", "!", "^C", "patrol boat"]
+compile = ["src/battleship.c"]
+
+[package.rabbithole]
+source = "nbsdgames"
+about = "Find the way through a maze"
+test = ["rabbithole", "\n", "\n", "!", "^C", "Carrots"]
+compile = ["src/rabbithole.c"]
+
+[package.sos]
+source = "nbsdgames"
+about = "SOS letter game"
+test = ["sos", "\n", "\n", "!", "^C", "Blue plays"]
+compile = ["src/sos.c"]
+
+[package.pipes]
+source = "nbsdgames"
+about = "Connect the pipes"
+test = ["pipes", "\n", "\n", "!", "^C", "IPES"]
+compile = ["src/pipes.c"]
+
+[package.fifteen]
+source = "nbsdgames"
+about = "Fifteen sliding puzzle"
+test = ["fifteen", "\n", "\n", "!", "^C", "IFTEEN"]
+compile = ["src/fifteen.c"]
+
+[package.memoblocks]
+source = "nbsdgames"
+about = "Memory matching blocks"
+test = ["memoblocks", "\n", "\n", "!", "^C", "LOCKS"]
+compile = ["src/memoblocks.c"]
+
+[package.fisher]
+source = "nbsdgames"
+about = "Catch fish with a hook"
+test = ["fisher", "\n", "\n", "!", "^C", ";&"]
+compile = ["src/fisher.c"]
+
+[package.muncher]
+source = "nbsdgames"
+about = "Pac-Man style chase"
+test = ["muncher", "\n", "\n", "!", "^C", "UNCHER"]
+compile = ["src/muncher.c"]
+
+[package.miketron]
+source = "nbsdgames"
+about = "Light cycle duel"
+test = ["miketron", "\n", "\n", "!", "^C", "PSE"]
+compile = ["src/miketron.c"]
+
+[package.redsquare]
+source = "nbsdgames"
+about = "Conway life based puzzle"
+test = ["redsquare", "\n", "\n", "!", "^C", "##"]
+compile = ["src/redsquare.c"]
+
+[package.darrt]
+source = "nbsdgames"
+about = "Dart throwing game"
+test = ["darrt", "\n", "\n", "!", "^C", "\\$\\$"]
+compile = ["src/darrt.c"]
+
+[package.snakeduel]
+source = "nbsdgames"
+about = "Two snakes, one arena"
+test = ["snakeduel", "\n", "\n", "!", "^C", "Game over"]
+compile = ["src/snakeduel.c"]
+
+[package.tugow]
+source = "nbsdgames"
+about = "Tug of war reaction game"
+test = ["tugow", "\n", "\n", "!", "^C", "Type!"]
+compile = ["src/tugow.c"]
+
+[package.revenge]
+source = "nbsdgames"
+about = "Block pushing with revenge"
+test = ["revenge", "\n", "\n", "!", "^C", "Score:"]
+compile = ["src/revenge.c"]
+
+[package.trsr]
+source = "nbsdgames"
+about = "Treasure hunt in a grid"
+test = ["trsr", "\n", "\n", "!", "^C", "Percent's Turn"]
+compile = ["src/trsr.c"]
+
+[package.sjump]
+source = "nbsdgames"
+about = "Jumping solitaire"
+test = ["sjump", "\n", "\n", "!", "^C", "xxxx"]
+compile = ["src/sjump.c"]
+
+[package.scissor]
+source = "nbsdgames"
+about = "Cut the paper game"
+test = ["scissor", "\n", "\n", "!", "^C", "##|OO"]
+compile = ["src/scissor.c"]
+
+[source.vitetris]
+url = "https://codeload.github.com/vicgeralds/vitetris/tar.gz/refs/tags/v0.59.1"
+sha256 = "699443df03c8d4bf2051838c1015da72039bbbdd0ab0eede891c59c840bdf58d"
+version = "0.59.1"
+license = "BSD-2-Clause"
+notice = ["licence.txt"]
+
+[package.vitetris]
+source = "vitetris"
+about = "Tetris with levels, two players and scores"
+test = ["vitetris", "", "\\r", "!", "^C", "Game|TETRIS|vitetris"]
+build = '''
+./configure CC="$CC" CFLAGS="$CFLAGS" LDFLAGS= --without-x --without-allegro --without-joystick --without-network --disable-curses --disable-xlib
+make -j4 CC="$CC"
+cp tetris "$OUT/vitetris"
+'''
+
+[source.twenty48]
+url = "https://codeload.github.com/mevdschee/2048.c/tar.gz/6e6255cb27a3bc296f8bb418bb80bf6fce625525"
+sha256 = "74ba3d34f6d71c07831b99b27e81494cc63b937778bd9db57a7046b82e6cd896"
+version = "1.0.0"
+license = "MIT"
+notice = ["LICENSE"]
+
+[package.twenty48]
+source = "twenty48"
+about = "Join the numbers up to 2048"
+test = ["twenty48", "a", "d", "!", "q", "y", "2048"]
+compile = ["2048.c"]
+
+[source.greed]
+url = "http://www.catb.org/~esr/greed/greed-4.3.tar.gz"
+sha256 = "8ea3b9a22e9cf3789a9103d38ac0bf88fd6179763fffe36e3b607946b7449acf"
+version = "4.3.0"
+license = "BSD-2-Clause"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.greed]
+source = "greed"
+about = "Eat as much of the board as you can"
+test = ["greed", "l", "!", "q", "y", "Score"]
+compile = ["greed.c"]
+flags = ['-DSCOREFILE="/var/games/greed.hs"', '-DRELEASE="4.3"']
+files = {}
+libs = ["-lncurses"]
+
+[source.sl]
+url = "https://codeload.github.com/mtoyoda/sl/tar.gz/refs/tags/5.02"
+sha256 = "1e5996757f879c81f202a18ad8e982195cf51c41727d3fea4af01fdcbbb5563a"
+version = "5.2.0"
+license = "sl"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+
+[package.sl]
+source = "sl"
+about = "Steam locomotive for mistyped ls"
+test = ["sl", "", "!", "oOO|O"]
+compile = ["sl.c"]
+libs = ["-lncurses"]
+
+[source.nyancat]
+url = "https://codeload.github.com/klange/nyancat/tar.gz/refs/tags/1.5.2"
+sha256 = "88cdcaa9c7134503dd0364a97fa860da3381a09cb555c3aae9918360827c2032"
+version = "1.5.2"
+license = "NCSA"
+notice = ["src/nyancat.c"]
+
+[package.nyancat]
+source = "nyancat"
+about = "Animated rainbow cat"
+test = ["nyancat", "", "!", "^C", "nyaned"]
+compile = ["src/nyancat.c"]
+
+[source.cmatrix]
+url = "https://codeload.github.com/abishekvashok/cmatrix/tar.gz/refs/tags/v2.0"
+sha256 = "ad93ba39acd383696ab6a9ebbed1259ecf2d3cf9f49d6b97038c66f80749e99a"
+version = "2.0.0"
+license = "GPL-3.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+prepare = "touch config.h"
+
+[package.cmatrix]
+source = "cmatrix"
+about = "Falling green characters"
+test = ["cmatrix", "", "!", "q", "[A-Za-z]"]
+compile = ["cmatrix.c"]
+flags = ['-DVERSION="2.0"', "-DHAVE_NCURSES_H", "-DHAVE_UNISTD_H", "-DHAVE_TERMIOS_H", "-DHAVE_CURS_SET", "-DHAVE_USE_DEFAULT_COLORS", "-DHAVE_RESIZETERM", "-DHAVE_WRESIZE", "-include", "sys/ioctl.h"]
+libs = ["-lncurses"]
+
+[source.ttyclock]
+url = "https://codeload.github.com/xorg62/tty-clock/tar.gz/refs/tags/v2.3"
+sha256 = "343e119858db7d5622a545e15a3bbfde65c107440700b62f9df0926db8f57984"
+version = "2.3.0"
+license = "BSD-3-Clause"
+notice = ["ttyclock.c"]
+needs = ["ncurses"]
+
+[package.tty-clock]
+source = "ttyclock"
+about = "Large digital clock"
+test = ["tty-clock -c", "", "!", "q", "20[2-9]"]
+compile = ["ttyclock.c"]
+libs = ["-lncurses"]
+
+[source.figlet]
+url = "https://codeload.github.com/cmatsuoka/figlet/tar.gz/refs/tags/2.2.5"
+sha256 = "4d366c4a618ecdd6fdb81cde90edc54dbff9764efb635b3be47a929473f13930"
+version = "2.2.5"
+license = "BSD-3-Clause"
+notice = ["LICENSE"]
+
+[package.figlet]
+source = "figlet"
+about = "Large letters from ordinary text"
+test = ["figlet XII", "\\| \\|"]
+compile = ["figlet.c", "zipio.c", "crc.c", "inflate.c", "utf8.c"]
+flags = ['-DDEFAULTFONTFILE="standard"']
+[package.figlet.files]
+"fonts/banner.flf" = "fonts/banner.flf"
+"fonts/big.flf" = "fonts/big.flf"
+"fonts/block.flf" = "fonts/block.flf"
+"fonts/bubble.flf" = "fonts/bubble.flf"
+"fonts/digital.flf" = "fonts/digital.flf"
+"fonts/ivrit.flf" = "fonts/ivrit.flf"
+"fonts/lean.flf" = "fonts/lean.flf"
+"fonts/mini.flf" = "fonts/mini.flf"
+"fonts/script.flf" = "fonts/script.flf"
+"fonts/shadow.flf" = "fonts/shadow.flf"
+"fonts/slant.flf" = "fonts/slant.flf"
+"fonts/small.flf" = "fonts/small.flf"
+"fonts/smscript.flf" = "fonts/smscript.flf"
+"fonts/smshadow.flf" = "fonts/smshadow.flf"
+"fonts/smslant.flf" = "fonts/smslant.flf"
+"fonts/standard.flf" = "fonts/standard.flf"
+"fonts/term.flf" = "fonts/term.flf"
+
+[source.nudoku]
+url = "https://codeload.github.com/jubalh/nudoku/tar.gz/refs/tags/5.0.0"
+sha256 = "ba60a99c9832b5c950a00a0a9d1e0938fddf2cef32765bca18041e770afc3c4a"
+version = "5.0.0"
+license = "GPL-3.0"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+
+[package.nudoku]
+source = "nudoku"
+about = "Sudoku generator and solver"
+test = ["nudoku", "S", "!", "Q", "nudoku"]
+compile = ["src/main.c", "src/sudoku.c"]
+flags = ['-DVERSION="5.0.0"', '-DPACKAGE="nudoku"', '-DLOCALEDIR="/usr/share/locale"']
+libs = ["-lncurses"]
+
+[source.empire]
+url = "http://www.catb.org/~esr/vms-empire/vms-empire-1.16.tar.gz"
+sha256 = "cdec3ce496fb612481aecdd36def4d9f05cdd51275d66a0ba2b7f2c5c6f4a31c"
+version = "1.16.0"
+license = "GPL-2.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.empire]
+source = "empire"
+about = "Conquer the world against the computer"
+test = ["empire", "", "!", "^C", "EMPIRE|Empire|Turn"]
+compile = ["*.c"]
+libs = ["-lncurses"]
+
+[source.curseofwar]
+url = "https://codeload.github.com/a-nikolaev/curseofwar/tar.gz/refs/tags/v1.3.0"
+sha256 = "2a90204d95a9f29a0e5923f43e65188209dc8be9d9eb93576404e3f79b8a652b"
+version = "1.3.0"
+license = "GPL-3.0"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+
+[package.curseofwar]
+source = "curseofwar"
+about = "Fast real-time strategy game"
+test = ["curseofwar", "", "!", "q", "q", "Gold"]
+compile = ["*.c"]
+without = ["main-sdl.c", "output-sdl.c"]
+flags = ['-DVERSION="1.3.0"', '-DINSTALL_DATA="/usr/share/curseofwar/"', "-include", "netinet/in.h"]
+libs = ["-lncurses", "-lm"]
+
+[source.zork1]
+url = "https://raw.githubusercontent.com/historicalsource/zork1/97b7b3d68c075dd9af7da499c3e9690ada3471fd/COMPILED/zork1.z3"
+sha256 = "37084966477dff679282de42974b2077156b1bd68fad92a65d4ea94d8eb64d79"
+single = "zork1.z3"
+[source.zork2]
+url = "https://raw.githubusercontent.com/historicalsource/zork2/3da9661098809788a99cef00f00c865c6c204f96/COMPILED/zork2.z3"
+sha256 = "3ae7d5558943e9721f3e4b273c8a7faec1a03a604e1ae4ee1cde472c21cb24ac"
+single = "zork2.z3"
+[source.zork3]
+url = "https://raw.githubusercontent.com/historicalsource/zork3/3ec9ed412b5f3cafe65d83c727d07db1fe4a86a8/COMPILED/zork3.z3"
+sha256 = "b637a242865d059890184164ce8dec28554cc80901dcbf26c740b2d1ed0d4eb8"
+single = "zork3.z3"
+
+[source.mojozork]
+url = "https://codeload.github.com/icculus/mojozork/tar.gz/ff7e00742a00acec8e175ddefb97520fb270df2d"
+sha256 = "44d9512bde049318e7431d3494e986725cadac2ab6e0b8c82858645c723651a8"
+version = "1.0.0"
+license = "Zlib AND MIT"
+notice = ["LICENSE.txt", "$PORTS/zork.txt"]
+needs = ["zork1", "zork2", "zork3"]
+prepare = "sed -i 's/\"zork1.dat\"/STORY/' mojozork.c"
+
+[package.zork1]
+source = "mojozork"
+about = "Zork I: The Great Underground Empire"
+test = ["zork1", "open mailbox\n", "quit\n", "y\n", "leaflet"]
+compile = ["mojozork.c"]
+flags = ['-DSTORY="/usr/share/zork1.z3"']
+files = {"/usr/share/zork1.z3" = "../zork1/zork1.z3"}
+[package.zork2]
+source = "mojozork"
+about = "Zork II: The Wizard of Frobozz"
+test = ["zork2", "look\n", "quit\n", "y\n", "barrow|Barrow"]
+compile = ["mojozork.c"]
+flags = ['-DSTORY="/usr/share/zork2.z3"']
+files = {"/usr/share/zork2.z3" = "../zork2/zork2.z3"}
+[package.zork3]
+source = "mojozork"
+about = "Zork III: The Dungeon Master"
+test = ["zork3", "look\n", "quit\n", "y\n", "stair|Stair"]
+compile = ["mojozork.c"]
+flags = ['-DSTORY="/usr/share/zork3.z3"']
+files = {"/usr/share/zork3.z3" = "../zork3/zork3.z3"}
+
+[source.moonbuggy]
+url = "https://deb.debian.org/debian/pool/main/m/moon-buggy/moon-buggy_1.0.51.orig.tar.gz"
+sha256 = "352dc16ccae4c66f1e87ab071e6a4ebeb94ff4e4f744ce1b12a769d02fe5d23f"
+version = "1.0.51"
+license = "GPL-2.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.moon-buggy]
+source = "moonbuggy"
+about = "Drive a buggy across the moon"
+test = ["moon-buggy", "\n", " ", "!", "q", "q", "\n", "q", "Moon|score|buggy"]
+build = '''
+sed -i 's/pw_gecos/pw_name/' realname.c
+sed -i 's/key_name/keyname_of/g' *.c *.h
+./configure --host=x86_64-elf --with-curses-libs=-lncurses --sharedstatedir=/var/games
+make -j4 moon-buggy
+cp moon-buggy "$OUT/moon-buggy"
+'''
+
+[source.ninvaders]
+url = "https://deb.debian.org/debian/pool/main/n/ninvaders/ninvaders_0.1.1.orig.tar.gz"
+sha256 = "bfbc5c378704d9cf5e7fed288dac88859149bee5ed0850175759d310b61fd30b"
+version = "0.1.1"
+license = "GPL-2.0"
+notice = ["gpl.txt"]
+needs = ["ncurses"]
+
+[package.ninvaders]
+source = "ninvaders"
+about = "Space Invaders in the terminal"
+test = ["ninvaders", " ", "!", "^C", "Score|INVADERS|Level"]
+compile = ["*.c"]
+libs = ["-lncurses"]
+
+[source.cbonsai]
+url = "https://gitlab.com/jallbrit/cbonsai/-/archive/v1.3.1/cbonsai-v1.3.1.tar.gz"
+sha256 = "62aa7e0eaf3098b7a6a2787146bd2531437df6ad0e604b0f9176128797efd8f9"
+version = "1.3.1"
+license = "GPL-3.0"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+
+[package.cbonsai]
+source = "cbonsai"
+about = "Grow a random bonsai tree"
+test = ["cbonsai -l -t 0.01", "", "!", "q", "&"]
+compile = ["cbonsai.c"]
+libs = ["-lncurses", "-lpanel", "-lncurses"]
+
+[source.lua]
+url = "https://www.lua.org/ftp/lua-5.4.7.tar.gz"
+sha256 = "9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30"
+version = "5.4.7"
+license = "MIT"
+notice = ["src/lua.h"]
+
+[package.lua]
+source = "lua"
+about = "Lua programming language"
+test = ["lua -e 'print(2^10, string.format(\"%.3f\", math.pi))'", "1024.0\\t3.142"]
+compile = ["src/*.c"]
+without = ["src/luac.c"]
+flags = ["-DLUA_USE_POSIX", "-D_setjmp=setjmp", "-D_longjmp=longjmp"]
+
+[source.mujs]
+url = "https://codeload.github.com/ArtifexSoftware/mujs/tar.gz/refs/tags/1.3.6"
+sha256 = "7cf3a5e622cff41903efff0334518fc94af063256752c38ba4618a5191e44f18"
+version = "1.3.6"
+license = "ISC"
+notice = ["COPYING"]
+
+[package.mujs]
+source = "mujs"
+about = "Small JavaScript interpreter"
+test = ["mujs", "print([3,1,2].sort().join('-'))\n", "^D", "1-2-3"]
+compile = ["one.c", "main.c"]
+
+[source.awk]
+url = "https://codeload.github.com/onetrueawk/awk/tar.gz/refs/tags/20240728"
+sha256 = "2d479817f95d5997fc4348ecebb1d8a1b25c81cebedb46ca4f59434247e08543"
+version = "2.0.20240728"
+license = "MIT"
+notice = ["LICENSE"]
+needs = ["byacc"]
+
+[package.awk]
+source = "awk"
+about = "Pattern scanning and processing language"
+test = ["seq 10 | awk '{s+=$1} END {print s, length(\"abc\")}'", "55 3"]
+build = '''
+sed -i 's/#ifdef SA_SIGINFO/#if 0/' main.c
+test -f awkgram.tab.c || { "$YACC" -d -b awkgram awkgram.y; }
+$HOSTCC -O2 -w maketab.c -o maketab
+./maketab awkgram.tab.h >proctab.c
+$CC $CFLAGS awkgram.tab.c b.c main.c parse.c proctab.c tran.c lib.c run.c lex.c -o "$OUT/awk"
+'''
+
+[source.kilo]
+url = "https://codeload.github.com/antirez/kilo/tar.gz/323d93b29bd89a2cb446de90c4ed4fea1764176e"
+sha256 = "79e62c23fdf369fa0cbbeaab9fd8ae2848dcc0156faf6efc89ea274528b39723"
+version = "1.0.0"
+license = "BSD-2-Clause"
+notice = ["LICENSE"]
+
+[package.kilo]
+source = "kilo"
+about = "Tiny text editor with syntax colours"
+test = ["kilo note.c", "int main;", "!", "^S", "^Q", "KILO|note.c"]
+compile = ["kilo.c"]
+
+[source.neatvi]
+url = "https://codeload.github.com/aligrudi/neatvi/tar.gz/cdc761222833a24e383b0fe213d313e8b83e29c7"
+sha256 = "0cbf3fc477a5b246ebaa45600e5f46140b2c62b62070dcfb9a5143ed65366126"
+version = "14.0.0"
+license = "ISC"
+notice = ["vi.c"]
+
+[package.vi]
+source = "neatvi"
+about = "Neatvi, a small vi with UTF-8 and colours"
+without = ["stag.c"]
+test = ["vi note.txt; cat note.txt", "ihello from vi\u001b", "!", ":wq\r", "hello from vi\\s"]
+compile = ["*.c"]
+
+[source.tree]
+url = "https://codeload.github.com/Old-Man-Programmer/tree/tar.gz/refs/tags/2.2.1"
+sha256 = "5caddcbca805131ff590b126d3218019882e4ca10bc9eb490bba51c05b9b3b75"
+version = "2.2.1"
+license = "GPL-2.0"
+notice = ["LICENSE"]
+
+[package.tree]
+source = "tree"
+about = "List directories as a tree"
+test = ["tree /usr/share", "man.*director"]
+compile = ["*.c"]
+
+[source.jq]
+url = "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-1.7.1.tar.gz"
+sha256 = "478c9ca129fd2e3443fe27314b455e211e0d8c60bc8ff7df703873deeee580c2"
+version = "1.7.1"
+license = "MIT"
+notice = ["COPYING"]
+
+[package.jq]
+source = "jq"
+about = "JSON processor"
+test = ["echo '{\"a\":[1,2,39]}' | jq '.a|add'", "42"]
+build = '''
+./configure --host=x86_64-elf --without-oniguruma --disable-docs --disable-shared --enable-static --disable-maintainer-mode CPPFLAGS="$CPPFLAGS -I$PORTS/include"
+make -j4 LDFLAGS=-all-static
+cp jq "$OUT/jq"
+'''
+
+[source.sqlite]
+url = "https://sqlite.org/2024/sqlite-autoconf-3470200.tar.gz"
+sha256 = "f1b2ee412c28d7472bc95ba996368d6f0cdcf00362affdadb27ed286c179540b"
+version = "3.47.2"
+license = "public-domain"
+notice = ["$PORTS/sqlite.txt"]
+
+[package.sqlite3]
+source = "sqlite"
+about = "SQL database"
+test = ["sqlite3 t.db 'create table t(a)'; add() { for i in 1 2 3 4 5 6 7 8 9 10; do sqlite3 -cmd '.timeout 9000' t.db 'insert into t values(1)'; done; }; add & add & add & wait; sqlite3 t.db 'select sum(a)+12 from t'", "42"]
+compile = ["shell.c", "sqlite3.c"]
+flags = ["-Os", "-DSQLITE_THREADSAFE=0", "-DSQLITE_OMIT_LOAD_EXTENSION", "-DSQLITE_OMIT_WAL", "-DSQLITE_MAX_MMAP_SIZE=0", "-DSQLITE_ENABLE_FTS5", "-DSQLITE_ENABLE_MATH_FUNCTIONS", "-DSQLITE_TEMP_STORE=2", "-DHAVE_READLINE=0"]
+
+[source.xz]
+url = "https://github.com/tukaani-project/xz/releases/download/v5.6.3/xz-5.6.3.tar.gz"
+sha256 = "b1d45295d3f71f25a4c9101bd7c8d16cb56348bbef3bbc738da0351e17c73317"
+version = "5.6.3"
+license = "0BSD"
+notice = ["COPYING"]
+
+[package.xz]
+source = "xz"
+about = "XZ and LZMA compression"
+test = ["echo hello | xz | xz -dc", "hello"]
+build = '''
+./configure --host=x86_64-elf --disable-shared --disable-nls --disable-threads --disable-doc --disable-scripts --disable-lzmadec --disable-lzmainfo --disable-xzdec --enable-sandbox=no --disable-assembler
+make -j4
+cp src/xz/xz "$OUT/xz"
+'''
+
+[source.bzip2]
+url = "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz"
+sha256 = "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269"
+version = "1.0.8"
+license = "bzip2"
+notice = ["LICENSE"]
+
+[package.bzip2]
+source = "bzip2"
+about = "Block sorting file compressor"
+test = ["echo hello | bzip2 | bzip2 -dc", "hello"]
+compile = ["blocksort.c", "huffman.c", "crctable.c", "randtable.c", "compress.c", "decompress.c", "bzlib.c", "bzip2.c"]
+
+[source.zstd]
+url = "https://github.com/facebook/zstd/releases/download/v1.5.6/zstd-1.5.6.tar.gz"
+sha256 = "8c29e06cf42aacc1eafc4077ae2ec6c6fcb96a626157e0593d5e82a34fd403c1"
+version = "1.5.6"
+license = "BSD-3-Clause"
+notice = ["LICENSE"]
+
+[package.zstd]
+source = "zstd"
+about = "Zstandard compression"
+test = ["echo hello | zstd | zstd -dc", "hello"]
+compile = ["lib/common/*.c", "lib/compress/*.c", "lib/decompress/*.c", "programs/*.c"]
+without = ["programs/dibio.c", "programs/benchzstd.c", "programs/benchfn.c", "programs/datagen.c", "programs/lorem.c", "programs/zstdcli_trace.c"]
+flags = ["-DZSTD_DISABLE_ASM", "-DZSTD_NOBENCH", "-DZSTD_NODICT", "-DZSTD_NOTRACE", "-DBACKTRACE_ENABLE=0", "-Ilib", "-Ilib/common"]
+
+[source.lz4]
+url = "https://github.com/lz4/lz4/releases/download/v1.10.0/lz4-1.10.0.tar.gz"
+sha256 = "537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b"
+version = "1.10.0"
+license = "GPL-2.0"
+notice = ["programs/COPYING", "lib/LICENSE"]
+
+[package.lz4]
+source = "lz4"
+about = "Very fast compression"
+test = ["echo hello | lz4 | lz4 -dc", "hello"]
+compile = ["lib/*.c", "programs/*.c"]
+flags = ["-Ilib"]
+
+[source.zlib]
+url = "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz"
+sha256 = "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23"
+version = "1.3.1"
+license = "Zlib"
+notice = ["LICENSE", "contrib/minizip/MiniZip64_info.txt"]
+
+[package.zip]
+source = "zlib"
+about = "Create zip archives"
+test = ["cp /etc/group g && zip t.zip g", "adding|creating"]
+compile = ["adler32.c", "crc32.c", "deflate.c", "trees.c", "zutil.c", "contrib/minizip/zip.c", "contrib/minizip/minizip.c", "contrib/minizip/ioapi.c"]
+flags = ["-DHAVE_UNISTD_H", "-DUSE_FILE32API", "-DNOCRYPT", "-I."]
+[package.unzip]
+source = "zlib"
+about = "List and extract zip archives"
+test = ["unzip", "zip"]
+compile = ["adler32.c", "crc32.c", "inflate.c", "inffast.c", "inftrees.c", "zutil.c", "contrib/minizip/unzip.c", "contrib/minizip/miniunz.c", "contrib/minizip/ioapi.c"]
+flags = ["-DHAVE_UNISTD_H", "-DUSE_FILE32API", "-DNOUNCRYPT", "-I."]
+
+[source.ncdu]
+url = "https://dev.yorhel.nl/download/ncdu-1.21.tar.gz"
+sha256 = "a894d3a9b46bce578a6039bef48f54533ec402fb589b0769bfbb1d1edf9601a6"
+version = "1.21.0"
+license = "MIT"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.ncdu]
+source = "ncdu"
+about = "Browse disk usage"
+test = ["ncdu /usr", "", "!", "q", "share"]
+build = '''
+./configure --host=x86_64-elf --with-ncurses NCURSES_CFLAGS=-I$PREFIX/include NCURSES_LIBS=-lncurses
+make -j4
+cp ncdu "$OUT/ncdu"
+'''
+
+[source.fzy]
+url = "https://codeload.github.com/jhawthorn/fzy/tar.gz/refs/tags/1.0"
+sha256 = "80257fd74579e13438b05edf50dcdc8cf0cdb1870b4a2bc5967bd1fdbed1facf"
+version = "1.0.0"
+license = "MIT"
+notice = ["LICENSE"]
+prepare = "cp src/config.def.h config.h"
+
+[package.fzy]
+source = "fzy"
+about = "Fuzzy text selector"
+test = ["ls /bin | fzy", "ifc", "!", "\r", "ifconfig"]
+compile = ["src/fzy.c", "src/match.c", "src/tty.c", "src/choices.c", "src/options.c", "src/tty_interface.c"]
+flags = ['-DVERSION="1.0"', "-I$PORTS/include"]
+
+[source.dvtm]
+url = "https://www.brain-dump.org/projects/dvtm/dvtm-0.15.tar.gz"
+sha256 = "8f2015c05e2ad82f12ae4cf12b363d34f527a4bbc8c369667f239e4542e1e510"
+version = "0.15.0"
+license = "MIT"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+prepare = "cp config.def.h config.h"
+
+[package.dvtm]
+source = "dvtm"
+about = "Tiling window management for the terminal"
+test = ["dvtm", "", "echo $((6*7)) in dvtm\n", "!", "exit\n", "in dvtm"]
+compile = ["dvtm.c", "vt.c"]
+flags = ['-DVERSION="0.15"', "-DNDEBUG", "-I."]
+libs = ["-lncurses"]
+
+[source.darkhttpd]
+url = "https://codeload.github.com/emikulic/darkhttpd/tar.gz/refs/tags/v1.16"
+sha256 = "ab97ea3404654af765f78282aa09cfe4226cb007d2fcc59fe1a475ba0fef1981"
+version = "1.16.0"
+license = "ISC"
+notice = ["COPYING"]
+
+[package.darkhttpd]
+source = "darkhttpd"
+about = "Static web server"
+test = ["darkhttpd /usr/share --port 8080", "", "^C", "listening on"]
+compile = ["darkhttpd.c"]
+flags = ["-DNO_IPV6"]
+
+[source.bc]
+url = "https://codeload.github.com/gavinhoward/bc/tar.gz/refs/tags/7.0.3"
+sha256 = "3c625e8034ef47c9ae11a1ed3dcc22314bf374144decf546647b9a722f7313d6"
+version = "7.0.3"
+license = "BSD-2-Clause"
+notice = ["LICENSE.md"]
+
+[package.bc]
+source = "bc"
+about = "Arbitrary precision calculator"
+test = ["echo '2^100; scale=20; 1/7' | bc", "1267650600228229401496703205376"]
+build = '''
+CC="$CC" HOSTCC="$HOSTCC -O2" CFLAGS="$CFLAGS -I$PORTS/include" ./configure.sh -b -H -N -M -T -O2
+make -j4
+cp bin/bc "$OUT/bc"
+'''
+[source.less]
+url = "https://www.greenwoodsoftware.com/less/less-668.tar.gz"
+sha256 = "2819f55564d86d542abbecafd82ff61e819a3eec967faa36cd3e68f1596a44b8"
+version = "668.0.0"
+license = "BSD-2-Clause"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+
+[package.less]
+source = "less"
+about = "Page through text in both directions"
+test = ["less /usr/share/man/help", " ", "!", "q", "help"]
+build = '''
+./configure --host=x86_64-elf --with-regex=posix
+make -j4 less
+cp less "$OUT/less"
+'''
+
+[source.nano]
+url = "https://www.nano-editor.org/dist/v8/nano-8.3.tar.xz"
+sha256 = "551b717b2e28f7e90f749323686a1b5bbbd84cfa1390604d854a3ca3778f111e"
+version = "8.3.0"
+license = "GPL-3.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.nano]
+source = "nano"
+about = "Friendly text editor"
+test = ["nano note.txt", "hello from nano", "!", "^O", "\r", "^X", "hello from nano"]
+build = '''
+./configure --host=x86_64-elf --disable-nls --disable-libmagic --disable-speller --disable-extra ac_cv_lib_ncursesw_get_wch=yes gl_cv_func_glob=yes
+make -j4
+cp src/nano "$OUT/nano"
+'''
+
+[source.oksh]
+url = "https://codeload.github.com/ibara/oksh/tar.gz/refs/tags/oksh-7.6"
+sha256 = "159fb914694d6f14d23eb87ecb551b42d4356907820e5cc1cc8c327dc5c24c6a"
+version = "7.6.0"
+license = "public-domain"
+notice = ["LEGAL"]
+needs = ["ncurses"]
+
+[package.ksh]
+source = "oksh"
+about = "KornShell with loops, functions and job control"
+test = ["ksh -c 'i=0; while [ $i -lt 3 ]; do i=$((i+1)); echo turn $i; done'", "turn 3"]
+build = '''
+./configure --cc="$CC" --no-thanks --no-link
+sed -i 's:/\* \(#define HAVE_\(ASPRINTF\|REALLOCARRAY\|STRLCAT\|STRLCPY\)\) \*/:\1:' pconfig.h
+echo '#define _PATH_DEFPATH "/usr/local/bin:/bin"' >>pconfig.h
+echo '#define _PATH_STDPATH _PATH_DEFPATH' >>pconfig.h
+make -j4 CC="$CC" CFLAGS="$CFLAGS -DEMACS -DVI -DMAXLOGNAME=33 -include sys/types.h"
+rm -f conftest.*
+$CC *.o -o "$OUT/ksh"
+'''
+
+[source.doom]
+url = "https://codeload.github.com/ozkl/doomgeneric/tar.gz/e257a095"
+sha256 = "9da4a069af0d5d635f54c305746cc9ba80773926e3dc4e895fde04f2d3b2134b"
+version = "1.0.0"
+license = "GPL-2.0"
+notice = ["LICENSE"]
+needs = ["chocolate-doom"]
+prepare = """
+sed -i /SDL_mixer/d doomgeneric/i_sound.c
+cp ../chocolate-doom/src/i_oplmusic.c ../chocolate-doom/src/midifile.? ../chocolate-doom/src/mus2mid.? doomgeneric/
+cp ../chocolate-doom/opl/opl.h ../chocolate-doom/opl/opl3.? ../chocolate-doom/opl/opl_queue.? doomgeneric/
+sed -n '/^typedef enum {/,/^} opl_driver_ver_t/p' ../chocolate-doom/src/i_sound.h >doomgeneric/version.h
+sed -i '/^#define OPL_OPL_H/r doomgeneric/version.h' doomgeneric/opl.h
+sed -i 's/^const music_module_t/music_module_t/' doomgeneric/i_oplmusic.c
+"""
+
+[source.chocolate-doom]
+url = "https://codeload.github.com/chocolate-doom/chocolate-doom/tar.gz/refs/tags/chocolate-doom-3.1.0"
+sha256 = "f2c64843dcec312032b180c3b2f34b4cb26c4dcdaa7375a1601a3b1df11ef84d"
+version = "3.1.0"
+license = "GPL-2.0"
+notice = ["COPYING.md"]
+
+[package.doom]
+source = "doom"
+about = "Doom engine with sound effects and music"
+deps = "freedoom-wad>=0.13.0"
+test = ["doom -timedemo demo1", "", "", "!", "timed \\d+ gametics"]
+compile = ["doomgeneric/dummy.c", "doomgeneric/am_map.c", "doomgeneric/doomdef.c", "doomgeneric/doomstat.c", "doomgeneric/dstrings.c", "doomgeneric/d_event.c", "doomgeneric/d_items.c", "doomgeneric/d_iwad.c", "doomgeneric/d_loop.c", "doomgeneric/d_main.c", "doomgeneric/d_mode.c", "doomgeneric/d_net.c", "doomgeneric/f_finale.c", "doomgeneric/f_wipe.c", "doomgeneric/g_game.c", "doomgeneric/hu_lib.c", "doomgeneric/hu_stuff.c", "doomgeneric/info.c", "doomgeneric/i_cdmus.c", "doomgeneric/i_oplmusic.c", "doomgeneric/midifile.c", "doomgeneric/mus2mid.c", "doomgeneric/opl3.c", "doomgeneric/opl_queue.c", "doomgeneric/i_endoom.c", "doomgeneric/i_joystick.c", "doomgeneric/i_scale.c", "doomgeneric/i_sound.c", "doomgeneric/i_system.c", "doomgeneric/i_timer.c", "doomgeneric/memio.c", "doomgeneric/m_argv.c", "doomgeneric/m_bbox.c", "doomgeneric/m_cheat.c", "doomgeneric/m_config.c", "doomgeneric/m_controls.c", "doomgeneric/m_fixed.c", "doomgeneric/m_menu.c", "doomgeneric/m_misc.c", "doomgeneric/m_random.c", "doomgeneric/p_ceilng.c", "doomgeneric/p_doors.c", "doomgeneric/p_enemy.c", "doomgeneric/p_floor.c", "doomgeneric/p_inter.c", "doomgeneric/p_lights.c", "doomgeneric/p_map.c", "doomgeneric/p_maputl.c", "doomgeneric/p_mobj.c", "doomgeneric/p_plats.c", "doomgeneric/p_pspr.c", "doomgeneric/p_saveg.c", "doomgeneric/p_setup.c", "doomgeneric/p_sight.c", "doomgeneric/p_spec.c", "doomgeneric/p_switch.c", "doomgeneric/p_telept.c", "doomgeneric/p_tick.c", "doomgeneric/p_user.c", "doomgeneric/r_bsp.c", "doomgeneric/r_data.c", "doomgeneric/r_draw.c", "doomgeneric/r_main.c", "doomgeneric/r_plane.c", "doomgeneric/r_segs.c", "doomgeneric/r_sky.c", "doomgeneric/r_things.c", "doomgeneric/sha1.c", "doomgeneric/sounds.c", "doomgeneric/statdump.c", "doomgeneric/st_lib.c", "doomgeneric/st_stuff.c", "doomgeneric/s_sound.c", "doomgeneric/tables.c", "doomgeneric/v_video.c", "doomgeneric/wi_stuff.c", "doomgeneric/w_checksum.c", "doomgeneric/w_file.c", "doomgeneric/w_main.c", "doomgeneric/w_wad.c", "doomgeneric/z_zone.c", "doomgeneric/w_file_stdc.c", "doomgeneric/i_input.c", "doomgeneric/i_video.c", "doomgeneric/doomgeneric.c", "$ROOT/ports/doom/xii.c", "$ROOT/ports/doom/sound.c", "$ROOT/ports/doom/opl.c"]
+flags = ["-Idoomgeneric", "-DCMAP256", "-DNORMALUNIX", "-DFEATURE_SOUND", "-DM_fopen=fopen", "-DM_remove=remove", "-DI_Realloc=realloc", "-DSDL_SwapBE16=__builtin_bswap16", "-DSDL_SwapBE32=__builtin_bswap32", "-DPACKED_STRUCT(...)=struct __VA_ARGS__ __attribute__((packed))"]
+
+[source.freedoom]
+url = "https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip"
+sha256 = "3f9b264f3e3ce503b4fb7f6bdcb1f419d93c7b546f4df3e874dd878db9688f59"
+version = "0.13.0"
+license = "BSD-3-Clause"
+notice = ["COPYING.txt", "CREDITS.txt"]
+
+[package.freedoom-wad]
+source = "freedoom"
+about = "Freedoom Phase 1 game data"
+data = true
+build = 'cp freedoom1.wad "$OUT/freedoom-wad"'
+
+[source.gmake]
+url = "https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz"
+sha256 = "dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3"
+version = "4.4.1"
+license = "GPL-3.0"
+notice = ["COPYING"]
+
+[package.gmake]
+source = "gmake"
+about = "GNU make"
+test = ["echo 'all: ; @echo $(words a b c) built' > Makefile; gmake", "3 built"]
+build = '''
+./configure --host=x86_64-elf --disable-nls --without-guile --disable-load --disable-posix-spawn --without-libintl-prefix
+make -j4
+cp make "$OUT/gmake"
+'''
+
+[source.patch]
+url = "https://ftp.gnu.org/gnu/patch/patch-2.7.6.tar.gz"
+sha256 = "8cf86e00ad3aaa6d26aca30640e86b0e3e1f395ed99f189b06d4c9f74bc58a4e"
+version = "2.7.6"
+license = "GPL-3.0"
+notice = ["COPYING"]
+
+[package.patch]
+source = "patch"
+about = "Apply a diff to files"
+test = ["patch --version", "GNU patch 2.7.6"]
+build = '''
+./configure --host=x86_64-elf --disable-xattr
+make -j4
+cp src/patch "$OUT/patch"
+'''
+
+[source.diffutils]
+url = "https://ftp.gnu.org/gnu/diffutils/diffutils-3.10.tar.xz"
+sha256 = "90e5e93cc724e4ebe12ede80df1634063c7a855692685919bfe60b556c9bd09e"
+version = "3.10.0"
+license = "GPL-3.0"
+notice = ["COPYING"]
+
+[package.diff]
+source = "diffutils"
+about = "Compare files line by line"
+test = ["seq 3 > a; seq 4 > b; diff -u a b", "\\+4"]
+build = '''
+./configure --host=x86_64-elf --disable-nls --without-libsigsegv-prefix
+make -C lib -j4
+make -C src -j4
+cp src/diff "$OUT/diff"
+'''
+
+[source.indent]
+url = "https://ftp.gnu.org/gnu/indent/indent-2.2.13.tar.gz"
+sha256 = "9e64634fc4ce6797b204bcb8897ce14fdd0ab48ca57696f78767c59cae578095"
+version = "2.2.13"
+license = "GPL-3.0"
+notice = ["COPYING"]
+
+[package.indent]
+source = "indent"
+about = "Reformat C source code"
+test = ["echo 'int main(){return 0;}' | indent -kr", "return 0;\\n}"]
+build = '''
+./configure --host=x86_64-elf --disable-nls CPPFLAGS="$CPPFLAGS -I$PORTS/include"
+make -C src -j4
+cp src/indent "$OUT/indent"
+'''
+
+[source.hexedit]
+url = "https://codeload.github.com/pixel/hexedit/tar.gz/refs/tags/1.6"
+sha256 = "598906131934f88003a6a937fab10542686ce5f661134bc336053e978c4baae3"
+version = "1.6.0"
+license = "GPL-2.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+prepare = "touch config.h"
+
+[package.hexedit]
+source = "hexedit"
+about = "View and edit files in hexadecimal"
+test = ["hexedit /etc/group", "", "!", "^X", "group"]
+compile = ["*.c"]
+flags = ["-DVERSION=1.6", "-DHAVE_ERRNO_H", "-DHAVE_FCNTL_H", "-DHAVE_UNISTD_H", "-DHAVE_SYS_WAIT_H", "-DHAVE_STRDUP", "-DHAVE_STRERROR", "-DHAVE_MEMCMP", "-DHAVE_LIBGEN_H", "-DHAVE_DECL_BASENAME", "-DHAVE_DECL_MEMRCHR", "-DHAVE_DECL_MEMMEM", "-DHAVE_MEMRCHR", "-DHAVE_MEMMEM"]
+libs = ["-lncurses"]
+
+[source.qrcodegen]
+url = "https://codeload.github.com/nayuki/QR-Code-generator/tar.gz/refs/tags/v1.8.0"
+sha256 = "2ec0a4d33d6f521c942eeaf473d42d5fe139abcfa57d2beffe10c5cf7d34ae60"
+version = "1.8.0"
+license = "MIT"
+notice = ["c/qrcodegen.h"]
+
+[package.qrcode]
+source = "qrcodegen"
+about = "Show text as a QR code"
+test = ["qrcode https://example.com/", "▀█"]
+compile = ["c/qrcodegen.c", "$ROOT/ports/packages/qrcode.c"]
+flags = ["-Ic"]
+
+[source.tinyscheme]
+url = "https://downloads.sourceforge.net/project/tinyscheme/tinyscheme/tinyscheme-1.42/tinyscheme-1.42.tar.gz"
+sha256 = "17b0b1bffd22f3d49d5833e22a120b339039d2cfda0b46d6fc51dd2f01b407ad"
+version = "1.42.0"
+license = "BSD-3-Clause"
+notice = ["COPYING"]
+
+[package.scheme]
+source = "tinyscheme"
+about = "TinyScheme interpreter"
+test = ["scheme", "(display (* 6 7))\n", "(quit)\n", "42"]
+compile = ["scheme.c"]
+flags = ["-DSTANDALONE=1", "-DUSE_DL=0", "-DUSE_MATH=1", "-DUSE_ASCII_NAMES=1", '-DInitFile="init.scm"', "-DUSE_STRLWR=0"]
+files = {"init.scm" = "init.scm"}
+
+[source.unifdef]
+url = "https://dotat.at/prog/unifdef/unifdef-2.12.tar.gz"
+sha256 = "fba564a24db7b97ebe9329713ac970627b902e5e9e8b14e19e024eb6e278d10b"
+version = "2.12.0"
+license = "BSD-2-Clause"
+notice = ["COPYING"]
+
+[package.unifdef]
+source = "unifdef"
+about = "Remove preprocessor conditionals from code"
+test = ["echo '#ifdef A' > u.c; echo yes >> u.c; echo '#endif' >> u.c; unifdef -DA u.c", "yes"]
+compile = ["unifdef.c"]
+
+[source.pacman]
+url = "https://deb.debian.org/debian/pool/main/p/pacman4console/pacman4console_1.3.orig.tar.gz"
+sha256 = "9a5c4a96395ce4a3b26a9896343a2cdf488182da1b96374a13bf5d811679eb90"
+version = "1.3.0"
+license = "GPL-2.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.pacman]
+source = "pacman"
+about = "Eat the dots, avoid the ghosts"
+test = ["pacman", " ", "!", "left", "q", "\\w"]
+compile = ["pacman.c"]
+libs = ["-lncurses"]
+[package.pacman.files]
+"/usr/local/share/pacman/Levels/level01.dat" = "Levels/level01.dat"
+"/usr/local/share/pacman/Levels/level02.dat" = "Levels/level02.dat"
+"/usr/local/share/pacman/Levels/level03.dat" = "Levels/level03.dat"
+"/usr/local/share/pacman/Levels/level04.dat" = "Levels/level04.dat"
+"/usr/local/share/pacman/Levels/level05.dat" = "Levels/level05.dat"
+"/usr/local/share/pacman/Levels/level06.dat" = "Levels/level06.dat"
+"/usr/local/share/pacman/Levels/level07.dat" = "Levels/level07.dat"
+"/usr/local/share/pacman/Levels/level08.dat" = "Levels/level08.dat"
+"/usr/local/share/pacman/Levels/level09.dat" = "Levels/level09.dat"
+
+[source.robotfindskitten]
+url = "https://downloads.sourceforge.net/project/rfk/robotfindskitten-POSIX/ship_it_anyway/robotfindskitten-2.8284271.702.tar.gz"
+sha256 = "020172e4f4630f7c4f62c03b6ffe2eeeba5637b60374d3e6952ae5816a9f99af"
+version = "2.8.702"
+license = "GPL-2.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+prepare = "sed -i 's/^char .nki_file;/char *nki_file = \"vanilla.nki\";/' src/robotfindskitten.c; touch src/config.h"
+
+[package.robotfindskitten]
+source = "robotfindskitten"
+about = "A Zen simulation: find the kitten"
+test = ["robotfindskitten", " ", "!", "right", "q", "robot"]
+compile = ["src/robotfindskitten.c"]
+flags = ["-DHAVE_NCURSES_H", '-DPACKAGE_VERSION="2.8284271.702"', '-DSYSTEM_NKI_DIR="nki"']
+libs = ["-lncurses"]
+files = {"vanilla.nki" = "nki/vanilla.nki"}
+
+[source.ttyplot]
+url = "https://codeload.github.com/tenox7/ttyplot/tar.gz/refs/tags/1.7.0"
+sha256 = "f16ca828bf73f56c05ed4e1797a23861aa7cf3a98fe3fcc8c992d8646906fe51"
+version = "1.7.0"
+license = "Apache-2.0"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+
+[package.ttyplot]
+source = "ttyplot"
+about = "Plot numbers from a pipe"
+test = ["seq 40 | ttyplot -t numbers", "", "!", "q", "numbers"]
+compile = ["ttyplot.c"]
+libs = ["-lncurses"]
+
+[source.pv]
+url = "https://www.ivarch.com/programs/sources/pv-1.9.0.tar.gz"
+sha256 = "b38d69d7fc0785eb5eb3c57e8b12a7334f862047bf84b18f414365335399469a"
+version = "1.9.0"
+license = "GPL-3.0"
+notice = ["docs/COPYING"]
+needs = ["ncurses"]
+
+[package.pv]
+source = "pv"
+about = "Watch data move through a pipe"
+test = ["seq 1000 | pv -f > n; wc -l n", "1000 n"]
+build = '''
+./configure --host=x86_64-elf --disable-nls --disable-ipc
+make -j4
+cp pv "$OUT/pv"
+'''
+
+[source.par]
+url = "https://deb.debian.org/debian/pool/main/p/par/par_1.53.0.orig.tar.gz"
+sha256 = "c809c620eb82b589553ac54b9898c8da55196d262339d13c046f2be44ac47804"
+version = "1.53.0"
+license = "Par"
+notice = ["par.doc"]
+
+[package.par]
+source = "par"
+about = "Reformat paragraphs"
+test = ["echo one two three four five | par 12", "one two\\nthree four"]
+compile = ["*.c"]
+
+[source.pforth]
+url = "https://codeload.github.com/philburk/pforth/tar.gz/refs/tags/v2.0.1"
+sha256 = "f4c417d7d1f2c187716263484bdc534d3224b6d159e049d00828a89fa5d6894d"
+version = "2.0.1"
+license = "0BSD"
+notice = ["license.txt"]
+
+[package.forth]
+source = "pforth"
+about = "Forth interpreter and compiler"
+test = ["forth", "6 7 * .\n", "bye\n", "42"]
+build = '''
+mkdir -p host
+$HOSTCC -O2 -w -DPF_SUPPORT_FP -Icsrc csrc/*.c csrc/posix/pf_io_posix.c csrc/stdio/pf_fileio_stdio.c -lm -o host/pforth
+(cd fth && ../host/pforth -i system.fth && printf 'include savedicd.fth\nsdad\nbye\n' | ../host/pforth -dpforth.dic)
+mv fth/pfdicdat.h csrc/
+$CC $CFLAGS -DECHOCTL=0 -DPF_SUPPORT_FP -DPF_STATIC_DIC -Icsrc csrc/*.c csrc/posix/pf_io_posix.c csrc/stdio/pf_fileio_stdio.c -o "$OUT/forth"
+'''
+
+[source.dropbear]
+url = "https://matt.ucc.asn.au/dropbear/releases/dropbear-2024.86.tar.bz2"
+sha256 = "e78936dffc395f2e0db099321d6be659190966b99712b55c530dd0a1822e0a5e"
+version = "2024.86.0"
+license = "MIT"
+notice = ["LICENSE"]
+prepare = '''
+export CPPFLAGS="$CPPFLAGS -I$PORTS/include"
+./configure --host=x86_64-elf --disable-zlib --disable-pam --disable-harden --disable-syslog --disable-lastlog \
+    --disable-utmp --disable-utmpx --disable-wtmp --disable-wtmpx --disable-pututline --disable-pututxline --enable-bundled-libtom ac_cv_func_memset_s=no
+printf '%s\n' '#define DROPBEAR_CLI_AGENTFWD 0' '#define DROPBEAR_SVR_AGENTFWD 0' '#define DROPBEAR_SVR_LOCALSTREAMFWD 0' \
+    '#define DROPBEAR_SVR_PASSWORD_AUTH 0' '#define DROPBEAR_PATH_SSH_PROGRAM "/usr/local/bin/ssh"' '#define DROPBEAR_REEXEC 0' '#define DEFAULT_PATH "/usr/local/bin:/bin"' '#define DEFAULT_ROOT_PATH DEFAULT_PATH' >localoptions.h
+make -j4 PROGRAMS="dbclient dropbear dropbearkey scp"
+'''
+
+[package.ssh]
+source = "dropbear"
+about = "SSH client"
+test = ["ssh -V", "Dropbear v2024.86"]
+build = 'cp dbclient "$OUT/ssh"'
+[package.scp]
+source = "dropbear"
+about = "Copy files over SSH"
+deps = "ssh>=2024.86.0"
+test = ["scp", "usage: scp"]
+build = 'cp scp "$OUT/scp"'
+[package.ssh-keygen]
+source = "dropbear"
+about = "Create SSH keys"
+test = ["ssh-keygen -t ed25519 -f key", "ssh-ed25519 AAAA"]
+build = 'cp dropbearkey "$OUT/ssh-keygen"'
+[package.sshd]
+source = "dropbear"
+about = "SSH server with public key login"
+test = ["sshd -V", "Dropbear v2024.86"]
+build = 'cp dropbear "$OUT/sshd"'
+
+[source.nethack]
+url = "https://www.nethack.org/download/3.6.7/nethack-367-src.tgz"
+sha256 = "98cf67df6debf9668a61745aa84c09bcab362e5d33f5b944ec5155d44d2aacb2"
+version = "3.6.7"
+license = "NGPL"
+notice = ["dat/license"]
+needs = ["ncurses"]
+prepare = '''
+sed -i 's/^#define SYSCF  .*//; s/^#if defined(UNIX) && !defined(ZLIB_COMP) && !defined(COMPRESS)/#if 0/; s:^/\* #define DLB \*/:#define DLB:' include/config.h
+sed -i 's/^#ifdef __linux__/#if 1/' include/unixconf.h
+sed -i 's/^#define \(__\)\?warn_unused_result.*//' include/tradstdc.h
+sh sys/unix/setup.sh sys/unix/hints/linux-minimal >/dev/null
+for name in lev dgn; do
+    cp sys/share/${name}_lex.c sys/share/${name}_yacc.c util/
+    cp sys/share/${name}_comp.h include/
+done
+FLAGS="-I../include -DNOTPARMDECL -DNOMAIL -DLINUX -DHACKDIR=\\\"/var/games/nethack\\\""
+make -C util CC="$HOSTCC" CFLAGS="-O1 -w $FLAGS" makedefs lev_comp dgn_comp dlb
+make -C dat -j4 all
+cd dat
+../util/dlb cf nhdat help hh cmdhelp keyhelp history opthelp wizhelp dungeon tribute bogusmon data engrave epitaph oracles options quest.dat rumors *.lev
+cd ..
+(cd util && ./makedefs -m && ./makedefs -z)
+rm -f src/*.o
+'''
+
+[package.nethack]
+source = "nethack"
+about = "Explore the Mazes of Menace"
+test = ["nethack -u Tester", "y", "", " ", "", " ", "", " ", "!", ":", " ", "#quit\n", "y", "q", " ", " ", " ", " ", "Tester.*welcome to NetHack.*exit-0"]
+compile = ["src/*.c", "win/tty/*.c", "sys/unix/*.c", "sys/share/ioctl.c", "sys/share/unixtty.c", "sys/share/posixregex.c"]
+flags = ["-Iinclude", "-DNOTPARMDECL", "-DNOMAIL", "-DLINUX", '-DHACKDIR="/var/games/nethack"']
+libs = ["-lncurses"]
+files = {"nhdat" = "dat/nhdat", "symbols" = "dat/symbols", "license" = "dat/license"}
+
+[source.calweek]
+path = "ports/cpkg/recipes"
+version = "1.0.0"
+license = "ISC"
+notice = ["LICENSE"]
+
+[package.calweek]
+source = "calweek"
+about = "Three-month calendar with Monday first"
+test = ["calweek", "[A-Z][a-z]+ 20\\d\\d"]
+compile = ["calweek.c"]

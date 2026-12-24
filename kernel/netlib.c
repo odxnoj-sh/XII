@@ -1,12 +1,12 @@
 #include "k.h"
-uint strlen(const char *s)
+__SIZE_TYPE__ strlen(const char *s)
 {
 	return len(s);
 }
 
-void *memmove(void *d, const void *s, uint n)
+void *memmove(void *d, const void *s, __SIZE_TYPE__ n)
 {
-	if ((uint) d <= (uint) s)
+	if (d <= s)
 		return memcpy(d, s, n);
 	while (n) {
 		--n;
@@ -14,7 +14,7 @@ void *memmove(void *d, const void *s, uint n)
 	} return d;
 }
 
-int strncmp(const char *a, const char *b, uint n)
+int strncmp(const char *a, const char *b, __SIZE_TYPE__ n)
 {
 	while (n--) {
 		int c = (uchar) *a - (uchar) *b;
@@ -26,7 +26,7 @@ int strncmp(const char *a, const char *b, uint n)
 	return 0;
 }
 
-char *strncpy(char *d, const char *s, uint n)
+char *strncpy(char *d, const char *s, __SIZE_TYPE__ n)
 {
 	char *r = d;
 	while (n--) {

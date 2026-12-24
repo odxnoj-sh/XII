@@ -24,7 +24,7 @@ static struct proc p,*cur=&p;
 struct file {int refs,flags;};static struct file files[4];
 struct inode {int mode;uint uid,gid;};
 static uint ids[NGROUPS];
-static int valid(uint a,uint n,int wr){(void)wr;return a==(uint)(uintptr_t)ids&&n<=sizeof(ids);}
+static int valid(unsigned long a,unsigned long n,int wr){(void)wr;return a==(uint)(uintptr_t)ids&&n<=sizeof(ids);}
 static int fdslot(int first){for(int i=first;i<NF;i++)if(cur->fd[i]<0)return i;return -1;}
 static void wakeio(void){}
 static void shut(struct proc*p,int fd){files[p->fd[fd]].refs--;p->fd[fd]=-1;p->cloexec&=~(1u<<fd);}

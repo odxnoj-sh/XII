@@ -1,0 +1,2 @@
+test -f /net/wifi && wifi on
+test -d /net/ether0 && echo dhcp >/net/ip

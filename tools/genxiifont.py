@@ -6,10 +6,11 @@
                         in font/sony-fixed-bold-16.bdf (see font/NOTICE)
   font/unicode.hex      glyph atlas (format documented in font/unicode.h):
                         the Latin-1 supplement U+00A1..U+00FF from the
-                        same Sony Fixed fork BDF, plus the mascot's
+                        same Sony Fixed fork BDF, drawn box, block and
+                        symbol glyphs, plus the mascot's
                         non-ASCII extension code points listed in
                         font/sony-fixed-unicode.txt
-  font/gallant.hex      12x22 Sun Gallant cells for wm: ASCII, then two
+  font/gallant.hex      12x22 Sun Gallant cells for wm and the console: ASCII, then two
                         cells per font/unicode.hex entry in its order,
                         from font/gallant-12x22.hex; code points Gallant
                         lacks reuse the 16-row glyph
@@ -147,6 +148,69 @@ def bdf_latin1_glyphs():
     return result
 
 
+LINES = {
+    0x2500: 'l1r1', 0x2501: 'l3r3', 0x2502: 'u1d1', 0x2503: 'u3d3',
+    0x250c: 'r1d1', 0x2510: 'l1d1', 0x2514: 'u1r1', 0x2518: 'u1l1',
+    0x251c: 'u1r1d1', 0x2524: 'u1l1d1', 0x252c: 'l1r1d1', 0x2534: 'l1r1u1', 0x253c: 'u1r1d1l1',
+    0x2550: 'l2r2', 0x2551: 'u2d2', 0x2554: 'r2d2', 0x2557: 'l2d2', 0x255a: 'u2r2', 0x255d: 'u2l2',
+    0x2560: 'u2r2d2', 0x2563: 'u2l2d2', 0x2566: 'l2r2d2', 0x2569: 'l2r2u2', 0x256c: 'u2r2d2l2',
+    0x256d: 'r1d1', 0x256e: 'l1d1', 0x256f: 'u1l1', 0x2570: 'u1r1',
+}
+SHAPES = {
+    0x3c0: '00000000007eff242424242466000000', 0x2013: '00000000000000007e00000000000000',
+    0x2014: '0000000000000000ff00000000000000', 0x2018: '00000c18181c0c000000000000000000',
+    0x2019: '0000181c0c0c18000000000000000000', 0x201c: '00003366667733000000000000000000',
+    0x201d: '00006677333366000000000000000000', 0x2022: '0000000000183c3c3c18000000000000',
+    0x2026: '000000000000000000000000dbdb0000', 0x20ac: '00001e3330307c307c3030331e000000',
+    0x2190: '000000001030607e7e60301000000000', 0x2191: '0000183c7edb18181818181818000000',
+    0x2192: '00000000080c067e7e060c0800000000', 0x2193: '000018181818181818db7e3c18000000',
+    0x2260: '00000000067e0c18307e606000000000', 0x2264: '000000060c1830180c06007e00000000',
+    0x2265: '0000006030180c183060007e00000000', 0x25a0: '000000007e7e7e7e7e7e7e7e00000000',
+    0x25b2: '0000000018183c3c7e7effff00000000', 0x25ba: '00000080c0e0f0f8fcf8f0e0c0800000',
+    0x25bc: '00000000ffff7e7e3c3c181800000000', 0x25c4: '0000000103070f1f3f1f0f0703010000',
+    0x25c6: '00000010387cfefffe7c381000000000', 0x25cb: '000000003c66c3c3c3c3663c00000000',
+    0x25cf: '000000003c7effffffff7e3c00000000', 0x2660: '000010387cfefefe6c10387c00000000',
+    0x2663: '000038387cd6fed610387c0000000000', 0x2665: '00006cfefefefe7c3810000000000000',
+    0x2666: '000010387cfe7c381000000000000000', 0x2713: '0000000103060c0cd8d8707020000000',
+}
+
+
+def drawn_glyphs():
+    """Box drawing, block elements and symbols for the 8x16 cell, as '#' row strings."""
+    result = {}
+
+    def cell(cp, inside):
+        result[cp] = [''.join('#' if inside(x, y) else '.' for x in range(8)) for y in range(16)]
+
+    for cp, arms in LINES.items():
+        arm = {arms[i]: int(arms[i + 1]) for i in range(0, len(arms), 2)}
+        def band(x, y, half):
+            wide, tall = 4 - half <= x < 4 + half, 8 - half <= y < 8 + half
+            return ('l' in arm and tall and x < 4 + half) or ('r' in arm and tall and x >= 4 - half) or \
+                ('u' in arm and wide and y < 8 + half) or ('d' in arm and wide and y >= 8 - half)
+        weight = max(arm.values())
+        cell(cp, lambda x, y: band(x, y, 1 if weight == 1 else 3 if weight == 2 else 2) and not (weight == 2 and band(x, y, 1)))
+    for cp, corner in ((0x256d, (3, 7)), (0x256e, (4, 7)), (0x256f, (4, 8)), (0x2570, (3, 8))):
+        x, y = corner
+        result[cp][y] = result[cp][y][:x] + '.' + result[cp][y][x + 1:]
+    cell(0x2580, lambda x, y: y < 8)
+    cell(0x2590, lambda x, y: x >= 4)
+    cell(0x2594, lambda x, y: y < 2)
+    cell(0x2595, lambda x, y: x == 7)
+    for i in range(1, 9):
+        cell(0x2580 + i, lambda x, y: y >= 16 - 2 * i)
+        cell(0x2590 - i, lambda x, y: x < i)
+    cell(0x2591, lambda x, y: x % 4 == y % 2 * 2)
+    cell(0x2592, lambda x, y: (x + y) % 2 == 0)
+    cell(0x2593, lambda x, y: x % 4 != y % 2 * 2)
+    for i, quadrants in enumerate((4, 8, 1, 13, 9, 7, 11, 2, 6, 14)):
+        cell(0x2596 + i, lambda x, y: quadrants >> ((x >= 4) + (y >= 8) * 2) & 1)
+    for cp, bits in SHAPES.items():
+        rows = bytes.fromhex(bits.ljust(32, '0')[:32])
+        cell(cp, lambda x, y: rows[y] & (128 >> x))
+    return result
+
+
 def gallant_blob(unicode_glyphs):
     source = {}
     for line in GALLANT.read_text().splitlines():
@@ -169,6 +233,8 @@ def main():
     ascii_data = ascii_blob()
     unicode_glyphs = parse_unicode_source()
     for cp, rows in bdf_latin1_glyphs().items():
+        unicode_glyphs.setdefault((cp, 1), rows)
+    for cp, rows in drawn_glyphs().items():
         unicode_glyphs.setdefault((cp, 1), rows)
     logo = MASCOT.read_text(encoding='utf-8')
     needed = sorted({ord(c) for c in logo if ord(c) > 126})

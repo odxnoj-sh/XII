@@ -7,7 +7,7 @@ class AMD64Guest:
         self.qpath=Path(temp)/'qmp'
         self.first_prompt=True
         self.timeout=timeout
-        self.p=subprocess.Popen(['qemu-system-x86_64','-accel','tcg','-cpu','qemu64','-m','256','-display','none','-monitor','none','-serial','stdio','-no-reboot','-object','memory-backend-ram,id=ram,size=256M,reserve=off','-machine','memory-backend=ram',*self.machine,'-cdrom',str(Path('dist/xii-amd64-dev.iso').resolve()),'-boot','d','-qmp',f'unix:{self.qpath},server=on,wait=off']+(['-nic','none'] if not network else ['-netdev','user,id=lan','-device','rtl8139,netdev=lan,id=ether0']),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        self.p=subprocess.Popen(['qemu-system-x86_64','-accel','tcg','-cpu','qemu64','-m','2048','-display','none','-monitor','none','-serial','stdio','-no-reboot','-object','memory-backend-ram,id=ram,size=2048M,reserve=off','-machine','memory-backend=ram',*self.machine,'-cdrom',str(Path('dist/xii-amd64-dev.iso').resolve()),'-boot','d','-qmp',f'unix:{self.qpath},server=on,wait=off']+(['-nic','none'] if not network else ['-netdev','user,id=lan','-device','rtl8139,netdev=lan,id=ether0']),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
         self.sock=socket.socket(socket.AF_UNIX)
         for _ in range(100):
             try:self.sock.connect(str(self.qpath));break

@@ -25,7 +25,9 @@ terminated by LF:
 
     name|version|revision|arch|minabi|deps|license|description|size|archive-sha256|payload-sha256|https-url
 
-The architecture is `i686` for a program and `any` for a data file.
+The architecture is `i686` or `x86_64` for a program and `any` for a data file.
+The client ignores programs for the other architecture, so one index can list
+both.
 
 Versions have three unsigned decimal components. Compare major, minor, patch,
 then revision numerically. Dependencies are comma-separated `name>=x.y.z`
@@ -40,8 +42,8 @@ MANIFEST (payload hash, space, relative payload pathname, LF), and
 `usr/local/bin/name` or, for data, `usr/local/share/name`. Include the tar end
 blocks. A package holds one file. The client chooses the destination from the
 validated name. It rejects other entry types, additional entries and base
-command conflicts. Limits are 16 MiB compressed, 32 MiB expanded, 2 MiB per
-program, 256 KiB per signed index and 511 bytes per record. Archives are
+command conflicts. Limits are 16 MiB compressed, 32 MiB expanded, 16 MiB per
+x86_64 program, 2 MiB per i686 program, 256 KiB per signed index and 511 bytes per record. Archives are
 unpacked as a stream, so their size is bounded by the disk, not by memory. Catalog and inventory entries are
 allocated as they are read rather than capped at a fixed count.
 
@@ -67,7 +69,26 @@ and signed indexes and binary assets in xii-packages. Sample recipes live
 in recipes/ here for local builds. The sbase programs use the revision and
 license in ports/sbase/UPSTREAM.json and ports/sbase/LICENSE.
 
-From the OS tree, build the isolated sbase programs with
+The x86_64 packages are described in ports/packages/packages.toml: a source
+with its URL, hash, version and license, and the programs built from it. After
+`make amd64`,
+
+    python3 tools/packages.py --url https://github.com/OWNER/xii-packages/releases/download/x86_64-1
+    python3 tests/packagestest.py
+
+downloads the sources, writes the assets to build/packages/assets and their
+records to build/packages/records, then installs, runs and removes every
+package in a guest. Name packages to do only those. The upstream archives
+stay in build/packages/archives; publish them and ports/packages next to
+binaries under the GPL.
+
+One index serves both architectures. To keep the i686 packages that are
+already published, append their records before signing with a higher sequence:
+
+    curl -sL https://github.com/OWNER/xii-packages/releases/latest/download/index | grep -a '|i686|' >>build/packages/records
+    python3 tools/cpkg.py sign stable SEQUENCE build/packages/records /private/release.pem build/packages/index
+
+For the i686 samples in recipes/, build the isolated sbase programs with
 `python3 tools/mxports.py --all --output-dir build/sbase-all`. Set SDK_BUILD
 to an existing KCC BearSSL build directory containing kcc, start.o and
 libc.mxa. Rebuild the client along with httpsget using
@@ -76,16 +97,16 @@ and use the printed build directory as SDK_BUILD.
 
     export SDK_BUILD=/absolute/path/to/build/ports/bearssl-BUILD
     export REPO_URL=https://github.com/OWNER/xii-packages/releases/download/assets-1
-    mkdir -p build/packages
+    mkdir -p build/recipes
     export DOOM_BUILD=/absolute/path/to/build/ports/doom-BUILD
     export FREEDOOM=/absolute/path/to/freedoom-0.13.0
-    sh ports/cpkg/recipes/build.sh build/packages >build/packages/records
-    python3 tools/cpkg.py sign stable 1 build/packages/records /private/release.pem build/packages/index
+    sh ports/cpkg/recipes/build.sh build/recipes >build/recipes/records
+    python3 tools/cpkg.py sign stable 1 build/recipes/records /private/release.pem build/recipes/index
 
 DOOM_BUILD and FREEDOOM are optional. The first comes from
 `python3 tools/mxports.py --only doom --doom-archive /path/to/doomgeneric.tar.gz`,
 the second is the unpacked Freedoom release. Doom is GPL-2.0: publish the
-doomgeneric archive and ports/doom/xii.c next to the binary.
+doomgeneric archive and ports/doom next to the binary.
 
 Keep the signing key outside all repositories. For a new repository the
 administrator can generate and export the key as follows:
@@ -99,7 +120,7 @@ existing package asset. One GitHub layout uses a versioned release for assets
 and its index, with the configured index URL ending in
 `/releases/latest/download/index`. Example commands for an authorized publisher:
 
-    gh release create assets-1 build/packages/*.cpkg build/packages/index --repo OWNER/xii-packages --title 'Repository sequence 1'
+    gh release create assets-1 build/packages/assets/*.cpkg build/packages/index --repo OWNER/xii-packages --title 'Repository sequence 1'
 
 A static HTTPS server can serve precisely the same files. Publish a new index
 on that server by renaming it into place after uploading its assets.

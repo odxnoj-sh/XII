@@ -1,13 +1,38 @@
-setup-xii [--wizard] [--hostname NAME] [--user NAME] [--user-password PW]
-            [--root-password PW] [--may] [--may-nopass]
+setup-xii [--wizard] [--disk N] [--partition N|free] [--size MIB]
+            [--hostname NAME] [--user NAME] [--user-password PW]
+            [--root-password PW] [--may] [--may-nopass] [--wm] [--login]
+            [--resolution auto|WIDTHxHEIGHT] [--wallpaper NAME]
 
-Install XII to the first IDE disk, writing the boot loader, kernel and
-a fresh MINIX V3 root filesystem. Existing disk contents are replaced. The
-filesystem takes the rest of the disk, from 8 up to 128 MiB.
+Install XII from the live system to a disk, writing the boot loader, kernel
+and a fresh MINIX V3 root filesystem. A disk or partition that is too small is
+left untouched. /kern/partitions lists the disks, their partitions and the
+free space; the numbers in it are the ones used here.
 
-On a terminal, or with --wizard, an interactive wizard asks for the
-hostname, root password, an optional user account, and whether that user
-may use the may authenticator. Pressing Enter accepts the shown default.
+On a terminal, or with --wizard, an interactive wizard shows the disks and
+asks where to install, how large the system should be, the hostname, root
+password, an optional user account, whether that user may use the may
+authenticator, and how the window system starts and looks. Pressing Enter
+accepts the shown default. Nothing is written before the last question is
+answered with y.
+
+Where to install:
+  --disk N              use disk N; needed when there is more than one
+  --partition free      keep the partitions, use the largest free space
+  --partition N         replace partition N, keep the others
+  --size MIB            size of the system, otherwise as large as possible
+
+Without --partition the whole disk is erased. --partition needs x86_64 and a
+GPT disk. There the installer adds two 1 MiB boot partitions and the root; a
+replaced XII takes its boot partitions with it. When started by BIOS it also
+replaces the boot code in the first sector, so other systems on the disk no
+longer start by themselves. With UEFI it leaves that sector alone; if another
+system keeps starting, add \EFI\BOOT\BOOTX64.EFI from the EFI partition of XII
+to the firmware's boot menu.
+
+The root can have up to 128 GiB on x86_64 and 4 GiB on i686. x86_64 starts
+the root on the disk it was booted from. i686 takes the first disk with XII.
+USB sticks and disks work like the others on x86_64: they are listed as usb and
+can be installed to and started from.
 
 Options configure the installed system without prompting:
   --hostname NAME       write /etc/hostname
@@ -16,7 +41,17 @@ Options configure the installed system without prompting:
   --root-password PW    set root's password
   --may                 permit the new user in /etc/may.conf
   --may-nopass          permit without asking for a password
+  --wm                  start the window system at boot
+  --login               ask for a name and password at boot; needs an account
+                        with a password
+  --resolution MODE     size of the screen
+  --wallpaper NAME      background, as in man wm
+
+These settings end up in /etc/wm.conf, where autostart and login take yes or
+no. On x86_64 the boot loader sets the screen size from the gfxpayload line of
+/boot/grubenv and falls back to auto when the display lacks the mode.
 
 Passwords are stored as salted SHA-256 hashes in /etc/shadow. su, passwd
 and may are installed setuid root. The installed root omits
-/bin/setup-xii; reboot to start the installed system.
+/bin/setup-xii. Take out the CD or USB stick before rebooting, or the machine
+may start the live system again.

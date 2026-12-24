@@ -4,6 +4,7 @@
 #define PAGE 4096ULL
 #define WINDOW (1ULL << 32)
 #define CAPACITY 512
+#define LOW (1ULL<<30)
 struct span { uint64_t lo, hi; };
 struct pool { struct span ranges[CAPACITY]; size_t count; };
 static struct pool available, reserved;
@@ -11,10 +12,8 @@ static uint64_t phys_limit;
 extern char kernel_end[];
 extern volatile uint64_t window_pt[];
 
-void serial_byte(char c)
+void serial_out(char c)
 {
-	framebuffer_put(c);
-	if (c == '\n') serial_byte('\r');
 	for (unsigned i = 0; i < 65536; i++) {
 		unsigned char status;
 		asm volatile("inb %w1,%0" : "=a"(status) : "Nd"(0x3fd));
@@ -24,9 +23,16 @@ void serial_byte(char c)
 		}
 	}
 }
+void serial_byte(char c)
+{
+	framebuffer_put(c);
+	if (c == '\n') serial_byte('\r');
+	serial_out(c);
+}
 void put(const char *s)
 {
 	while (*s) serial_byte(*s++);
+	framebuffer_flush();
 }
 
 void hex(uint64_t value)
@@ -97,6 +103,7 @@ static void boot_map(uintptr_t addr)
 			uint64_t bytes, base = framebuffer_init(t,t->size,phys_limit,&bytes);
 			if (base) region(base,bytes,0);
 		}
+		if (t->type == 1) root_option((const char *)(t+1),t->size-8);
 		if (t->type == 2) info_loader((const char *)(t+1),t->size-8);
 		if (t->type == 12) info_efi();
 		if (t->type == 14 || t->type == 15) firmware_root(t+1,t->size-8);
@@ -121,7 +128,10 @@ static void boot_map(uintptr_t addr)
 }
 
 static struct pool free_pages;
-static uint64_t total_page_bytes;
+static uint64_t total_page_bytes, freed[2], freed_pages;
+#define SHARES (PAGE/sizeof(uint16_t))
+static uint16_t **shares;
+static int64_t promised;
 static uint64_t count_pages(void)
 {
 	uint64_t pages = 0;
@@ -144,25 +154,121 @@ static void init_pages(void)
 		include(&free_pages, a.lo, a.hi);
 	}
 	total_page_bytes = count_pages() * PAGE;
+	uint64_t top = available.ranges[available.count-1].hi/PAGE;
+	if (!(shares = alloc_block((top+SHARES-1)/SHARES*sizeof(*shares)))) fail("no memory for page counts");
 }
-uint64_t free_bytes(void) { return count_pages() * PAGE; }
+uint64_t free_bytes(void) { return (count_pages()+freed_pages) * PAGE; }
+static int spare(uint64_t pages) { return (int64_t)(count_pages()+freed_pages) >= promised+(int64_t)pages; }
+void promise(long pages) { promised += pages; }
 uint64_t total_bytes(void) { return total_page_bytes; }
 
+static uint64_t *freed_link(uint64_t frame)
+{
+	window_pt[511] = frame | 3;
+	asm volatile("invlpg (%0)" :: "r"(WINDOW+511*PAGE) : "memory");
+	return (void *)(WINDOW+511*PAGE);
+}
+static uint64_t reuse(int high)
+{
+	uint64_t frame = freed[high];
+	if (frame) { freed[high] = *freed_link(frame); freed_pages--; }
+	return frame;
+}
+static uint16_t *page_shares(uint64_t frame, int create)
+{
+	uint64_t n = frame/PAGE;
+	uint16_t **table = shares+n/SHARES;
+	if (!*table && create && (*table = (uint16_t *)alloc_table())) total_page_bytes -= PAGE;
+	return *table ? *table+n%SHARES : NULL;
+}
+int share_page(uint64_t frame, int lend)
+{
+	uint16_t *shared = page_shares(frame,1);
+	if (!shared || *shared==65535 || (!lend && !spare(1))) return -1;
+	++*shared; promised += !lend;
+	return 0;
+}
+uint64_t copy_page(uint64_t frame)
+{
+	uint16_t *shared = page_shares(frame,0);
+	if (!shared || !*shared) return frame;
+	promised--;
+	frame = alloc_page();
+	promised++;
+	return frame;
+}
+void free_page(uint64_t frame)
+{
+	uint16_t *shared = page_shares(frame,0);
+	if (shared && *shared) { --*shared; promised--; return; }
+	int high = frame >= LOW;
+	*freed_link(frame) = freed[high];
+	freed[high] = frame;
+	freed_pages++;
+}
 uint64_t alloc_table(void)
 {
-	if (!free_pages.count || free_pages.ranges[0].lo>=(1ULL<<30)) return 0;
-	uint64_t addr=free_pages.ranges[0].lo;
-	if ((free_pages.ranges[0].lo+=PAGE)==free_pages.ranges[0].hi) {
-		for (size_t i=1;i<free_pages.count;i++) free_pages.ranges[i-1]=free_pages.ranges[i];
-		free_pages.count--;
+	uint64_t addr=spare(1) ? reuse(0) : 0;
+	if (!addr) {
+		if (!spare(1) || !free_pages.count || free_pages.ranges[0].lo>=LOW) return 0;
+		addr=free_pages.ranges[0].lo;
+		if ((free_pages.ranges[0].lo+=PAGE)==free_pages.ranges[0].hi) {
+			for (size_t i=1;i<free_pages.count;i++) free_pages.ranges[i-1]=free_pages.ranges[i];
+			free_pages.count--;
+		}
 	}
 	for (size_t i=0;i<512;i++) ((uint64_t *)addr)[i]=0;
 	return addr;
 }
 
+uint64_t low_page(void)
+{
+	for (size_t i=0;i<available.count && available.ranges[i].lo<0x9f000;i++) {
+		uint64_t at=available.ranges[i].lo<0x8000 ? 0x8000 : available.ranges[i].lo;
+		if (at<0x9f000 && at+PAGE<=available.ranges[i].hi) return at;
+	}
+	return 0;
+}
+void *alloc_block(uint64_t bytes)
+{
+	bytes=(bytes+PAGE-1)&-PAGE;
+	if (!spare(bytes/PAGE)) return 0;
+	uint64_t align=PAGE;
+	while (align<bytes) align<<=1;
+	for (size_t i=0;i<free_pages.count && free_pages.ranges[i].lo<LOW;i++) {
+		struct span *s=free_pages.ranges+i;
+		uint64_t at=(s->lo+align-1)&-align,end=s->hi;
+		if (at+bytes>end || at+bytes>LOW) continue;
+		s->hi=at;
+		if (s->lo==at) {
+			for (size_t j=i+1;j<free_pages.count;j++) free_pages.ranges[j-1]=free_pages.ranges[j];
+			free_pages.count--;
+		}
+		include(&free_pages,at+bytes,end);
+		__builtin_memset((void *)at,0,bytes);
+		return (void *)at;
+	}
+	return 0;
+}
+
+int grow_table(void *table, int *count, size_t size)
+{
+	uint8_t **old=table;
+	uint64_t was=(*count*size+PAGE-1)&-PAGE,now=was ? 2*was : PAGE;
+	uint8_t *p=alloc_block(now);
+	if (!p) return -12;
+	if (was) __builtin_memcpy(p,*old,was);
+	for (uint64_t i=0;i<was;i+=PAGE) free_page((uintptr_t)*old+i);
+	*old=p; *count=now/size;
+	return 0;
+}
+
 uint64_t alloc_page(void)
 {
-	if (!free_pages.count) return 0;
+	if (!spare(1)) return 0;
+	uint64_t frame = reuse(1);
+	if (!frame && (!free_pages.count || free_pages.ranges[free_pages.count-1].hi <= LOW)) frame = reuse(0);
+	if (frame || !free_pages.count) return frame;
 	struct span *s = &free_pages.ranges[free_pages.count-1];
 	s->hi -= PAGE;
 	if (s->hi == s->lo) free_pages.count--;
@@ -178,9 +284,14 @@ void *physical_window(uint64_t physical, int device)
 	return (void *)(WINDOW+(physical & (PAGE-1)));
 }
 
-void free_page(uint64_t frame)
+void *map_device(uint64_t physical, uint64_t size)
 {
-	include(&free_pages, frame, frame+PAGE);
+	static size_t next = 1;
+	uint64_t first = physical&-PAGE;
+	size_t pages = (physical-first+size+PAGE-1)/PAGE, slot = next;
+	if (!size || physical >= phys_limit || size > phys_limit-physical || pages > 511-next) return NULL;
+	for (size_t i = 0; i < pages; i++) window_pt[next++] = (first+i*PAGE) | 0x1b;
+	return (void *)(WINDOW+slot*PAGE+(physical-first));
 }
 
 void amd64_boot(uintptr_t info)
@@ -192,6 +303,7 @@ void amd64_boot(uintptr_t info)
 	phys_limit = 1ULL << bits;
 	boot_map(info);
 	init_pages();
+	framebuffer_text();
 	uint64_t pages = count_pages(), frame = alloc_page();
 	if (!frame || count_pages()+1 != pages) fail("allocation");
 	volatile uint64_t *p = (void *)WINDOW;
@@ -205,6 +317,7 @@ void amd64_boot(uintptr_t info)
 	if (count_pages() != pages) fail("free count");
 	put("XII amd64 PASS frame="); hex(frame); put(" pages="); hex(pages); put("\n");
 	info_init();
+	random_init();
 	discover_firmware();
 	run_userspace();
 }

@@ -37,13 +37,16 @@ static void number(int fd,uint n){char b[16];snprintf(b,sizeof b,"%u",n);put(fd,
 '''
 
 def run():
+    os.environ['ASAN_OPTIONS']='detect_leaks=0'
     with tempfile.TemporaryDirectory() as td:
         d = Path(td)
-        (d/'shim.h').write_text(SHIM)
+        rt=(ROOT/'user/rt.c').read_text()
+        shared=''.join(rt[(i:=rt.index(start)):rt.index('\n}\n',i)+3] for start in ('int copystr(','void copybytes(','int reserve(','char *duplicate(','char *readfile('))
+        (d/'shim.h').write_text(SHIM+shared)
         for name in ('ed','kcc'):
             s=(ROOT/'user'/f'{name}.c').read_text().replace('#include "u.h"','#include "shim.h"').replace('#include "../ports/kcc-version.h"',f'#include "{ROOT}/ports/kcc-version.h"').replace('struct stat ', 'struct mxstat ')
             (d/f'{name}.c').write_text(s)
-            subprocess.run(['gcc','-O2',str(d/f'{name}.c'),'-o',str(d/name)],check=True)
+            subprocess.run(['gcc','-O1','-g','-fsanitize=address,undefined','-fno-sanitize-recover=all','-w',str(d/f'{name}.c'),'-o',str(d/name)],check=True)
         def ed(script, env=None):
             return subprocess.run([str(d/'ed'),str(d/'text')],input=script,text=True,capture_output=True,env=env)
         (d/'text').write_bytes(b'first\nsecond\n')
@@ -54,11 +57,16 @@ def run():
         (d/'text').write_bytes(b'last')
         r=ed('a\nnext\n.\nw\nq\n')
         assert r.returncode==0 and (d/'text').read_bytes()==b'last\nnext\n',r
-        r=ed('a\n'+'x'*300+'\nq\n.\nQ\n')
+        r=ed('a\nbad\0line\nq\n.\nQ\n')
         assert r.returncode==0 and r.stderr=='?\n' and (d/'text').read_bytes()==b'last\nnext\n',r
-        r=ed('1c\n'+'x'*300+'\n.\nw\nq\n')
+        r=ed('1c\nbad\0line\n.\nw\nq\n')
         assert r.returncode==0 and r.stderr=='?\n' and (d/'text').read_bytes()==b'last\nnext\n',r
-        print('ed: line replacement, numbered output, safe save failure, unterminated line, overflow and edit rollback: PASS')
+        big=''.join(f'{i}\n' for i in range(100000))+'y'*300000
+        (d/'text').write_text(big)
+        r=ed('1,10d\n99990p\n$i\nlast but one\n.\n99989,$n\nw\nq\n')
+        assert r.returncode==0 and r.stdout.startswith('99999\n') and '99991\tlast but one\n' in r.stdout,r.stdout[-200:]
+        assert (d/'text').read_text()==big[20:].replace('y'*300000,'last but one\n'+'y'*300000),'100000 lines saved wrong'
+        print('ed: line replacement, numbered output, safe save failure, unterminated line, NULs, 100000 lines and edit rollback: PASS')
         good=[
             'int main(void){return 42;}',
             'int f(int n){if(n<2)return 1;return n*f(n-1);}int main(void){return f(5);}',

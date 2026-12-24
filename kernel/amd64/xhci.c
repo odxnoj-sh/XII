@@ -6,12 +6,12 @@
 #define EVENTS 256
 #define CONTROLLERS 4
 #define DEVICES 16
-#define PIPES 2
+#define PIPES 4
 #define PORT_KEEP 0x0e00c200u
 #define PORT_CHANGES 0x00fe0000u
 enum { NORMAL=1, SETUP, DATA, STATUS, RELOAD=6, ENABLE_SLOT=9, DISABLE_SLOT, ADDRESS_DEVICE,
-	CONFIGURE_ENDPOINT, EVALUATE_CONTEXT, RESET_ENDPOINT, SET_DEQUEUE=16, TRANSFER=32, COMPLETION, PORT_CHANGE };
-enum { KEYBOARD=1, MOUSE, HUB=9 };
+	CONFIGURE_ENDPOINT, EVALUATE_CONTEXT, RESET_ENDPOINT, STOP_ENDPOINT, SET_DEQUEUE, TRANSFER=32, COMPLETION, PORT_CHANGE };
+enum { KEYBOARD=1, MOUSE, STORAGE=8, HUB };
 enum { CLEAR=1, SET=3, PORT_RESET, PORT_POWER=8, NEW_CONNECTION=16, NEW_RESET=20 };
 
 struct trb { uint64_t ptr; uint32_t status,control; };
@@ -28,7 +28,7 @@ struct controller {
 	uint8_t connected[256];
 	uint64_t base;
 	uint32_t operational,runtime,doorbell;
-	unsigned ports,stride,head,cycle,slot,changed;
+	unsigned ports,stride,head,cycle,slot,left,changed;
 };
 struct pipe {
 	struct ring ring;
@@ -75,16 +75,11 @@ static void wr64(struct controller *h,uint32_t off,uint64_t v)
 	wr(h,off,(uint32_t)v);
 	wr(h,off+4,(uint32_t)(v>>32));
 }
-static void microsecond(void) { uint8_t v; asm volatile("inb $0x80,%0" : "=a"(v)); }
-static void delay(unsigned ms)
-{
-	for (unsigned i=0;i<ms*1000;i++) microsecond();
-}
 static int settle(struct controller *h,uint32_t off,uint32_t mask,uint32_t want)
 {
 	for (unsigned i=0;i<1000000;i++) {
 		if ((rd(h,off)&mask)==want) return 1;
-		microsecond();
+		delay(1);
 	}
 	return 0;
 }
@@ -141,6 +136,7 @@ static void keyboard(struct pipe *p,const uint8_t *now)
 }
 static void report(struct usbdev *d,struct pipe *p,unsigned code,unsigned left)
 {
+	if (p->protocol==STORAGE) return;
 	if (code!=1 && code!=13) { p->halted=1; return; }
 	unsigned n=left<p->size ? p->size-left : 0;
 	if (p->protocol==KEYBOARD && n>=8) keyboard(p,p->report);
@@ -164,7 +160,7 @@ static unsigned events(struct controller *h,uint64_t wanted)
 		if (type==PORT_CHANGE) h->changed=1;
 		if (type==COMPLETION && ptr==wanted) { h->slot=slot; return code; }
 		if (type!=TRANSFER) continue;
-		if (id==1 && wanted && (ptr==wanted || (code!=1 && code!=13))) return code;
+		if (wanted && (ptr==wanted || (id==1 && code!=1 && code!=13))) { h->left=status&0xffffff; return code; }
 		for (struct usbdev *d=devices;d<devices+DEVICES;d++)
 			for (unsigned i=0;d->hc==h && d->slot==slot && i<d->pipes;i++)
 				if (d->pipe[i].id==id) report(d,&d->pipe[i],code,status&0xffffff);
@@ -175,7 +171,7 @@ static unsigned complete(struct controller *h,uint64_t ptr)
 	for (unsigned i=0;i<1000000;i++) {
 		unsigned code=events(h,ptr);
 		if (code) return code;
-		microsecond();
+		delay(1);
 	}
 	return 0;
 }
@@ -206,6 +202,21 @@ static int request(struct usbdev *d,unsigned type,unsigned name,unsigned value,u
 	restart(d,&d->control,1);
 	return 0;
 }
+int usb_bulk(unsigned dev,int in,void *data,unsigned n)
+{
+	struct usbdev *d=devices+dev;
+	struct pipe *p=d->pipe;
+	unsigned code=0;
+	while (p<d->pipe+d->pipes && (p->protocol!=STORAGE || (p->id&1)!=(unsigned)in)) p++;
+	if (!d->hc || !d->hc->base || p==d->pipe+d->pipes) return USB_FAILED;
+	uint64_t t=push(&p->ring,(uintptr_t)data,n,NORMAL<<10|1u<<5);
+	wr(d->hc,d->hc->doorbell+4*d->slot,p->id);
+	for (int i=0;i<30 && !code;i++) code=complete(d->hc,t);
+	if (code==1 || code==13) return n-d->hc->left;
+	if (!code) command(d->hc,0,STOP_ENDPOINT<<10|d->slot<<24|p->id<<16);
+	if (code!=6 || !restart(d,&p->ring,p->id) || !request(d,2,1,0,p->id>>1|(in?128:0),0)) return USB_FAILED;
+	return USB_STALLED;
+}
 static uint32_t *context(struct usbdev *d,unsigned i)
 {
 	return (uint32_t *)(input+i*d->hc->stride);
@@ -223,7 +234,7 @@ static void endpoint(struct usbdev *d,unsigned id,unsigned type,unsigned size,st
 	uint32_t *c=context(d,id+1);
 	c[1]=size<<16|type<<3|3u<<1;
 	c[2]=(uint32_t)(uintptr_t)r->trb|1;
-	c[4]=id==1?8:size<<16|size;
+	c[4]=type==7?size<<16|size:id==1?8:4096;
 }
 static void describe(struct usbdev *d,unsigned total)
 {
@@ -235,18 +246,20 @@ static void describe(struct usbdev *d,unsigned total)
 			protocol=0;
 			if (!b[3] && b[5]==3 && b[6]==1 && (b[7]==KEYBOARD || b[7]==MOUSE)) protocol=b[7];
 			if (!b[3] && b[5]==HUB && d->speed<4) protocol=HUB;
+			if (!b[3] && b[5]==STORAGE && b[6]==6 && b[7]==0x50) protocol=STORAGE;
 		}
 		unsigned size=(b[4]|b[5]<<8)&0x7ff;
-		if (b[1]!=5 || !protocol || !(b[2]&128) || (b[3]&3)!=3 || !size || size>64 || d->pipes==PIPES) continue;
+		if (b[1]!=5 || !protocol || !size || d->pipes==PIPES) continue;
+		if (protocol==STORAGE ? (b[3]&3)!=2 : !(b[2]&128) || (b[3]&3)!=3 || size>64) continue;
 		struct pipe *p=&d->pipe[d->pipes++];
 		unsigned interval=b[6]?b[6]:1,shift=0;
 		while (interval>>(shift+1)) shift++;
 		__builtin_memset(p,0,sizeof(*p));
 		empty(&p->ring);
-		p->id=(b[2]&15)*2+1; p->size=size;
+		p->id=(b[2]&15)*2+(b[2]>>7); p->size=size;
 		p->interface=interface; p->protocol=protocol;
 		p->interval=d->speed>2 ? (interval>16?15:interval-1) : shift+3;
-		protocol=0;
+		if (protocol!=STORAGE) protocol=0;
 	}
 }
 static int feature(struct usbdev *hub,unsigned action,unsigned name,unsigned port)
@@ -268,7 +281,7 @@ static int openhub(struct usbdev *d,unsigned last)
 	prepare(d,1,last);
 	if (!command(d->hc,(uintptr_t)input,CONFIGURE_ENDPOINT<<10|d->slot<<24)) return 0;
 	for (unsigned port=1;port<=d->ports;port++) feature(d,SET,PORT_POWER,port);
-	delay(power);
+	delay(power*1000);
 	d->changed=1;
 	return 1;
 }
@@ -279,7 +292,7 @@ static int configure(struct usbdev *d)
 	prepare(d,3,1);
 	endpoint(d,1,4,size,&d->control);
 	if (!command(d->hc,in,ADDRESS_DEVICE<<10|d->slot<<24)) return 0;
-	delay(10);
+	delay(10000);
 	if (!request(d,0x80,6,0x100,0,8)) return 0;
 	if (d->speed<3 && buffer[7]!=size) {
 		prepare(d,2,1);
@@ -301,12 +314,13 @@ static int configure(struct usbdev *d)
 	prepare(d,added,last);
 	for (unsigned i=0;i<d->pipes;i++) {
 		struct pipe *p=&d->pipe[i];
-		endpoint(d,p->id,7,p->size,&p->ring);
-		context(d,p->id+1)[0]=p->interval<<16;
+		endpoint(d,p->id,p->protocol!=STORAGE?7:p->id&1?6:2,p->size,&p->ring);
+		if (p->protocol!=STORAGE) context(d,p->id+1)[0]=p->interval<<16;
 	}
 	if (!command(d->hc,in,CONFIGURE_ENDPOINT<<10|d->slot<<24) || !request(d,0,9,value,0,0)) return 0;
 	for (unsigned i=0;i<d->pipes;i++) {
 		struct pipe *p=&d->pipe[i];
+		if (p->protocol==STORAGE) continue;
 		if (p->protocol==HUB) {
 			if (!openhub(d,last)) return 0;
 		} else {
@@ -326,6 +340,7 @@ static void detach(struct usbdev *d)
 		if (d->pipe[i].protocol==KEYBOARD) keyboard(&d->pipe[i],released);
 		if (d->pipe[i].protocol==MOUSE) mousemove(0,0,0,0);
 	}
+	usbdisk_remove(d-devices);
 	command(d->hc,0,DISABLE_SLOT<<10|d->slot<<24);
 	d->hc->slots[d->slot]=0;
 	d->hc=0;
@@ -344,18 +359,22 @@ static void attach(struct controller *h,struct usbdev *parent,unsigned port,unsi
 	}
 	empty(&d->control);
 	h->slots[d->slot]=(uintptr_t)d->context;
-	if (!configure(d)) detach(d);
+	if (!configure(d)) { detach(d); return; }
+	for (unsigned i=0;i<d->pipes;i++) if (d->pipe[i].protocol==STORAGE) {
+		usbdisk_add(d-devices,request(d,0xa1,0xfe,0,d->pipe[i].interface,1)?buffer[0]+1:1);
+		return;
+	}
 }
 static void rootport(struct controller *h,unsigned port)
 {
 	uint32_t off=h->operational+0x3f0+16*port,s;
-	delay(100);
+	delay(100000);
 	s=rd(h,off);
 	if (!(s&1)) return;
 	if (!(s&2)) {
 		wr(h,off,(s&PORT_KEEP)|1u<<4);
 		if (!settle(h,off,1u<<21,1u<<21)) return;
-		delay(10);
+		delay(10000);
 		s=rd(h,off);
 	}
 	wr(h,off,(s&PORT_KEEP)|PORT_CHANGES);
@@ -387,11 +406,11 @@ static void hubscan(struct usbdev *hub)
 		feature(hub,CLEAR,NEW_CONNECTION,port);
 		unplug(hub->hc,hub,port);
 		if (!(s&1)) continue;
-		delay(100);
+		delay(100000);
 		feature(hub,SET,PORT_RESET,port);
-		for (int i=0;i<50 && !(s>>NEW_RESET&1);i++) { delay(10); s=portstatus(hub,port); }
+		for (int i=0;i<50 && !(s>>NEW_RESET&1);i++) { delay(10000); s=portstatus(hub,port); }
 		feature(hub,CLEAR,NEW_RESET,port);
-		delay(10);
+		delay(10000);
 		if (s&2) attach(hub->hc,hub,port,s&1u<<9?2:s&1u<<10?3:1);
 	}
 }
@@ -446,16 +465,17 @@ static int start(struct controller *h,const struct pcidev *dev)
 		uint32_t off=op+0x3f0+16*port,s=rd(h,off);
 		if (!(s&1u<<9)) wr(h,off,(s&PORT_KEEP)|1u<<9);
 	}
-	delay(100);
+	delay(100000);
 	return 1;
 }
-void usb_start(void)
+int usb_start(void)
 {
 	for (const struct pcidev *d=pcifind(0x0c0330,0);d && count<CONTROLLERS;d=pcifind(0x0c0330,d)) {
 		struct controller *h=&controllers[count++];
 		if (start(h,d)) rescan(h);
 		else h->base=0;
 	}
+	return count;
 }
 void usb_poll(void)
 {
@@ -473,6 +493,7 @@ void usb_poll(void)
 			if (restart(d,&p->ring,p->id)) listen(d,p);
 		}
 	}
+	usbdisk_poll();
 	if (repeat && kernel_ticks()>=repeat_at) {
 		if (repeat&128) keybyte(0xe0);
 		keybyte(repeat&127);

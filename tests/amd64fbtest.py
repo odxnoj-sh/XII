@@ -2,7 +2,7 @@
 """Pixel-level framebuffer Unicode acceptance test for AMD64.
 
 Boots the ISO with a QMP socket, drives the shell over serial, and
-verifies the mirrored GRUB framebuffer (8x16 cells) itself:
+verifies the mirrored GRUB framebuffer (12x22 cells) itself:
 every non-ASCII mascot glyph, Latin-1 accented glyphs, fetch label
 alignment at cell 18, mixed ASCII/Unicode text, invalid UTF-8 handling,
 right-edge wrapping and scrolling. Test data lines are fed to head(1) reading raw stdin and
@@ -22,13 +22,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGO = (ROOT / 'root/usr/share/misc/mascot-default').read_text(encoding='utf-8')
-ASCII_FONT = bytes.fromhex((ROOT / 'font/sony-fixed.hex').read_text())
+GALLANT = bytes.fromhex((ROOT / 'font/gallant.hex').read_text())
 BLOB = bytes.fromhex((ROOT / 'font/unicode.hex').read_text())
 COUNT = struct.unpack('<I', BLOB[:4])[0]
 ATLAS = {}
 for i in range(COUNT):
     CP, CELLS = struct.unpack('<IB', BLOB[4 + i * 40:4 + i * 40 + 5])
-    ATLAS[CP] = (CELLS, BLOB[4 + i * 40 + 8:4 + i * 40 + 40])
+    ATLAS[CP] = (CELLS, 95 + i * 2)
 
 
 def cells(text):
@@ -36,17 +36,14 @@ def cells(text):
 
 
 def row_pixels(text):
-    rows = [[] for _ in range(16)]
+    rows = [[] for _ in range(22)]
     for ch in text:
         cp = ord(ch)
-        if cp < 128:
-            glyph = ASCII_FONT[(cp - 32) * 16:(cp - 32) * 16 + 16]
-            for y in range(16):
-                rows[y] += [bool(glyph[y] & (128 >> x)) for x in range(8)]
-        else:
-            width, bits = ATLAS[cp]
-            for y in range(16):
-                rows[y] += [bool(bits[y * 2 + x // 8] & (128 >> (x % 8))) for x in range(width * 8)]
+        width, slot = (1, cp - 32) if cp < 128 else ATLAS[cp]
+        for y in range(22 * width):
+            at = slot * 44 + y * 2
+            bits = int.from_bytes(GALLANT[at:at + 2], 'big')
+            rows[y % 22] += [bool(bits & (0x8000 >> x)) for x in range(12)]
     return rows
 
 
@@ -54,9 +51,9 @@ def find_rows(w, h, img, text):
     expected = row_pixels(text)
     pw = len(expected[0])
     found = []
-    for y0 in range(0, h - 15, 16):
+    for y0 in range(0, h - 21, 22):
         ok = True
-        for y in range(16):
+        for y in range(22):
             base = (y0 + y) * w * 3
             for x in range(pw):
                 if (img[base + x * 3:base + x * 3 + 3] == b'\xaa\xaa\xaa') != expected[y][x]:
@@ -113,6 +110,7 @@ class Guest:
         self.send(b'cat /tmp/t.txt\n')
 
     def screendump(self):
+        time.sleep(0.1)
         with socket.socket(socket.AF_UNIX) as sock:
             sock.connect(str(self.dir / 'qmp'))
             stream = sock.makefile('rwb', buffering=0)
@@ -129,7 +127,7 @@ class Guest:
             execute({'execute': 'screendump', 'arguments': {'filename': str(self.dir / 'fb.ppm')}})
         fmt, dims, maxval, img = (self.dir / 'fb.ppm').read_bytes().split(b'\n', 3)
         w, h = map(int, dims.split())
-        assert fmt == b'P6' and maxval == b'255' and w >= 800 and h >= 600 and w % 8 == 0
+        assert fmt == b'P6' and maxval == b'255' and w >= 800 and h >= 600
         return w, h, img
 
     def sendkey(self, keys):
@@ -157,7 +155,7 @@ class Guest:
 def main():
     g = Guest()
     try:
-        assert g.wait_prompt(60) and b'XII amd64 USER PASS' in g.buf, g.buf[-1000:]
+        assert g.wait_prompt(60), g.buf[-1000:]
         assert b'XII 0.1' in g.buf
         g.send(b'fetch\n')
         w, h, img = g.screendump()
@@ -171,16 +169,16 @@ def main():
 
         label_col = 1 + max(map(cells, LOGO.splitlines())) + 3
         expected = row_pixels('arch:')
-        x0 = label_col * 8
+        x0 = label_col * 12
         assert all((img[((arch_band + y) * w + x0 + x) * 3:((arch_band + y) * w + x0 + x) * 3 + 3] == b'\xaa\xaa\xaa') == expected[y][x]
-                   for y in range(16) for x in range(40)), 'arch: not at cell 18 on framebuffer'
+                   for y in range(22) for x in range(60)), 'arch: not at cell 18 on framebuffer'
 
 
         g.send(b'echo BEFORECLEAR\n')
         g.send(b'clear\n')
         g.send(b'echo AFTERCLEAR\n')
         w, h, img = g.screendump()
-        assert find_rows(w, h, img, 'AFTERCLEAR') == [16], find_rows(w, h, img, 'AFTERCLEAR')
+        assert find_rows(w, h, img, 'AFTERCLEAR') == [22], find_rows(w, h, img, 'AFTERCLEAR')
         assert not find_rows(w, h, img, 'BEFORECLEAR')
         assert not find_rows(w, h, img, '[2J[H')
 
@@ -203,16 +201,16 @@ def main():
         g.via_file(b'X\xe3\x81Y')
         w, h, img = g.screendump()
         assert len(find_rows(w, h, img, 'XY')) >= 2, 'invalid UTF-8 corrupted following characters'
-        g.via_file(b'x' * (w // 8 - 1) + "／END".encode('utf-8'))
+        g.via_file(b'x' * (w // 12 - 1) + "／END".encode('utf-8'))
         w, h, img = g.screendump()
         wrapped = find_rows(w, h, img, '／END')
-        xs = find_rows(w, h, img, 'x' * (w // 8 - 1))
-        assert wrapped and xs and xs[0] + 16 == wrapped[0], (wrapped, xs)
+        xs = find_rows(w, h, img, 'x' * (w // 12 - 1))
+        assert wrapped and xs and xs[0] + 22 == wrapped[0], (wrapped, xs)
         g.send(b'seq 1 40\n')
         g.via_file("MARK／".encode('utf-8'))
         w, h, img = g.screendump()
         assert find_rows(w, h, img, 'MARK／'), 'marker line missing after scrolling'
-        assert not find_rows(w, h, img, 'ELF64 credentials PASS'), 'early boot line should have scrolled off'
+        assert not find_rows(w, h, img, 'Type help'), 'early boot line should have scrolled off'
 
         g.mark = len(g.buf)
         g.proc.stdin.write(b'sleep 30\n')

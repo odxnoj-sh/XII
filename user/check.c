@@ -86,11 +86,13 @@ static volatile int private = 91;
 static int heapcheck(void);
 static int capacitycheck(void);
 static int stablecheck(void);
+static int lendcheck(void);
 int main(int ac, char **av)
 {
     if(ac==2&&eq(av[1],"capacity")){if(capacitycheck())return fail("capacity regression");put(1,"capacity guest checks passed\n");return 0;}
 	if(ac==2&&eq(av[1],"stable")){if(stablecheck())return fail("stability regression");put(1,"syscall boundaries, memory rollback, sparse files, FPU and segment isolation passed\n");return 0;}
 	if(ac==2&&eq(av[1],"heap")){if(heapcheck())return fail("heap exhaustion");put(1,"heap and OOM rollback passed\n");return 0;}
+	if(ac==2&&eq(av[1],"lend")){if(lendcheck())return fail("vfork");put(1,"vfork from a large program passed\n");return 0;}
 	(void)av;
 	int pid = S(GETPID, 0, 0, 0), cs;
 	asm volatile ("mov %%cs,%0":"=r" (cs));
@@ -238,15 +240,15 @@ static int stablecheck(void)
 	if (S(STAT,"/",0,0) >= 0) return fail("stable boundary 7: S(STAT,\"/\",0,0) >= 0");
 	if (S(GETCWD,0,16,0) >= 0) return fail("stable boundary 8: S(GETCWD,0,16,0) >= 0");
 	if (S(PIPE,0,0,0) >= 0) return fail("stable boundary 9: S(PIPE,0,0,0) >= 0");
-	if (S(DUP,f,32,0) >= 0) return fail("stable boundary 10: S(DUP,f,32,0) >= 0");
+	if (S(DUP,f,64,0) >= 0) return fail("stable boundary 10: S(DUP,f,64,0) >= 0");
 	if (S(READY,f,3,0) >= 0) return fail("stable boundary 11: S(READY,f,3,0) >= 0");
 	if (S(KILL,1,0,0) >= 0) return fail("stable boundary 12: S(KILL,1,0,0) >= 0");
 	if (S(SLEEP,0x80000000u,0,0) >= 0) return fail("stable boundary 13: S(SLEEP,0x80000000u,0,0) >= 0");
 	if (S(SLEEP,1,2,0) >= 0) return fail("stable boundary 14: S(SLEEP,1,2,0) >= 0");
 	if (S(CLOSE,0xffffffffu,0,0) >= 0) return fail("stable boundary 15: S(CLOSE,0xffffffffu,0,0) >= 0");
 	if (S(READDIR,f,b,0) >= 0) return fail("stable boundary 16: S(READDIR,f,b,0) >= 0");
-	if (S(DUP,f,31,0) != 31) return fail("stable: last valid descriptor");
-	if (close(31) < 0) return fail("stable: close last descriptor");
+	if (S(DUP,f,63,0) != 63) return fail("stable: last valid descriptor");
+	if (close(63) < 0) return fail("stable: close last descriptor");
 	if (sbrk(1) == (void *)-1 || sbrk(1) == (void *)-1)
 		return fail("stable: check.c test block line 246");
 	((char *)start)[1] = 99;
@@ -299,6 +301,29 @@ static int stablecheck(void)
 }
 
 
+static int lendcheck(void)
+{
+    int size=field("/kern/memory","free")/10*6,status;
+    if(size>48*1024*1024)size=48*1024*1024;
+    char *p=malloc(size);
+    volatile int mine=1;
+    if(!p)return 1;
+    for(int i=0;i<size;i+=4096)p[i]=1;
+    int tight=field("/kern/memory","free")<size,child=fork();
+    if(!child)exit(0);
+    if(child>0&&wait(child,&status)!=child)return 1;
+    if(tight&&child>0)return 1;
+    uint start=S(MONOTICKS,0,0,0);
+    child=vfork();
+    if(!child){char *args[]={"true",0};mine=2;S(SLEEP,10,0,0);exec("/bin/true",args,env);exit(1);}
+    if(child<0||mine!=1||(uint)S(MONOTICKS,0,0,0)-start<10||wait(child,&status)!=child||status)return 1;
+    child=vfork();
+    if(!child)exit(7);
+    if(wait(child,&status)!=child||status!=7)return 1;
+    for(int i=0;i<size;i+=4096)p[i]=2;
+    free(p);
+    return 0;
+}
 static int capacitycheck(void)
 {
     const uint bytes=8u*1024*1024, maxfile=32u*1024*1024;
@@ -320,9 +345,21 @@ static int capacitycheck(void)
     close(fd);fd=-1;
     for(uint i=0;i<bytes;i+=4096)if(p[i])goto done;
     p[bytes-1]='Z';
+    char *tail=sbrk(16);
     int child=fork(), status;
+    if(!child){char *next=sbrk(16);exit(next!=tail+16||next[0]||next[15]);}
+    if(child<0||wait(child,&status)!=child||status)goto done;
+    sbrk(-16);
+    child=fork();
     if(child==0){if(p[bytes-1]!='Z')exit(1);p[bytes-1]='X';exit(0);}
     if(child<0||wait(child,&status)!=child||status||p[bytes-1]!='Z')goto done;
+    int gate[2],full=field("/kern/memory","allocated");
+    if(S(PIPE,gate,0,0)<0)goto done;
+    child=fork();
+    if(child==0){char c;close(gate[1]);exit(field("/kern/memory","allocated")>full+256*1024||read(gate[0],&c,1)!=1||p[4096]||p[bytes-1]!='Z');}
+    p[4096]='P';p[bytes-1]='P';
+    write(gate[1],"x",1);close(gate[0]);close(gate[1]);
+    if(child<0||wait(child,&status)!=child||status||p[4096]!='P'||p[bytes-1]!='P')goto done;
     fd=open(name,RW|CREATE);
     if(fd<0)goto done;
     owned=1;

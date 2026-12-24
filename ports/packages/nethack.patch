@@ -1,0 +1,25 @@
+--- a/sys/unix/unixmain.c
++++ b/sys/unix/unixmain.c
+@@ -508,8 +508,21 @@
+     }
+ 
+ #ifdef HACKDIR
+-    if (dir == (const char *) 0)
++    if (dir == (const char *) 0) {
++        static const char *const made[] = { "record", "perm", "logfile", "xlogfile" };
++        mode_t mask = umask(0);
++        int i;
++
+         dir = HACKDIR;
++        (void) mkdir("/var", 0755);
++        (void) mkdir("/var/games", 01777);
++        (void) mkdir(HACKDIR, 01777);
++        (void) mkdir(HACKDIR "/save", 01777);
++        if (!chdir(dir))
++            for (i = 0; i < SIZE(made); i++)
++                (void) close(open(made[i], O_RDWR | O_CREAT, 0666));
++        (void) umask(mask);
++    }
+ #endif
+ 
+     if (dir && chdir(dir) < 0) {

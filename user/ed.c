@@ -1,44 +1,64 @@
 #include "u.h"
-#define LINES 128
-#define WIDTH 256
-static char lines[LINES][WIDTH], file[192];
-static int count, current, dirty, interactive;
-static char pending[LINES][WIDTH];
-static int getline(int f, char *s)
+static char **lines, *input, file[192];
+static int count, room, inputroom, current, dirty, interactive;
+static int getline(void)
 {
-	int n = 0, m, overflow = 0;
-	char c;
-	while ((m = read(f, &c, 1)) == 1) {
-        if(f==0&&interactive){
-            if(c==4&&n==0&&!overflow){m=0;break;}
-            if(c==8||c==127){if(n&&!overflow){n--;put(1,"\b \b");}continue;}
-            if(c=='\r')c='\n';
-            if(c!='\n'&&c!='\t'&&((uchar)c<32||(uchar)c>=127))continue;
-            send(1,&c,1);
-        }
-		if (!c || n == WIDTH - 1) overflow = 1;
-        else if (!overflow) s[n++] = c;
-		if (c == '\n')
-			break;
+	int n = 0, m, bad = 0;
+	char c = 0;
+	while (c != '\n' && (m = read(0, &c, 1)) == 1) {
+        if(interactive&&c!='\n'&&c!='\t'&&((uchar)c<32||(uchar)c>=127))continue;
+		if (reserve(&input, &inputroom, n + 2, 1) < 0)
+			return -1;
+		if (!c) bad = 1;
+		else input[n++] = c;
 	}
-	s[n] = 0;
-	return m < 0 ? -1 : overflow ? -2 : n;
+	if (!n)
+		return m < 0 ? -1 : 0;
+	input[n] = 0;
+	return bad ? -2 : n;
 }
 
-static void copyline(char *d, const char *s)
+static int insert(int at, char **from, int n)
 {
-	while ((*d++ = *s++));
-}
-
-static int insert(int at, const char *s)
-{
-	if (count >= LINES || at < 0 || at > count || len(s) >= WIDTH)
+	if (reserve(&lines, &room, count + n, sizeof(*lines)) < 0)
 		return -1;
-	for (int i = count; i > at; i--)
-		copyline(lines[i], lines[i - 1]);
-	copyline(lines[at], s);
-	count++;
-	current = at + 1;
+	for (int i = count - 1; i >= at; i--)
+		lines[i + n] = lines[i];
+	copybytes(lines + at, from, n * sizeof(*lines));
+	count += n;
+	current = at + n;
+	return 0;
+}
+
+static void delete(int at, int n)
+{
+	for (int i = at; i < at + n; i++)
+		free(lines[i]);
+	for (int i = at; i + n < count; i++)
+		lines[i] = lines[i + n];
+	count -= n;
+}
+
+static int load(void)
+{
+	int size;
+	char *text = readfile(file, &size), *end = text + size;
+	if (!text)
+		return -1;
+	for (char *s = text; s < end;) {
+		char *line, *e = s;
+		while (e < end && *e && *e++ != '\n') ;
+		if (e < end && !*e)
+			return -1;
+		if (!(line = malloc(e - s + 1)))
+			return -1;
+		copybytes(line, s, e - s);
+		line[e - s] = 0;
+		if (insert(count, &line, 1) < 0)
+			return -1;
+		s = e;
+	}
+	free(text);
 	return 0;
 }
 
@@ -57,7 +77,7 @@ static int address(char **s)
 		return -1;
 	int n = 0;
 	while (*p >= '0' && *p <= '9') {
-		if (n > LINES)
+		if (n > 100000000)
 			return -2;
 		n = n * 10 + *p++ - '0';
 	}
@@ -115,7 +135,7 @@ static int command(char *line)
 		char *name = *p ? p : file;
         if (!*name || len(name) >= (int)sizeof(file)) return -1;
         int bytes=save(name);if(bytes<0)return -1;
-		copyline(file, name);
+		copystr(file, sizeof(file), name);
 		dirty = 0;
 		number(1, bytes);
 		put(1, "\n");
@@ -133,19 +153,22 @@ static int command(char *line)
     if(c=='a'||c=='i'||c=='c'){
         int at=c=='i'&&first?first-1:last,remove=0;
         if(c=='c'){if(!first)return -1;at=first-1;remove=last-first+1;}
-        int n,total=0,error=0;char line[WIDTH];
+        int n,total=0,error=0,cap=0;char**fresh=0,*line;
         if(interactive)put(1,"input (end with .)\n");
-        while((n=getline(0,line))!=0){
-            if(n==-1)return -1;
-            if(n==-2){error=1;continue;}
-            if(eq(line,".\n")||eq(line,"."))break;
-            if(error||total>=LINES-count+remove){error=1;continue;}
-            copyline(pending[total++],line);
+        while((n=getline())!=0&&n!=-1){
+            if(n==-2)error=1;
+            if(eq(input,".\n")||eq(input,"."))break;
+            if(error)continue;
+            if(reserve(&fresh,&cap,total+1,sizeof(*fresh))<0||!(line=duplicate(input)))error=1;
+            else fresh[total++]=line;
         }
-        if(error)return -1;
-        for(int i=at;i<count-remove;i++)copyline(lines[i],lines[i+remove]);
-        count-=remove;
-        for(int i=0;i<total;i++)insert(at+i,pending[i]);
+        if(error||n==-1||reserve(&lines,&room,count+total,sizeof(*lines))<0){
+            while(total)free(fresh[--total]);
+            free(fresh);return -1;
+        }
+        delete(at,remove);
+        insert(at,fresh,total);
+        free(fresh);
         if(!total)current=at<count?at+1:count;
         if(remove||total)dirty=1;
         return 0;
@@ -162,10 +185,7 @@ static int command(char *line)
 		return 0;
 	}
 	if (c == 'd') {
-		int num = last - first + 1;
-		for (int i = first - 1; i < count - num; i++)
-			copyline(lines[i], lines[i + num]);
-		count -= num;
+		delete(first - 1, last - first + 1);
 		current = first <= count ? first : count;
 		dirty = 1;
 		return 0;
@@ -180,29 +200,24 @@ int main(int ac, char **av)
 	if (ac == 2) {
 		if (len(av[1]) >= (int)sizeof(file))
 			return 2;
-		copyline(file, av[1]);
-		int f = open(file, RD);
-		if (f >= 0) {
-			char s[WIDTH];
-			int n;
-			while ((n = getline(f, s)) > 0)
-				if (insert(count, s) < 0){close(f);put(2,"ed: too many lines\n");return 1;}
-			close(f);
-			if (n < 0){put(2,"ed: invalid or oversized line\n");return 1;}
-        } else {struct stat st;if(stat(file,&st)==0){put(2,"ed: cannot read file\n");return 1;}}
-    }
+		copystr(file, sizeof(file), av[1]);
+		struct stat st;
+		if (stat(file, &st) == 0 && load() < 0) {
+			put(2, "ed: cannot read file\n");
+			return 1;
+		}
+	}
     interactive=S(ISATTY,0,0,0)>0;
     if(interactive)put(1,"ed: line editor; h for help, a to append\n");
-    char cmd[WIDTH];
 	int n;
 	for (;;) {
         if(interactive)put(1,"ed> ");
-        n=getline(0,cmd);if(!n)break;
+        n=getline();if(!n)break;
         if(n==-2){put(2,"?\n");continue;}
         if(n<0)break;
-		if (cmd[n - 1] == '\n')
-			cmd[--n] = 0;
-		int r = command(cmd);
+		if (input[n - 1] == '\n')
+			input[--n] = 0;
+		int r = command(input);
 		if (r > 0)
 			return 0;
 		if (r < 0)

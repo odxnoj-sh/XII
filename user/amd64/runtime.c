@@ -1,18 +1,21 @@
 #include <string.h>
 #include <sys/stat.h>
-#include "../../libc/include/poll.h"
-#include "../../libc/include/termios.h"
+#include <poll.h>
+#include <termios.h>
 #include <stdarg.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdio-bufio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/time.h>
 #include <time.h>
 #include <grp.h>
-#include "../../libc/include/mxabi.h"
+#include <mxabi.h>
+#include <xii.h>
 
 long sys(int number, unsigned long a, unsigned long b, unsigned long c)
 {
@@ -20,19 +23,27 @@ long sys(int number, unsigned long a, unsigned long b, unsigned long c)
 	asm volatile("syscall" : "+a"(n) : "D"(a),"S"(b),"d"(c) : "rcx","r11","memory","cc");
 	return n;
 }
-static long call(long nr,long a,long b,long c)
+static const unsigned char errors[]={
+	[36]=ENAMETOOLONG,[38]=ENOSYS,[39]=ENOTEMPTY,[40]=ELOOP,[75]=EOVERFLOW,[84]=EILSEQ,
+	[88]=ENOTSOCK,[89]=EDESTADDRREQ,[90]=EMSGSIZE,[92]=ENOPROTOOPT,[93]=EPROTONOSUPPORT,
+	[95]=EOPNOTSUPP,[97]=EAFNOSUPPORT,[98]=EADDRINUSE,[99]=EADDRNOTAVAIL,[100]=ENETDOWN,
+	[101]=ENETUNREACH,[103]=ECONNABORTED,[104]=ECONNRESET,[105]=ENOBUFS,[106]=EISCONN,
+	[107]=ENOTCONN,[110]=ETIMEDOUT,[111]=ECONNREFUSED,[113]=EHOSTUNREACH,[114]=EALREADY,
+	[115]=EINPROGRESS,
+};
+static long result(long n)
 {
-	long n=sys(nr,a,b,c);
 	if ((unsigned long)n >= (unsigned long)-4095) {
-		int error=-n;
-		if (error==38) error=ENOSYS;
-		else if (error==39) error=ENOTEMPTY;
-		else if (error==40) error=ELOOP;
-		else if (error==75) error=EOVERFLOW;
-		errno=error; return -1;
+		unsigned error=-n;
+		errno=error<sizeof(errors) && errors[error] ? errors[error] : error;
+		return -1;
 	}
 	return n;
 }
+static long call(long nr,long a,long b,long c) { return result(sys(nr,a,b,c)); }
+int mx_call(int n,unsigned long a,unsigned long b,unsigned long c) { return sys(n,a,b,c); }
+int mx_result(int n) { return result(n); }
+int getentropy(void *p,size_t n) { return call(MX_SYS_GETENTROPY,(long)p,n,0); }
 ssize_t write(int fd, const void *p, size_t n) { return call(MX_SYS_WRITE,fd,(long)p,n); }
 ssize_t read(int fd, void *p, size_t n) { return call(MX_SYS_READ,fd,(long)p,n); }
 int open(const char *path,int flags,...)
@@ -71,7 +82,7 @@ int openat(int dirfd,const char *path,int flags,...)
 		mode=va_arg(args,int);
 		va_end(args);
 	}
-	return atcall(MX_SYS_OPENMODE,dirfd,path,0,native,mode,options);
+	return atcall(MX_SYS_OPENMODE,dirfd,path,0,native,mode&07777,options);
 }
 int close(int fd) { return call(MX_SYS_CLOSE,fd,0,0); }
 off_t lseek(int fd,off_t pos,int whence) { return call(MX_SYS_LSEEK,fd,pos,whence); }
@@ -87,6 +98,20 @@ int setuid(uid_t id) { return call(MX_SYS_SETCRED,0,id,0); }
 int setgid(gid_t id) { return call(MX_SYS_SETCRED,1,id,0); }
 int seteuid(uid_t id) { return call(MX_SYS_SETEID,0,id,0); }
 int setegid(gid_t id) { return call(MX_SYS_SETEID,1,id,0); }
+int setreuid(uid_t real,uid_t effective)
+{
+	if (real==(uid_t)-1) return seteuid(effective);
+	if (real==effective || effective==(uid_t)-1) return setuid(real);
+	errno=EINVAL;
+	return -1;
+}
+int setregid(gid_t real,gid_t effective)
+{
+	if (real==(gid_t)-1) return setegid(effective);
+	if (real==effective || effective==(gid_t)-1) return setgid(real);
+	errno=EINVAL;
+	return -1;
+}
 int getgroups(int n,gid_t *groups)
 {
 	if (n<0) { errno=EINVAL; return -1; }
@@ -98,35 +123,35 @@ int setgroups(int n,const gid_t *groups)
 	return call(MX_SYS_SETGROUPS,n,(long)groups,0);
 }
 void *sbrk(ptrdiff_t n) { return (void *)call(MX_SYS_SBRK,n,0,0); }
+int brk(void *end) { return sbrk((char *)end-(char *)sbrk(0))==(void *)-1 ? -1 : 0; }
+pid_t vfork(void) { return call(MX_SYS_FORK,1,0,0); }
 void _exit(int status) { call(MX_SYS_EXIT,status,0,0); __builtin_trap(); }
-static int output(char c, FILE *f) { return write(f == stderr ? 2 : 1,&c,1)==1 ? 0 : _FDEV_ERR; }
-static int input(FILE *f)
-{
-	(void)f;
-	unsigned char c;
-	ssize_t n = read(0,&c,1);
-	return n == 1 ? c : n == 0 ? _FDEV_EOF : _FDEV_ERR;
-}
-static FILE out = FDEV_SETUP_STREAM(output,0,0,_FDEV_SETUP_WRITE);
-static FILE err = FDEV_SETUP_STREAM(output,0,0,_FDEV_SETUP_WRITE);
-static FILE in = FDEV_SETUP_STREAM(0,input,0,_FDEV_SETUP_READ);
-FILE *const stdout = &out, *const stderr = &err, *const stdin = &in;
-extern int main(int, char **);
+static char outbuf[4096],inbuf[4096],errbuf[128];
+static struct __file_bufio out = FDEV_SETUP_BUFIO(1,outbuf,sizeof(outbuf),read,write,lseek,close,__SWR,0);
+static struct __file_bufio err = FDEV_SETUP_BUFIO(2,errbuf,sizeof(errbuf),read,write,lseek,close,__SWR,__BLBF);
+static struct __file_bufio in = FDEV_SETUP_BUFIO(0,inbuf,sizeof(inbuf),read,write,lseek,close,__SRD,0);
+FILE *const stdout = &out.xfile.cfile.file, *const stderr = &err.xfile.cfile.file, *const stdin = &in.xfile.cfile.file;
+extern int main(int, char **, char **);
 typedef void (*initializer)(void);
 extern initializer __preinit_array_start[],__preinit_array_end[];
 extern initializer __init_array_start[],__init_array_end[];
-extern initializer __fini_array_start[],__fini_array_end[];
-static void run_fini(void)
+__attribute__((destructor)) static void flush_out(void)
 {
-	for (initializer *p=__fini_array_end;p!=__fini_array_start;) (*--p)();
+	fflush(stdout);
+	fflush(stderr);
 }
+const char *__progname="";
 void mx_start(int argc, char **argv, char **env)
 {
 	environ = env;
-	if (atexit(run_fini)) _exit(127);
+	if (argc) {
+		char *slash=strrchr(argv[0],'/');
+		__progname=slash ? slash+1 : argv[0];
+	}
+	if (sys(MX_SYS_ISATTY,1,0,0)>0) out.bflags|=__BLBF;
 	for (initializer *p=__preinit_array_start;p!=__preinit_array_end;p++) (*p)();
 	for (initializer *p=__init_array_start;p!=__init_array_end;p++) (*p)();
-	exit(main(argc,argv));
+	exit(main(argc,argv,env));
 }
 
 int clock_gettime(clockid_t id,struct timespec *ts) { return call(0x100,id,(long)ts,0); }
@@ -138,6 +163,16 @@ int gettimeofday(struct timeval *tv,void *zone)
 	tv->tv_sec=ts.tv_sec; tv->tv_usec=ts.tv_nsec/1000;
 	return 0;
 }
+static long timer_ticks(const struct timeval *t) { return t->tv_sec*100+(t->tv_usec+9999)/10000; }
+int setitimer(int which,const struct itimerval *value,struct itimerval *old)
+{
+	uint32_t before[2];
+	if (which!=ITIMER_REAL || (value && (value->it_value.tv_sec<0 || value->it_interval.tv_sec<0))) { errno=EINVAL; return -1; }
+	if (call(0x101,value ? timer_ticks(&value->it_value) : -1,value ? timer_ticks(&value->it_interval) : 0,(long)before)<0) return -1;
+	if (old) *old=(struct itimerval){.it_value={before[0]/100,before[0]%100*10000},.it_interval={before[1]/100,before[1]%100*10000}};
+	return 0;
+}
+int getitimer(int which,struct itimerval *value) { return setitimer(which,NULL,value); }
 int nanosleep(const struct timespec *req,struct timespec *rem)
 {
 	if (req->tv_sec<0 || req->tv_nsec<0 || req->tv_nsec>=1000000000L ||
@@ -214,7 +249,7 @@ int unlink(const char *path) { return call(MX_SYS_UNLINK,(long)path,0,0); }
 int rmdir(const char *path) { return call(MX_SYS_RMDIR,(long)path,0,0); }
 int rename(const char *old,const char *new) { return call(MX_SYS_RENAME,(long)old,(long)new,0); }
 int link(const char *old,const char *new) { return call(MX_SYS_LINK,(long)old,(long)new,0); }
-int symlink(const char *target,const char *path) { return call(MX_SYS_SYMLINK,(long)target,(long)path,0); }
+int symlink(const char *target,const char *path) { return call(MX_SYS_SYMLINK,(long)path,(long)target,0); }
 ssize_t readlink(const char *path,char *buf,size_t cap) { return call(MX_SYS_READLINK,(long)path,(long)buf,cap); }
 int execve(const char *path,char *const argv[],char *const envp[])
 {
@@ -236,53 +271,6 @@ char *getcwd(char *buf,size_t size)
 		return NULL;
 	}
 	return buf;
-}
-char *realpath(const char *path,char *resolved)
-{
-	char pending[192],out[192],target[192];
-	size_t length=1;
-	unsigned links=0;
-	if (!path) { errno=EINVAL; return NULL; }
-	if (!*path) { errno=ENOENT; return NULL; }
-	if (strlen(path)>=sizeof(pending)) { errno=ENAMETOOLONG; return NULL; }
-	strcpy(pending,path);
-	strcpy(out,"/");
-	if (*path!='/' && !getcwd(out,sizeof(out))) return NULL;
-	length=strlen(out);
-	for (char *part=pending; *part;) {
-		while (*part=='/') part++;
-		if (!*part) break;
-		char *end=part;
-		while (*end && *end!='/') end++;
-		size_t n=end-part, base=length;
-		if (n==1 && *part=='.') { part=end; continue; }
-		if (n==2 && part[0]=='.' && part[1]=='.') {
-			while (length>1 && out[--length]!='/') {}
-			out[length]=0; part=end; continue;
-		}
-		if (length+1+n>=sizeof(out)) { errno=ENAMETOOLONG; return NULL; }
-		if (length>1) out[length++]='/';
-		memcpy(out+length,part,n); length+=n; out[length]=0;
-		ssize_t count=readlink(out,target,sizeof(target)-1);
-		if (count>=0) {
-			if (count==sizeof(target)-1) { errno=ENAMETOOLONG; return NULL; }
-			if (++links>40) { errno=ELOOP; return NULL; }
-			size_t rest=strlen(end)+1;
-			if ((size_t)count+rest>sizeof(pending)) { errno=ENAMETOOLONG; return NULL; }
-			memmove(pending+count,end,rest);
-			memcpy(pending,target,count);
-			length=target[0]=='/' ? 1 : base;
-			out[length]=0; part=pending;
-			continue;
-		}
-		if (errno!=EINVAL && errno!=ENOENT) return NULL;
-		int meta[5];
-		if (call(MX_SYS_STAT,(long)out,(long)meta,0)<0) return NULL;
-		if (*end && meta[0]!=2) { errno=ENOTDIR; return NULL; }
-		part=end;
-	}
-	if (!resolved && !(resolved=malloc(length+1))) return NULL;
-	return memcpy(resolved,out,length+1);
 }
 
 int chdir(const char *path) { return call(MX_SYS_CHDIR,(long)path,0,0); }
@@ -321,9 +309,9 @@ int access(const char *path,int mode)
 }
 int chown(const char *path,uid_t uid,gid_t gid)
 { return call(MX_SYS_CHOWN,(long)path,uid,gid); }
-int fchmod(int fd,mode_t mode) { return call(MX_SYS_FCHMOD,fd,mode,0); }
-int chmod(const char *path,mode_t mode) { return call(MX_SYS_CHMOD,(long)path,mode,0); }
-int mkdir(const char *path,mode_t mode) { return call(MX_SYS_MKDIR,(long)path,mode,0); }
+int fchmod(int fd,mode_t mode) { return call(MX_SYS_FCHMOD,fd,mode&07777,0); }
+int chmod(const char *path,mode_t mode) { return call(MX_SYS_CHMOD,(long)path,mode&07777,0); }
+int mkdir(const char *path,mode_t mode) { return call(MX_SYS_MKDIRMODE,(long)path,mode&07777,0); }
 int flock(int fd,int operation) { return call(MX_SYS_FLOCK,fd,operation,0); }
 
 static void stat_convert(const struct mx_statx_request *x,const struct mx_time_request *t,struct stat *out)
@@ -370,7 +358,7 @@ int fstatat(int fd,const char *path,struct stat *out,int flags)
 	if (flags&~AT_SYMLINK_NOFOLLOW) { errno=EINVAL; return -1; }
 	return at_stat(fd,path,out,(flags&AT_SYMLINK_NOFOLLOW)?MX_AT_NOFOLLOW:0);
 }
-int mkdirat(int fd,const char *path,mode_t mode) { return atcall(MX_SYS_MKDIRMODE,fd,path,0,mode,0,0); }
+int mkdirat(int fd,const char *path,mode_t mode) { return atcall(MX_SYS_MKDIRMODE,fd,path,0,mode&07777,0,0); }
 int unlinkat(int fd,const char *path,int flags)
 {
 	if (flags&~AT_REMOVEDIR) { errno=EINVAL; return -1; }
@@ -448,6 +436,36 @@ int futimens(int fd,const struct timespec times[2])
 	return call(MX_SYS_FUTIMENS,fd,(long)wire,0);
 }
 
+static int record_lock(int fd,int command,struct flock *l)
+{
+	if (l->l_whence<SEEK_SET || l->l_whence>SEEK_END) { errno=EINVAL; return -1; }
+	off_t base=l->l_whence==SEEK_SET ? 0 : lseek(fd,0,SEEK_CUR);
+	if (l->l_whence==SEEK_END) {
+		struct stat st;
+		if (fstat(fd,&st)) return -1;
+		base=st.st_size;
+	}
+	if (base<0) return -1;
+	long start=base+l->l_start,end=l->l_len ? start+l->l_len-1 : LONG_MAX;
+	if (l->l_len<0) { end=start-1; start+=l->l_len; }
+	long wire[4]={l->l_type,0,start,end};
+	if (call(MX_SYS_FCTL,fd,command==F_GETLK ? 8 : command==F_SETLK ? 9 : 10,(long)wire)<0) return -1;
+	if (command!=F_GETLK) return 0;
+	if (wire[0]==F_UNLCK) l->l_type=F_UNLCK;
+	else *l=(struct flock){wire[0],SEEK_SET,wire[2],wire[3]==LONG_MAX ? 0 : wire[3]-wire[2]+1,wire[1],0};
+	return 0;
+}
+
+int lockf(int fd,int command,off_t size)
+{
+	struct flock l={command==F_ULOCK ? F_UNLCK : F_WRLCK,SEEK_CUR,0,size,0,0};
+	if (command!=F_TEST) return fcntl(fd,command==F_LOCK ? F_SETLKW : F_SETLK,&l);
+	if (fcntl(fd,F_GETLK,&l)) return -1;
+	if (l.l_type==F_UNLCK) return 0;
+	errno=EACCES;
+	return -1;
+}
+
 int fcntl(int fd,int command,...)
 {
 	unsigned native;
@@ -462,10 +480,16 @@ int fcntl(int fd,int command,...)
 	case F_DUPFD_CLOEXEC: native=7; break;
 	case F_SETFD: native=2; break;
 	case F_SETFL: native=4; break;
+	case F_GETLK: case F_SETLK: case F_SETLKW: native=0; break;
 	default: errno=EINVAL; return -1;
 	}
 	va_list args;
 	va_start(args,command);
+	if (!native) {
+		struct flock *lock=va_arg(args,struct flock *);
+		va_end(args);
+		return record_lock(fd,command,lock);
+	}
 	int value=va_arg(args,int);
 	va_end(args);
 	if (command==F_SETFL)
@@ -480,40 +504,3 @@ int poll(struct pollfd *fds,nfds_t count,int timeout)
 	return call(MX_SYS_POLL,(long)fds,count,timeout);
 }
 
-int tcgetattr(int fd,struct termios *term) { return call(MX_SYS_TTYGET,fd,(long)term,0); }
-int tcsetattr(int fd,int how,const struct termios *term) { return call(MX_SYS_TTYSET,fd,(long)term,how); }
-pid_t tcgetpgrp(int fd) { return call(MX_SYS_TTYGETPGRP,fd,0,0); }
-int tcsetpgrp(int fd,pid_t pg) { return call(MX_SYS_TTYSETPGRP,fd,pg,0); }
-int tcdrain(int fd) { return call(MX_SYS_PTYWIN,fd,0,3); }
-int tcflush(int fd,int how) { return call(MX_SYS_PTYWIN,fd,how,4); }
-speed_t cfgetispeed(const struct termios *t) { return t->c_ispeed; }
-speed_t cfgetospeed(const struct termios *t) { return t->c_ospeed; }
-int cfsetispeed(struct termios *t,speed_t speed)
-{
-	if (speed!=B115200) { errno=EINVAL; return -1; }
-	t->c_ispeed=speed;
-	return 0;
-}
-int cfsetospeed(struct termios *t,speed_t speed)
-{
-	if (speed!=B115200) { errno=EINVAL; return -1; }
-	t->c_ospeed=speed;
-	return 0;
-}
-void cfmakeraw(struct termios *t)
-{
-	t->c_iflag=t->c_oflag=t->c_cflag=t->c_lflag=0;
-	t->c_cc[VMIN]=1; t->c_cc[VTIME]=0;
-}
-int ttyname_r(int fd,char *buf,size_t size)
-{
-	long rc=sys(MX_SYS_TTYNAME,fd,(long)buf,size);
-	return rc<0 ? -rc : 0;
-}
-char *ttyname(int fd)
-{
-	static _Thread_local char name[32];
-	int error=ttyname_r(fd,name,sizeof(name));
-	if (error) { errno=error; return NULL; }
-	return name;
-}

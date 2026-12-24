@@ -14,5 +14,7 @@ struct dirent *readdir(DIR *);
 int closedir(DIR *);
 int dirfd(DIR *);
 void rewinddir(DIR *);
+int alphasort(const struct dirent **,const struct dirent **);
+int scandir(const char *,struct dirent ***,int (*)(const struct dirent *),int (*)(const struct dirent **,const struct dirent **));
 #define DT_LNK 10
 #endif

@@ -1,34 +1,31 @@
 #include "u.h"
 #include "../font/unicode.h"
 
-#define NWIN 4
-#define MAXROWS 128
-#define LINEW 512
+#define NWIN 64
 #define PATHW 192
-#define UNDO_DEPTH 16
-#define UNDO_BYTES 4096
-#define SNARF_MAX 8192
-#define CMD_MAX 2048
-#define SCOL 256
-#define SROW 80
+#define OUTROWS 50000
+#define OUTWIDTH 4096
 #define PIPE_MAX 4096
 
 enum { W_FILE, W_OUT };
 enum { U_INS, U_DEL };
 
 struct uop { int kind,row,col,len,off; };
+struct row { char *s; int n,room,cells; };
+struct store { struct store *next; int used,size; };
 struct win {
 	int used,kind;
-	char rows[MAXROWS][LINEW];
-	ushort length[MAXROWS];
-	int nrows;
+	struct row *rows;
+	int nrows,rowcap;
+	struct store *store;
+	char *text;
 	char name[PATHW],dir[PATHW],tag[64];
 	int row,col,scroll;
 	int hassel,sr,sc,er,ec;
 	int tagsel,tags,tage;
-	struct uop undo[UNDO_DEPTH],redo[UNDO_DEPTH];
-	int undon,redon,undoff;
-	char undodata[UNDO_BYTES];
+	struct uop *ops;
+	int undon,opn,opcap,undocap;
+	char *undodata;
 	int modified;
 	int outfd,pid;
 };
@@ -38,13 +35,11 @@ static struct win wins[NWIN];
 static int nwins,active=-1;
 static int rows=24,cols=80,sized;
 static int pane_y[NWIN],pane_h[NWIN];
-static char snarf[SNARF_MAX];
-static int snarf_len;
-static char selbuf[SNARF_MAX];
-static char searchbuf[LINEW];
+static char *snarf,*selbuf,*searchbuf,*picked;
+static int snarf_len,snarfcap,selcap,searchcap,pickedcap;
 static char cwd[PATHW];
 static const char *notice;
-static struct cell screen[SROW][SCOL],shown[SROW][SCOL];
+static struct cell *screen,*shown;
 static int selwin=-1,seltag,selanchor,selmoved,seldrag,selarow,selacol,selx;
 static int quit,redraw=1,fullredraw=1;
 static int renaming;
@@ -54,16 +49,6 @@ static uchar inbuf[1024];
 static int inlen;
 static int hitpos(struct win*q,int px,int py,int*orow,int*ocol);
 
-static int clamp(int v,int lo,int hi){return v<lo?lo:v>hi?hi:v;}
-static void copybytes(char*d,const char*s,int n){for(int i=0;i<n;i++)d[i]=s[i];}
-static void copystr(char*d,int cap,const char*s){int n=0;while(s&&s[n]&&n<cap-1){d[n]=s[n];n++;}d[n]=0;}
-static int fmtint(char*d,int v){
-	if(v<0){d[0]='-';return 1+fmtint(d+1,-v);}
-	char t[12];int n=0;
-	do{t[n++]='0'+v%10;v/=10;}while(v);
-	for(int i=0;i<n;i++)d[i]=t[n-1-i];
-	return n;
-}
 static int path_join(char*out,int cap,const char*base,const char*name){
 	if(!name||!*name||cap<2)return -1;
 	int n=0;
@@ -174,18 +159,40 @@ static int tagtext(struct win*q,char*buf,int cap){
 	buf[n]=0;return n;
 }
 static int tagcmds(struct win*q){return len(q->tag);}
+static int fail(const char*s){notice=s;redraw=1;return -1;}
+static char *keeptext(struct win*q,int n){
+	struct store*c=q->store;
+	if(!c||c->size-c->used<n){
+		int size=n>16384?n:16384;
+		if(!(c=malloc(sizeof(*c)+size)))return 0;
+		*c=(struct store){q->store,0,size};q->store=c;
+	}
+	c->used+=n;return (char*)(c+1)+c->used-n;
+}
+static void freestore(struct store*c){
+	while(c){struct store*next=c->next;free(c);c=next;}
+}
+static int rowroom(struct win*q,int r,int need){
+	struct row*w=q->rows+r;
+	char*own=0;int room=0;
+	w->cells=-1;
+	if(need<=w->n||need<=w->room)return 0;
+	if(reserve(&own,&room,need,1)<0)return -1;
+	copybytes(own,w->s,w->n);
+	if(w->room)free(w->s);
+	w->s=own;w->room=room;return 0;
+}
+static void droprows(struct win*q,int from,int to){
+	for(int r=from;r<to;r++)if(q->rows[r].room)free(q->rows[r].s);
+}
 static int allocwin(int kind){
 	int i=0;
 	for(;i<NWIN;i++)if(!wins[i].used)break;
-	if(i==NWIN)return -1;
+	if(i==NWIN||2*(nwins+1)>=rows)return fail("no room for another window");
 	struct win*q=wins+i;
-	q->kind=kind;q->nrows=1;q->length[0]=0;
-	q->row=q->col=q->scroll=0;
-	q->hassel=q->sr=q->sc=q->er=q->ec=0;
-	q->tagsel=q->tags=q->tage=0;
-	q->undon=q->redon=q->undoff=0;
-	q->modified=0;q->outfd=-1;q->pid=0;
-	q->name[0]=q->dir[0]=0;
+	*q=(struct win){.kind=kind,.nrows=1,.outfd=-1};
+	if(reserve(&q->rows,&q->rowcap,1,sizeof(*q->rows))<0)return fail("out of memory");
+	q->rows[0]=(struct row){"",0,0,-1};
 	buildtag(q);
 	q->used=1;nwins++;active=i;
 	return i;
@@ -195,6 +202,9 @@ static void closewin(int i){
 	struct win*q=wins+i;
 	if(q->outfd>=0){close(q->outfd);q->outfd=-1;}
 	if(q->pid>0){S(JOBCTL,JOB_CLOSE,q->pid,0);int rc=0;wait(q->pid,&rc);q->pid=0;}
+	droprows(q,0,q->nrows);
+	freestore(q->store);
+	free(q->rows);free(q->text);free(q->ops);free(q->undodata);
 	q->used=0;nwins--;
 	if(active==i){
 		active=-1;
@@ -215,10 +225,11 @@ static int bodyrows(struct win*q){
 static int maxscroll(struct win*q){int n=visualrows(q)-bodyrows(q);return n>0?n:0;}
 static int chunks(struct win*q,int row){
 	if(row<0||row>=q->nrows)return 1;
-	char*lr=q->rows[row];int n=q->length[row];
-	int total=row_cells(lr,n);
+	struct row*w=q->rows+row;
+	if(w->cells<0)w->cells=row_cells(w->s,w->n);
+	int total=w->cells;
 	if(row==q->row){
-		int cc=row_cell_of_byte(lr,n,q->col);
+		int cc=row_cell_of_byte(w->s,w->n,q->col);
 		if(cc+1>total)total=cc+1;
 	}
 	return total?(total+cols-1)/cols:1;
@@ -229,13 +240,13 @@ static int visualrows(struct win*q){
 static int cursor_visual(struct win*q){
 	int v=0;
 	for(int r=0;r<q->row&&r<q->nrows;r++)v+=chunks(q,r);
-	int cell=row_cell_of_byte(q->rows[q->row],q->length[q->row],q->col);
+	int cell=row_cell_of_byte(q->rows[q->row].s,q->rows[q->row].n,q->col);
 	return v+cell/cols;
 }
 static void clampcursor(struct win*q){
 	if(q->nrows<1)q->nrows=1;
 	q->row=clamp(q->row,0,q->nrows-1);
-	q->col=clamp(q->col,0,q->length[q->row]);
+	q->col=clamp(q->col,0,q->rows[q->row].n);
 }
 static void ensurecursor(struct win*q){
 	clampcursor(q);
@@ -251,112 +262,64 @@ static void setpos(struct win*q,int row,int col){
 	if(q->kind!=W_FILE)return;
 	clampcursor(q);
 	q->row=clamp(row,0,q->nrows-1);
-	q->col=clamp(col,0,q->length[q->row]);
+	q->col=clamp(col,0,q->rows[q->row].n);
 	q->hassel=0;q->tagsel=0;
 	ensurecursor(q);
 }
 
-static int insert_ok(struct win*q,int row,int col,const char*data,int nlen){
-	if(row<0||row>=q->nrows||col<0||col>q->length[row])return 0;
-	int nl=0;
-	for(int i=0;i<nlen;i++)if(data[i]=='\n')nl++;
-	if(q->nrows+nl>MAXROWS)return 0;
-	int suffix=q->length[row]-col,seg=0,idx=0;
-	while(idx<nlen&&data[idx]!='\n'){seg++;idx++;}
-	if(nl==0)return col+seg+suffix<LINEW;
-	if(col+seg+suffix>=LINEW)return 0;
-	while(idx<nlen){
-		idx++;seg=0;while(idx<nlen&&data[idx]!='\n'){seg++;idx++;}
-		int need=idx<nlen?seg:seg+suffix;
-		if(need>=LINEW)return 0;
-	}
-	return 1;
-}
 static int apply_insert(struct win*q,int row,int col,const char*data,int nlen){
-	if(!insert_ok(q,row,col,data,nlen))return 0;
-	int pos=0;
-	while(pos<nlen){
-		int seg=pos;while(seg<nlen&&data[seg]!='\n')seg++;
-		int nseg=seg-pos;
-		if(nseg>0){
-			int cur=q->length[row];char*lr=q->rows[row];
-			for(int i=cur-1;i>=col;i--)lr[i+nseg]=lr[i];
-			copybytes(lr+col,data+pos,nseg);
-			q->length[row]=cur+nseg;col+=nseg;
+	if(row<0||row>=q->nrows||col<0||col>q->rows[row].n)return 0;
+	int nl=0,first=nlen,last=0,old=q->rows[row].n,suffix=old-col;
+	for(int i=0;i<nlen;i++)if(data[i]=='\n'){if(!nl++)first=i;last=i+1;}
+	if(reserve(&q->rows,&q->rowcap,q->nrows+nl,sizeof(*q->rows))<0||rowroom(q,row,nl?col+first:old+nlen)<0)return 0;
+	if(nl){
+		int tail=nlen-first-1;
+		char*text=keeptext(q,tail+suffix);
+		if(!text)return 0;
+		copybytes(text,data+first+1,tail);
+		copybytes(text+tail,q->rows[row].s+col,suffix);
+		for(int r=q->nrows-1;r>row;r--)q->rows[r+nl]=q->rows[r];
+		for(int r=row+1,at=0;r<=row+nl;r++){
+			int n=0;
+			if(r==row+nl)n=nlen-last+suffix;
+			else while(text[at+n]!='\n')n++;
+			q->rows[r]=(struct row){text+at,n,0,-1};
+			at+=n+1;
 		}
-		pos=seg;
-		if(pos<nlen&&data[pos]=='\n'){
-			int cur=q->length[row];char*lr=q->rows[row];
-			for(int r=q->nrows;r>row+1;r--){copybytes(q->rows[r],q->rows[r-1],q->length[r-1]);q->length[r]=q->length[r-1];}
-			int suffix=cur-col;
-			copybytes(q->rows[row+1],lr+col,suffix);
-			q->length[row+1]=suffix;
-			q->length[row]=col;
-			q->nrows++;row++;col=0;pos++;
-		}
-	}
-	return 1;
-}
-static int delete_ok(struct win*q,int row,int col,int nlen){
-	if(row<0||row>=q->nrows||col<0||col>q->length[row])return 0;
-	ushort lens[MAXROWS];int nrows=q->nrows;
-	for(int i=0;i<nrows;i++)lens[i]=q->length[i];
-	int r=row,c=col,l=nlen;
-	while(l>0){
-		if(r>=nrows)break;
-		if(c>lens[r])c=lens[r];
-		if(c<lens[r]){
-			int n=lens[r]-c;if(n>l)n=l;
-			lens[r]-=n;l-=n;
-		}else if(r+1<nrows){
-			if((int)lens[r]+lens[r+1]>=LINEW)return 0;
-			lens[r]+=lens[r+1];
-			for(int i=r+1;i+1<nrows;i++)lens[i]=lens[i+1];
-			nrows--;l--;
-		}else break;
-	}
+		q->nrows+=nl;
+	}else for(int i=old-1;i>=col;i--)q->rows[row].s[i+nlen]=q->rows[row].s[i];
+	copybytes(q->rows[row].s+col,data,first);
+	q->rows[row].n=nl?col+first:old+nlen;
 	return 1;
 }
 static int apply_delete(struct win*q,int row,int col,int nlen){
-	if(!delete_ok(q,row,col,nlen))return 0;
-	while(nlen>0){
-		int cur=q->length[row];
-		if(col<cur){
-			int n=cur-col;if(n>nlen)n=nlen;
-			char*lr=q->rows[row];
-			for(int i=col;i<cur-n;i++)lr[i]=lr[i+n];
-			q->length[row]=cur-n;nlen-=n;
-		}else if(row+1<q->nrows){
-			int n2=q->length[row+1];char*lr=q->rows[row];char*nr=q->rows[row+1];
-			copybytes(lr+cur,nr,n2);q->length[row]=cur+n2;
-			for(int r=row+1;r+1<q->nrows;r++){copybytes(q->rows[r],q->rows[r+1],q->length[r+1]);q->length[r]=q->length[r+1];}
-			q->nrows--;nlen--;
-		}else break;
+	if(row<0||row>=q->nrows||col<0||col>q->rows[row].n)return 0;
+	int r=row,c=col;
+	for(;;){
+		int take=q->rows[r].n-c;
+		if(take>nlen)take=nlen;
+		c+=take;nlen-=take;
+		if(!nlen||r+1==q->nrows)break;
+		r++;c=0;nlen--;
 	}
+	int tail=q->rows[r].n-c,gone=r-row;
+	if(rowroom(q,row,col+tail)<0)return 0;
+	for(int i=0;i<tail;i++)q->rows[row].s[col+i]=q->rows[r].s[c+i];
+	q->rows[row].n=col+tail;
+	droprows(q,row+1,r+1);
+	for(r++;r<q->nrows;r++)q->rows[r-gone]=q->rows[r];
+	q->nrows-=gone;
 	return 1;
 }
-static int extract_range(struct win*q,int row,int col,int nlen,char*buf,int cap){
-	int n=0,r=row,c=col,left=nlen;
-	while(left>0&&r<q->nrows){
-		int rl=q->length[r];
-		if(c<rl){
-			int take=rl-c;if(take>left)take=left;
-			for(int i=0;i<take&&n<cap-1;i++)buf[n++]=q->rows[r][c+i];
-			left-=take;c+=take;
-		}else if(r+1<q->nrows){
-			if(n<cap-1)buf[n++]='\n';
-			left--;r++;c=0;
-		}else break;
-	}
-	buf[n]=0;return n;
-}
-static void hist_clear(struct win*q){q->undon=q->redon=q->undoff=0;}
 static void record_op(struct win*q,int kind,int row,int col,int nlen,const char*data){
-	q->redon=0;
-	if(nlen<0||nlen>UNDO_BYTES||q->undon>=UNDO_DEPTH||q->undoff+nlen>UNDO_BYTES){hist_clear(q);return;}
-	copybytes(q->undodata+q->undoff,data,nlen);
-	q->undo[q->undon++]=(struct uop){kind,row,col,nlen,q->undoff};
-	q->undoff+=nlen;
+	int off=q->undon?q->ops[q->undon-1].off+q->ops[q->undon-1].len:0;
+	q->opn=q->undon;
+	if(reserve(&q->ops,&q->opcap,q->opn+1,sizeof(*q->ops))<0||reserve(&q->undodata,&q->undocap,off+nlen,1)<0){
+		q->undon=q->opn=0;notice="out of memory, undo history dropped";return;
+	}
+	copybytes(q->undodata+off,data,nlen);
+	q->ops[q->opn++]=(struct uop){kind,row,col,nlen,off};
+	q->undon=q->opn;
 }
 static int edit_insert(struct win*q,int row,int col,const char*data,int nlen){
 	if(nlen<=0)return 0;
@@ -372,56 +335,32 @@ static int edit_delete(struct win*q,int row,int col,int nlen,const char*data){
 	q->modified=1;
 	return 1;
 }
-static void do_undo(struct win*q){
-	if(q->kind!=W_FILE||!q->undon)return;
-	struct uop op=q->undo[q->undon-1];
-	const char*data=q->undodata+op.off;
-	int ok=op.kind==U_INS?apply_delete(q,op.row,op.col,op.len):apply_insert(q,op.row,op.col,data,op.len);
-	if(!ok){notice="cannot undo";return;}
-	q->undon--;
-	if(q->redon<UNDO_DEPTH)q->redo[q->redon++]=op;
+static void replay(struct win*q,struct uop op,int insert){
+	int done=insert?apply_insert(q,op.row,op.col,q->undodata+op.off,op.len):apply_delete(q,op.row,op.col,op.len);
+	if(!done){notice="out of memory";return;}
+	q->undon+=insert==(op.kind==U_INS)?1:-1;
 	q->modified=1;
 	setpos(q,op.row,op.col);
 }
+static void do_undo(struct win*q){
+	if(q->kind==W_FILE&&q->undon)replay(q,q->ops[q->undon-1],q->ops[q->undon-1].kind==U_DEL);
+}
 static void do_redo(struct win*q){
-	if(q->kind!=W_FILE||!q->redon)return;
-	struct uop op=q->redo[q->redon-1];
-	const char*data=q->undodata+op.off;
-	int ok=op.kind==U_INS?apply_insert(q,op.row,op.col,data,op.len):apply_delete(q,op.row,op.col,op.len);
-	if(!ok){notice="cannot redo";return;}
-	q->redon--;
-	if(q->undon<UNDO_DEPTH)q->undo[q->undon++]=op;
-	q->modified=1;
-	setpos(q,op.row,op.col);
+	if(q->kind==W_FILE&&q->undon<q->opn)replay(q,q->ops[q->undon],q->ops[q->undon].kind==U_INS);
 }
 
 static int load_file_rows(struct win*q,const char*path){
-	struct stat st;
-	if(stat(path,&st)<0||st.type!=REG)return -1;
-	int f=open(path,RD);
-	if(f<0)return -1;
-	q->nrows=1;q->length[0]=0;
-	int row=0,col=0;
-	char b[512];int n;
-	while((n=read(f,b,sizeof(b)))>0){
-		for(int k=0;k<n;k++){
-			uchar c=(uchar)b[k];
-			if(c=='\r')continue;
-			if(c=='\n'){
-				if(row+1>=MAXROWS){close(f);return -1;}
-				row++;col=0;q->length[row]=0;
-			}else{
-				if(col>=LINEW-1){close(f);return -1;}
-				q->rows[row][col++]=(char)c;q->length[row]=col;
-			}
-		}
+	int size,n=0,rows=1;
+	char*text=q->text=readfile(path,&size);
+	if(!text)return -1;
+	for(int i=0;i<size;i++)if(text[i]!='\r'){text[n]=text[i];rows+=text[n++]=='\n';}
+	if(reserve(&q->rows,&q->rowcap,rows,sizeof(*q->rows))<0)return -1;
+	q->nrows=0;
+	for(int i=0,from=0;i<=n;i++)if(i==n||text[i]=='\n'){
+		q->rows[q->nrows++]=(struct row){text+from,i-from,0,-1};from=i+1;
 	}
-	close(f);
-	if(n<0)return -1;
-	q->nrows=row+1;
 	return 0;
 }
-static int fail(const char*s){notice=s;redraw=1;return -1;}
 static int newfile(const char*path,const char*base,int line){
 	char full[PATHW];
 	if(path_join(full,sizeof(full),base,path)<0)return fail("invalid path");
@@ -433,11 +372,11 @@ static int newfile(const char*path,const char*base,int line){
 	struct stat st;
 	if(stat(full,&st)<0||st.type!=REG)return fail("not a regular file");
 	int i=allocwin(W_FILE);
-	if(i<0)return fail("window limit");
+	if(i<0)return -1;
 	struct win*q=wins+i;
 	copystr(q->name,sizeof(q->name),full);
 	dirname_of(full,q->dir,sizeof(q->dir));
-	if(load_file_rows(q,full)<0){q->used=0;nwins--;active=-1;for(int k=NWIN-1;k>=0;k--)if(wins[k].used){active=k;break;}return fail("cannot read file");}
+	if(load_file_rows(q,full)<0){int only=quit;closewin(i);quit=only;return fail("cannot read file");}
 	if(line>0){q->row=clamp(line-1,0,q->nrows-1);q->col=0;ensurecursor(q);}
 	notice=0;return i;
 }
@@ -448,11 +387,10 @@ static int openarg(const char*path){
 	if(stat(full,&st)==0)return newfile(full,0,0);
 	for(int i=0;i<NWIN;i++)if(wins[i].used&&wins[i].kind==W_FILE&&eq(wins[i].name,full)){active=i;return i;}
 	int i=allocwin(W_FILE);
-	if(i<0)return fail("window limit");
+	if(i<0)return -1;
 	struct win*q=wins+i;
 	copystr(q->name,sizeof(q->name),full);
 	dirname_of(full,q->dir,sizeof(q->dir));
-	q->nrows=1;q->length[0]=0;
 	notice=0;return i;
 }
 static int newempty(void){	const char*base=(active>=0&&wins[active].used&&wins[active].dir[0])?wins[active].dir:cwd;
@@ -472,11 +410,10 @@ static int newempty(void){	const char*base=(active>=0&&wins[active].used&&wins[a
 	}
 	if(!full[0])return fail("no free name");
 	int i=allocwin(W_FILE);
-	if(i<0)return fail("window limit");
+	if(i<0)return -1;
 	struct win*q=wins+i;
 	copystr(q->name,sizeof(q->name),full);
 	dirname_of(full,q->dir,sizeof(q->dir));
-	q->nrows=1;q->length[0]=0;
 	notice=0;return i;
 }
 static int putfile(int i){
@@ -500,8 +437,8 @@ static int putfile(int i){
 	if(f<0)return fail("cannot create temp file");
 	int rc=0;
 	for(int r=0;r<q->nrows;r++){
-		int l=q->length[r];
-		if(l>0&&send(f,q->rows[r],l)<0){rc=-1;break;}
+		int l=q->rows[r].n;
+		if(l>0&&send(f,q->rows[r].s,l)<0){rc=-1;break;}
 		if(r+1<q->nrows&&send(f,"\n",1)<0){rc=-1;break;}
 	}
 	if(close(f)<0)rc=-1;
@@ -509,16 +446,16 @@ static int putfile(int i){
 	S(UNLINK,tmp,0,0);return fail("write failed");
 }
 static int wordchar(uchar c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='.'||c=='/'||c=='-'||c==':'||c=='+'||c=='~';}
-static int word_at(struct win*q,int row,int col,char*buf,int cap){
+static int word_at(struct win*q,int row,int col,char**buf,int*cap){
 	if(row<0||row>=q->nrows)return 0;
-	char*lr=q->rows[row];int n=q->length[row];
-	if(col<0||col>=n||!wordchar((uchar)lr[col])){buf[0]=0;return 0;}
+	char*lr=q->rows[row].s;int n=q->rows[row].n;
+	if(col<0||col>=n||!wordchar((uchar)lr[col]))return 0;
 	int s=col,e=col+1;
 	while(s>0&&wordchar((uchar)lr[s-1]))s--;
 	while(e<n&&wordchar((uchar)lr[e]))e++;
-	int k=e-s;if(k>cap-1)k=cap-1;
-	for(int j=0;j<k;j++)buf[j]=lr[s+j];
-	buf[k]=0;return k;
+	if(reserve(buf,cap,e-s+1,1)<0)return 0;
+	copybytes(*buf,lr+s,e-s);
+	(*buf)[e-s]=0;return e-s;
 }
 static int prev_char_index(const char*s,int n,int pos){
 	if(pos<=0)return 0;
@@ -535,28 +472,30 @@ static int next_char_index(const char*s,int n,int pos){
 	return pos;
 }
 
-static int body_extract(struct win*q,char*buf,int cap){
+static int body_selection_len(struct win*q);
+static int extract_range(struct win*q,int row,int col,int nlen,char**buf,int*cap){
 	int n=0;
-	if(!q->hassel){buf[0]=0;return 0;}
-	for(int r=q->sr;r<=q->er;r++){
-		if(r<0||r>=q->nrows)continue;
-		int l=q->length[r];
-		int sc=r==q->sr?q->sc:0,ec=r==q->er?q->ec:l;
-		if(sc<0)sc=0;
-		if(sc>l)sc=l;
-		if(ec<sc)ec=sc;
-		if(ec>l)ec=l;
-		if(r>q->sr&&n<cap-1)buf[n++]='\n';
-		for(int k=sc;k<ec&&n<cap-1;k++)buf[n++]=q->rows[r][k];
+	if(reserve(buf,cap,nlen+1,1)<0){notice="out of memory";return 0;}
+	for(int r=row,c=clamp(col,0,q->rows[row].n);n<nlen&&r<q->nrows;r++,c=0){
+		int take=q->rows[r].n-c;
+		if(take>nlen-n)take=nlen-n;
+		copybytes(*buf+n,q->rows[r].s+c,take);n+=take;
+		if(n<nlen&&r+1<q->nrows)(*buf)[n++]='\n';
 	}
-	buf[n]=0;return n;
+	(*buf)[n]=0;return n;
+}
+static int remove_range(struct win*q,int row,int col,int n){
+	return extract_range(q,row,col,n,&selbuf,&selcap)==n&&edit_delete(q,row,col,n,selbuf);
+}
+static int body_extract(struct win*q,char**buf,int*cap){
+	return q->hassel?extract_range(q,q->sr,q->sc,body_selection_len(q),buf,cap):0;
 }
 static int body_selection_len(struct win*q){
 	if(!q->hassel)return 0;
 	int n=0;
 	for(int r=q->sr;r<=q->er;r++){
 		if(r<0||r>=q->nrows)continue;
-		int l=q->length[r];
+		int l=q->rows[r].n;
 		int sc=r==q->sr?q->sc:0,ec=r==q->er?q->ec:l;
 		if(sc<0)sc=0;
 		if(sc>l)sc=l;
@@ -567,48 +506,35 @@ static int body_selection_len(struct win*q){
 	}
 	return n;
 }
-static int tag_extract(struct win*q,char*buf,int cap){
-	if(!q->tagsel){buf[0]=0;return 0;}
+static int tag_extract(struct win*q,char**buf,int*cap){
+	if(!q->tagsel)return 0;
 	char full[PATHW+80];int flen=tagtext(q,full,sizeof(full));
 	int s=clamp(q->tags,0,flen),e=clamp(q->tage,0,flen);
-	int n=0;for(int k=s;k<e&&n<cap-1;k++)buf[n++]=full[k];
-	buf[n]=0;return n;
+	if(reserve(buf,cap,e-s+1,1)<0)return 0;
+	copybytes(*buf,full+s,e-s);
+	(*buf)[e-s]=0;return e-s;
 }
-static int sel_extract(struct win*q,char*buf,int cap){
+static int sel_extract(struct win*q,char**buf,int*cap){
 	if(q->hassel)return body_extract(q,buf,cap);
 	return tag_extract(q,buf,cap);
 }
-static void snarf_selection(struct win*q){
-	int n=sel_extract(q,snarf,sizeof(snarf));
+static int snarf_selection(struct win*q){
+	int n=sel_extract(q,&snarf,&snarfcap);
 	if(n>0)snarf_len=n;
+	return n;
 }
 static int delete_selection_edit(struct win*q){
 	if(!q->hassel||q->kind!=W_FILE)return 0;
-	int n=body_selection_len(q);
-	if(n<=0)return 0;
-	int row=q->sr,col=q->sc;
-	body_extract(q,selbuf,sizeof(selbuf));
-	if(!apply_delete(q,row,col,n)){notice="line too long";return 0;}
-	record_op(q,U_DEL,row,col,n,selbuf);
-	q->modified=1;setpos(q,row,col);
+	int row=q->sr,col=q->sc,n=body_selection_len(q);
+	if(n<=0||!remove_range(q,row,col,n))return 0;
+	setpos(q,row,col);
 	return 1;
 }
 static void cut_selection(struct win*q){
-	if(q->kind==W_FILE&&q->hassel){
-		int n=body_selection_len(q);
-		if(n<=0)return;
-		int stored=body_extract(q,selbuf,sizeof(selbuf));
-		int row=q->sr,col=q->sc;
-		if(!apply_delete(q,row,col,n)){notice="line too long";return;}
-		record_op(q,U_DEL,row,col,n,selbuf);
-		q->modified=1;setpos(q,row,col);
-		if(stored>0){copybytes(snarf,selbuf,stored);snarf_len=stored;}
-		notice=0;return;
-	}
-	int n=sel_extract(q,selbuf,sizeof(selbuf));
-	if(n<=0)return;
-	copybytes(snarf,selbuf,n);snarf_len=n;
-	q->hassel=0;q->tagsel=0;
+	int body=q->hassel;
+	if(snarf_selection(q)<=0)return;
+	if(body&&q->kind==W_FILE)delete_selection_edit(q);
+	else q->hassel=q->tagsel=0;
 	notice=0;
 }
 static void paste_clipboard(struct win*q){
@@ -616,7 +542,7 @@ static void paste_clipboard(struct win*q){
 	if(q->kind==W_FILE){
 		if(q->hassel&&!delete_selection_edit(q))return;
 		int r=q->row,c=q->col;
-		if(!edit_insert(q,r,c,snarf,snarf_len)){notice="cannot paste";return;}
+		if(!edit_insert(q,r,c,snarf,snarf_len)){notice="out of memory";return;}
 		for(int k=0;k<snarf_len;k++){if(snarf[k]=='\n'){r++;c=0;}else c++;}
 		setpos(q,r,c);
 		notice=0;
@@ -629,7 +555,7 @@ static int cmdeq(const char*s,int nlen,const char*cmd){
 	return 1;
 }
 static int do_look(struct win*q,const char*term,int tlen){
-	if(tlen<=0||tlen>=LINEW)return 0;
+	if(tlen<=0||reserve(&searchbuf,&searchcap,tlen+1,1)<0)return 0;
 	for(int k=0;k<tlen;k++)searchbuf[k]=term[k];
 	searchbuf[tlen]=0;
 	int maxr=q->nrows-1;
@@ -637,26 +563,26 @@ static int do_look(struct win*q,const char*term,int tlen){
 	int startr=q->row,startc=q->col,wraprow,wrapcol;
 	if(startr<0)startr=0;
 	if(startr>maxr)startr=maxr;
-	int slen=q->length[startr];if(startc<0)startc=0;if(startc>slen)startc=slen;
+	int slen=q->rows[startr].n;if(startc<0)startc=0;if(startc>slen)startc=slen;
 	wraprow=startr;wrapcol=startc;
 	if(q->hassel){
 		startr=q->er;startc=q->ec;wraprow=q->sr;wrapcol=q->sc;
 		if(startr<0)startr=0;
 	if(startr>maxr)startr=maxr;
-		slen=q->length[startr];if(startc<0)startc=0;if(startc>slen)startc=slen;
+		slen=q->rows[startr].n;if(startc<0)startc=0;if(startc>slen)startc=slen;
 		if(wraprow<0)wraprow=0;
 		if(wraprow>maxr)wraprow=maxr;
-		int wl=q->length[wraprow];if(wrapcol<0)wrapcol=0;if(wrapcol>wl)wrapcol=wl;
+		int wl=q->rows[wraprow].n;if(wrapcol<0)wrapcol=0;if(wrapcol>wl)wrapcol=wl;
 	}
 	int found=0,fr=0,fc=0;
 	for(int pass=0;pass<2&&!found;pass++){
 		int r0=pass==0?startr:0;
 		int r1=pass==0?maxr:wraprow;
 		int c0=pass==0?startc:0;
-		int c1=pass==0?q->length[maxr]:wrapcol;
+		int c1=pass==0?q->rows[maxr].n:wrapcol;
 		if(r1<r0&&pass==0)continue;
 		for(int r=r0;r<=r1&&!found;r++){
-			int l=q->length[r];char*lr=q->rows[r];
+			int l=q->rows[r].n;char*lr=q->rows[r].s;
 			int from=r==r0?c0:0;
 			int to=r==r1?c1:l;
 			if(from<0)from=0;
@@ -675,12 +601,12 @@ static int do_look(struct win*q,const char*term,int tlen){
 	notice=0;return 1;
 }
 static void look_context(struct win*q){
-	char text[LINEW];int n=0;
-	if(q->hassel)n=body_extract(q,text,sizeof(text));
-	if(n<=0&&q->tagsel){n=tag_extract(q,text,sizeof(text));if(cmdeq(text,n,"Look"))n=0;}
-	if(n<=0&&q->kind==W_FILE){int wc=q->col;if(wc>=q->length[q->row]&&wc>0)wc--;n=word_at(q,q->row,wc,text,sizeof(text));}
-	if(n<=0&&searchbuf[0]){int k=0;while(searchbuf[k]&&k<LINEW-1){text[k]=searchbuf[k];k++;}text[k]=0;n=k;}
-	if(n<=0&&snarf_len>0){n=snarf_len;if(n>LINEW-1)n=LINEW-1;for(int k=0;k<n;k++)text[k]=snarf[k];}
+	int n=0;
+	if(q->hassel)n=body_extract(q,&picked,&pickedcap);
+	if(n<=0&&q->tagsel){n=tag_extract(q,&picked,&pickedcap);if(cmdeq(picked,n,"Look"))n=0;}
+	if(n<=0&&q->kind==W_FILE){int wc=q->col;if(wc>=q->rows[q->row].n&&wc>0)wc--;n=word_at(q,q->row,wc,&picked,&pickedcap);}
+	const char*text=n>0?picked:searchbuf&&searchbuf[0]?searchbuf:snarf;
+	if(n<=0)n=text==searchbuf&&text?len(text):snarf_len;
 	if(n<=0){notice="no search text";return;}
 	for(int k=0;k<n;k++)if(text[k]=='\n'){n=k;break;}
 	if(n>0)do_look(q,text,n);
@@ -698,60 +624,86 @@ static int runbuiltin(struct win*q,const char*s,int nlen){
 	if(cmdeq(s,nlen,"Del")){closewin(i);return 1;}
 	return 0;
 }
-static void newoutrow(struct win*q){
-	if(q->nrows<MAXROWS){q->nrows++;q->length[q->nrows-1]=0;return;}
-	for(int r=0;r+1<MAXROWS;r++){copybytes(q->rows[r],q->rows[r+1],q->length[r+1]);q->length[r]=q->length[r+1];}
-	q->length[MAXROWS-1]=0;
+static void trimout(struct win*q){
+	struct store*old=q->store;
+	int half=q->nrows/2,n=0;
+	q->store=0;
+	droprows(q,0,half);
+	for(int r=half;r<q->nrows;r++){
+		struct row w=q->rows[r];
+		if(!w.room){
+			char*s=keeptext(q,w.n);
+			if(!s)continue;
+			copybytes(s,w.s,w.n);w.s=s;
+		}
+		q->rows[n++]=w;
+	}
+	if(!n)q->rows[n++]=(struct row){"",0,0,-1};
+	q->nrows=n;
+	freestore(old);
+}
+static int newoutrow(struct win*q){
+	struct row*w=q->rows+q->nrows-1;
+	char*s=keeptext(q,w->n);
+	if(!s||reserve(&q->rows,&q->rowcap,q->nrows+1,sizeof(*q->rows))<0)return -1;
+	w=q->rows+q->nrows-1;
+	copybytes(s,w->s,w->n);
+	if(w->room)free(w->s);
+	*w=(struct row){s,w->n,0,-1};
+	q->rows[q->nrows++]=(struct row){"",0,0,-1};
+	if(q->nrows>=OUTROWS)trimout(q);
+	return 0;
 }
 static void out_append(struct win*q,const char*s,int n){
-	int row=q->nrows-1,col=q->length[row];
+	int row=q->nrows-1,col=q->rows[row].n;
 	for(int i=0;i<n;i++){
 		uchar c=(uchar)s[i];
+		int cells=c=='\t'?8-col%8:1;
 		if(c=='\r'){col=0;continue;}
-		if(c=='\n'){newoutrow(q);row=q->nrows-1;col=0;continue;}
 		if(c==8){if(col>0)col--;continue;}
-		if(c=='\t'){
-			do{q->rows[row][col++]=' ';}while(col%8&&col<LINEW-1);
-			q->length[row]=col;continue;
+		if(c=='\n'||col>=OUTWIDTH){
+			if(newoutrow(q)<0){notice="out of memory";break;}
+			row=q->nrows-1;col=0;
+			if(c=='\n')continue;
 		}
-		if(c<32)continue;
-		if(col>=LINEW-1){newoutrow(q);row=q->nrows-1;col=0;}
-		q->rows[row][col++]=(char)c;
-		if(col>q->length[row])q->length[row]=col;
+		if(c<32&&c!='\t')continue;
+		if(rowroom(q,row,col+cells)<0){notice="out of memory";break;}
+		while(cells--)q->rows[row].s[col++]=c=='\t'?' ':(char)c;
+		if(col>q->rows[row].n)q->rows[row].n=col;
 	}
 	q->row=row;q->col=col;
 	q->scroll=visualrows(q);
 	q->hassel=q->tagsel=0;
 }
 static void runcommand(struct win*q,const char*s,int nlen){
-	if(nlen<=0||nlen>=CMD_MAX)return;
-	char cmd[CMD_MAX];
+	char*cmd=nlen>0?malloc(nlen+1):0;
+	if(!cmd)return;
 	for(int k=0;k<nlen;k++)cmd[k]=s[k];
 	cmd[nlen]=0;
 	int p[2];
-	if(S(PIPE,p,0,0)<0){notice="pipe failed";return;}
-	int pid=fork();
+	if(S(PIPE,p,0,0)<0){notice="pipe failed";free(cmd);return;}
+	int pid=vfork();
 	if(pid==0){
 		close(p[0]);
 		if(q->dir[0])S(CHDIR,q->dir,0,0);
 		int null=open("/dev/null",RD);
 		if(null>=0){dup(null,0);if(null>0)close(null);}
 		dup(p[1],1);dup(p[1],2);
-		for(int j=3;j<32;j++)close(j);
+		closerest();
 		char*args[]={"sh","-c",cmd,0};
 		exec("/bin/sh",args,env);
 		put(2,"apex: exec failed\n");exit(127);
 	}
 	close(p[1]);
-	if(pid<0){close(p[0]);notice="fork failed";return;}
+	if(pid<0){close(p[0]);notice="fork failed";free(cmd);return;}
 	int i=allocwin(W_OUT);
-	if(i<0){close(p[0]);S(JOBCTL,JOB_CLOSE,pid,0);int rc=0;wait(pid,&rc);notice="window limit";return;}
+	if(i<0){close(p[0]);S(JOBCTL,JOB_CLOSE,pid,0);int rc=0;wait(pid,&rc);free(cmd);return;}
 	struct win*o=wins+i;
 	int n=0;while(cmd[n]&&n<PATHW-1&&cmd[n]!='\n'){o->name[n]=cmd[n];n++;}
 	o->name[n]=0;
 	copystr(o->dir,sizeof(o->dir),q->dir);
 	o->outfd=p[0];o->pid=pid;
-	o->nrows=1;o->length[0]=0;
+	free(cmd);
 }
 static void execute_text(struct win*q,const char*s,int nlen){
 	int a=0,b=nlen;
@@ -781,38 +733,36 @@ static int tag_command_at(struct win*q,int px,char*buf,int cap){
 	if(ws>=tagcmds(q)){buf[0]=0;return 0;}
 	return n;
 }
+static int pick(struct win*q,int x,int tag){
+	int ci=clamp(x,0,PATHW+79),n=0,ws,we;
+	char w[PATHW];
+	if(!tag)return body_extract(q,&picked,&pickedcap);
+	if(q->tagsel&&ci>=q->tags&&ci<q->tage)n=tag_extract(q,&picked,&pickedcap);
+	if(n<=0&&(n=tagword_at(q,x,w,sizeof(w),&ws,&we))>0){
+		if(tag==1&&ws>=tagcmds(q))return 0;
+		if(reserve(&picked,&pickedcap,n+1,1)<0)return 0;
+		copybytes(picked,w,n+1);
+	}
+	return n;
+}
 static void execute_at(int i,int x,int y){
 	struct win*q=wins+i;
-	char text[CMD_MAX];int n=0;
-	if(y==pane_y[i]){
-		if(q->tagsel){
-			int ci=clamp(x,0,PATHW+79);
-			if(ci>=q->tags&&ci<q->tage)n=tag_extract(q,text,sizeof(text));
-		}
-		if(n<=0){
-			char w[PATHW];int ws,we;
-			n=tagword_at(q,x,w,sizeof(w),&ws,&we);
-			if(n>0&&ws>=tagcmds(q))n=0;
-			if(n>0)for(int k=0;k<n;k++)text[k]=w[k];
-		}
-	}else if(y>pane_y[i]){
-		if(q->hassel)n=body_extract(q,text,sizeof(text));
-		else{
-			int row,col;
-			if(!hitpos(q,x,y,&row,&col))return;
-			n=word_at(q,row,col,text,sizeof(text));
-		}
+	int row,col,n=pick(q,x,y==pane_y[i]);
+	if(y>pane_y[i]&&!q->hassel){
+		if(!hitpos(q,x,y,&row,&col))return;
+		n=word_at(q,row,col,&picked,&pickedcap);
 	}
-	if(n>0)execute_text(q,text,n);
+	if(n>0)execute_text(q,picked,n);
 }
 static int openword(struct win*q,int row,int col){
-	char word[PATHW];
-	if(word_at(q,row,col,word,sizeof(word))<=0)return 0;
+	char*word;
+	if(word_at(q,row,col,&picked,&pickedcap)<=0)return 0;
+	word=picked;
 	int n=len(word),line=0,colon=-1;
 	for(int k=0;k<n;k++)if(word[k]==':')colon=k;
 	if(colon>0&&colon<n-1){
 		int ok=1,val=0;
-		for(int k=colon+1;k<n;k++){if(word[k]<'0'||word[k]>'9'){ok=0;break;}if(val<100000)val=val*10+word[k]-'0';}
+		for(int k=colon+1;k<n;k++){if(word[k]<'0'||word[k]>'9'){ok=0;break;}if(val<100000000)val=val*10+word[k]-'0';}
 		if(ok){word[colon]=0;line=val;}
 	}
 	char path[PATHW];
@@ -823,35 +773,19 @@ static int openword(struct win*q,int row,int col){
 }
 static int right_look(int i,int x,int y){
 	struct win*q=wins+i;
-	char text[CMD_MAX];int n=0;
-	if(y==pane_y[i]){
-		if(q->tagsel){
-			int ci=clamp(x,0,PATHW+79);
-			if(ci>=q->tags&&ci<q->tage)n=tag_extract(q,text,sizeof(text));
-		}
-		if(n<=0){
-			char w[PATHW];int ws,we;
-			n=tagword_at(q,x,w,sizeof(w),&ws,&we);
-			if(n>0){
-				struct stat st;char path[PATHW];
-				if(path_join(path,sizeof(path),q->dir,w)==0&&stat(path,&st)==0&&st.type==REG)return newfile(path,0,0)>=0;
-				for(int k=0;k<n;k++)text[k]=w[k];
-			}
-		}
-	}else if(y>pane_y[i]){
-		if(q->hassel)n=body_extract(q,text,sizeof(text));
-		else{
-			int row,col;
-			int hit=hitpos(q,x,y,&row,&col);
-			if(!hit)return 0;
-			if(openword(q,row,col))return 1;
-			n=word_at(q,row,col,text,sizeof(text));
-		}
+	int row,col,chosen=q->tagsel&&x>=q->tags&&x<q->tage,n=pick(q,x,y==pane_y[i]?2:0);
+	if(n>0&&y==pane_y[i]&&!chosen){
+		struct stat st;char path[PATHW];
+		if(path_join(path,sizeof(path),q->dir,picked)==0&&stat(path,&st)==0&&st.type==REG)return newfile(path,0,0)>=0;
 	}
+	if(y>pane_y[i]&&!q->hassel){
+		if(!hitpos(q,x,y,&row,&col))return 0;
+		if(openword(q,row,col))return 1;
+		n=word_at(q,row,col,&picked,&pickedcap);
+	}
+	for(int k=0;k<n;k++)if(picked[k]=='\n'){n=k;break;}
 	if(n<=0)return 0;
-	for(int k=0;k<n;k++)if(text[k]=='\n'){n=k;break;}
-	if(n<=0)return 0;
-	do_look(q,text,n);return 1;
+	do_look(q,picked,n);return 1;
 }
 
 static int hitpos(struct win*q,int px,int py,int*orow,int*ocol){
@@ -866,7 +800,7 @@ static int hitpos(struct win*q,int px,int py,int*orow,int*ocol){
 	if(target<0)target=0;
 	if(target>=total){
 		int row=q->nrows-1;
-		*orow=row;*ocol=q->length[row];return 0;
+		*orow=row;*ocol=q->rows[row].n;return 0;
 	}
 	int k=0;
 	for(int row=0;row<q->nrows;row++){
@@ -875,16 +809,16 @@ static int hitpos(struct win*q,int px,int py,int*orow,int*ocol){
 			int part=target-k;
 			int cell=px<0?0:px;
 			int cellpos=part*c+cell;
-			int l=q->length[row];
-			int totalcells=row_cells(q->rows[row],l);
+			int l=q->rows[row].n;
+			int totalcells=row_cells(q->rows[row].s,l);
 			if(cellpos>totalcells)cellpos=totalcells;
 			*orow=row;
-			*ocol=row_byte_at_cell(q->rows[row],l,cellpos);
+			*ocol=row_byte_at_cell(q->rows[row].s,l,cellpos);
 			return 1;
 		}
 		k+=ch;
 	}
-	*orow=q->nrows-1;*ocol=q->length[q->nrows-1];return 0;
+	*orow=q->nrows-1;*ocol=q->rows[q->nrows-1].n;return 0;
 }
 
 static void start_tagsel(int i,int x){
@@ -938,7 +872,7 @@ static void update_sel(int x,int y){
 }
 static void finish_sel(int cancel){
 	int wastag=seltag,moved=selmoved,wi=selwin,px=selx;
-	char cmd[CMD_MAX];int n=0;
+	char cmd[PATHW];int n=0;
 	if(wastag&&!moved&&!cancel&&wi>=0&&wi<NWIN&&wins[wi].used)n=tag_command_at(wins+wi,px,cmd,sizeof(cmd));
 	if(wi>=0&&wi<NWIN&&wins[wi].used){
 		struct win*q=wins+wi;
@@ -963,37 +897,37 @@ static void filekey(int i,uchar k){
 	}
 	if(k==KEY_LEFT||k==2){
 		q->hassel=0;q->tagsel=0;
-		if(q->col>0)q->col=prev_char_index(q->rows[q->row],q->length[q->row],q->col);
-		else if(q->row>0){q->row--;q->col=q->length[q->row];}
+		if(q->col>0)q->col=prev_char_index(q->rows[q->row].s,q->rows[q->row].n,q->col);
+		else if(q->row>0){q->row--;q->col=q->rows[q->row].n;}
 		ensurecursor(q);return;
 	}
 	if(k==KEY_RIGHT||k==6){
 		q->hassel=0;q->tagsel=0;
-		int l=q->length[q->row];
-		if(q->col<l)q->col=next_char_index(q->rows[q->row],l,q->col);
+		int l=q->rows[q->row].n;
+		if(q->col<l)q->col=next_char_index(q->rows[q->row].s,l,q->col);
 		else if(q->row+1<q->nrows){q->row++;q->col=0;}
 		ensurecursor(q);return;
 	}
 	if(k==KEY_UP||k==16){
 		q->hassel=0;q->tagsel=0;
 		if(q->row>0){
-			int cell=row_cell_of_byte(q->rows[q->row],q->length[q->row],q->col);
+			int cell=row_cell_of_byte(q->rows[q->row].s,q->rows[q->row].n,q->col);
 			q->row--;
-			q->col=row_byte_at_cell(q->rows[q->row],q->length[q->row],cell);
+			q->col=row_byte_at_cell(q->rows[q->row].s,q->rows[q->row].n,cell);
 		}
 		ensurecursor(q);return;
 	}
 	if(k==KEY_DOWN||k==14){
 		q->hassel=0;q->tagsel=0;
 		if(q->row+1<q->nrows){
-			int cell=row_cell_of_byte(q->rows[q->row],q->length[q->row],q->col);
+			int cell=row_cell_of_byte(q->rows[q->row].s,q->rows[q->row].n,q->col);
 			q->row++;
-			q->col=row_byte_at_cell(q->rows[q->row],q->length[q->row],cell);
+			q->col=row_byte_at_cell(q->rows[q->row].s,q->rows[q->row].n,cell);
 		}
 		ensurecursor(q);return;
 	}
 	if(k==KEY_HOME||k==1){q->hassel=0;q->tagsel=0;q->col=0;ensurecursor(q);return;}
-	if(k==KEY_END||k==5){q->hassel=0;q->tagsel=0;q->col=q->length[q->row];ensurecursor(q);return;}
+	if(k==KEY_END||k==5){q->hassel=0;q->tagsel=0;q->col=q->rows[q->row].n;ensurecursor(q);return;}
 	if(k==3){snarf_selection(q);return;}
 	if(k==24){cut_selection(q);return;}
 	if(k==22){paste_clipboard(q);return;}
@@ -1004,29 +938,27 @@ static void filekey(int i,uchar k){
 		q->tagsel=0;
 		if(q->hassel){delete_selection_edit(q);return;}
 		if(k==KEY_DEL){
-			int l=q->length[q->row];
+			int l=q->rows[q->row].n;
 			if(q->col<l){
-				int p=next_char_index(q->rows[q->row],l,q->col);
-				int n=p-q->col;char data[8];
-				extract_range(q,q->row,q->col,n,data,sizeof(data));
-				if(edit_delete(q,q->row,q->col,n,data)){q->col=clamp(q->col,0,q->length[q->row]);ensurecursor(q);}
-				else notice="cannot delete";
+				int p=next_char_index(q->rows[q->row].s,l,q->col);
+				int n=p-q->col;
+				if(remove_range(q,q->row,q->col,n)){q->col=clamp(q->col,0,q->rows[q->row].n);ensurecursor(q);}
+				else notice="out of memory";
 			}else if(q->row+1<q->nrows){
-				if(edit_delete(q,q->row,q->col,1,"\n"))ensurecursor(q);
-				else notice="cannot delete";
+				if(remove_range(q,q->row,q->col,1))ensurecursor(q);
+				else notice="out of memory";
 			}
 		}else{
 			if(q->col>0){
-				int l=q->length[q->row];
-				int p=prev_char_index(q->rows[q->row],l,q->col);
-				int n=q->col-p;char data[8];
-				extract_range(q,q->row,p,n,data,sizeof(data));
-				if(edit_delete(q,q->row,p,n,data)){q->col=p;ensurecursor(q);}
-				else notice="cannot delete";
+				int l=q->rows[q->row].n;
+				int p=prev_char_index(q->rows[q->row].s,l,q->col);
+				int n=q->col-p;
+				if(remove_range(q,q->row,p,n)){q->col=p;ensurecursor(q);}
+				else notice="out of memory";
 			}else if(q->row>0){
-				int prow=q->row-1;int pl=q->length[prow];
-				if(edit_delete(q,prow,pl,1,"\n")){q->row=prow;q->col=pl;ensurecursor(q);}
-				else notice="cannot delete";
+				int prow=q->row-1;int pl=q->rows[prow].n;
+				if(remove_range(q,prow,pl,1)){q->row=prow;q->col=pl;ensurecursor(q);}
+				else notice="out of memory";
 			}
 		}
 		return;
@@ -1034,13 +966,12 @@ static void filekey(int i,uchar k){
 	if(k==11){
 		q->tagsel=0;
 		if(q->hassel){delete_selection_edit(q);return;}
-		int l=q->length[q->row];
+		int l=q->rows[q->row].n;
 		if(q->col<l){
 			int n=l-q->col;
-			extract_range(q,q->row,q->col,n,selbuf,sizeof(selbuf));
-			if(edit_delete(q,q->row,q->col,n,selbuf))ensurecursor(q);else notice="cannot delete";
+			if(remove_range(q,q->row,q->col,n))ensurecursor(q);else notice="out of memory";
 		}else if(q->row+1<q->nrows){
-			if(edit_delete(q,q->row,q->col,1,"\n"))ensurecursor(q);else notice="cannot delete";
+			if(remove_range(q,q->row,q->col,1))ensurecursor(q);else notice="out of memory";
 		}
 		return;
 	}
@@ -1049,41 +980,39 @@ static void filekey(int i,uchar k){
 		if(q->hassel){delete_selection_edit(q);return;}
 		if(q->col>0){
 			int n=q->col;
-			extract_range(q,q->row,0,n,selbuf,sizeof(selbuf));
-			if(edit_delete(q,q->row,0,n,selbuf)){q->col=0;ensurecursor(q);}else notice="cannot delete";
+			if(remove_range(q,q->row,0,n)){q->col=0;ensurecursor(q);}else notice="out of memory";
 		}
 		return;
 	}
 	if(k==23){
 		q->tagsel=0;
 		if(q->hassel){delete_selection_edit(q);return;}
-		int start=q->col;char*lr=q->rows[q->row];
+		int start=q->col;char*lr=q->rows[q->row].s;
 		while(start>0&&(lr[start-1]==' '||lr[start-1]=='\t'))start--;
 		while(start>0&&lr[start-1]!=' '&&lr[start-1]!='\t')start--;
 		if(start<q->col){
 			int n=q->col-start;
-			extract_range(q,q->row,start,n,selbuf,sizeof(selbuf));
-			if(edit_delete(q,q->row,start,n,selbuf)){q->col=start;ensurecursor(q);}else notice="cannot delete";
+			if(remove_range(q,q->row,start,n)){q->col=start;ensurecursor(q);}else notice="out of memory";
 		}
 		return;
 	}
 	if(k=='\n'||k=='\r'){
 		if(q->hassel&&!delete_selection_edit(q))return;
 		if(edit_insert(q,q->row,q->col,"\n",1))setpos(q,q->row+1,0);
-		else notice="buffer full";
+		else notice="out of memory";
 		return;
 	}
 	if(k=='\t'){
 		if(q->hassel&&!delete_selection_edit(q))return;
 		if(edit_insert(q,q->row,q->col,"\t",1))setpos(q,q->row,q->col+1);
-		else notice="line too long";
+		else notice="out of memory";
 		return;
 	}
 	if(k>=32&&k<127){
 		if(q->hassel&&!delete_selection_edit(q))return;
 		char ch=(char)k;
 		if(edit_insert(q,q->row,q->col,&ch,1))setpos(q,q->row,q->col+1);
-		else notice="line too long";
+		else notice="out of memory";
 	}
 }
 static void intext(const char*s,int n){
@@ -1098,7 +1027,7 @@ static void intext(const char*s,int n){
 	if(!q||q->kind!=W_FILE)return;
 	if(q->hassel&&!delete_selection_edit(q))return;
 	int r=q->row,c=q->col;
-	if(!edit_insert(q,r,c,s,n)){notice="line too long";return;}
+	if(!edit_insert(q,r,c,s,n)){notice="out of memory";return;}
 	for(int k=0;k<n;k++){if(s[k]=='\n'){r++;c=0;}else c++;}
 	setpos(q,r,c);
 }
@@ -1172,7 +1101,7 @@ static void helpwindow(void){
 	if(active>=0&&wins[active].used&&wins[active].dir[0])copystr(base,sizeof(base),wins[active].dir);
 	else copystr(base,sizeof(base),cwd);
 	int i=allocwin(W_OUT);
-	if(i<0){notice="window limit";return;}
+	if(i<0)return;
 	struct win*q=wins+i;
 	copystr(q->name,sizeof(q->name),"apex help");
 	copystr(q->dir,sizeof(q->dir),base);
@@ -1180,13 +1109,13 @@ static void helpwindow(void){
 }
 
 static void gclear(void){
-	for(int y=0;y<rows;y++)for(int x=0;x<cols;x++)screen[y][x]=(struct cell){' ',0,0};
+	for(int y=0;y<rows;y++)for(int x=0;x<cols;x++)screen[y*cols+x]=(struct cell){' ',0,0};
 }
 static void gput(int y,int x,uint cp,int attr,int w){
 	if(y<0||y>=rows||x<0||x>=cols)return;
 	if(cp>0xffff)cp=0xfffd;
-	screen[y][x]=(struct cell){(ushort)cp,(uchar)attr,0};
-	for(int k=1;k<w&&x+k<cols;k++)screen[y][x+k]=(struct cell){0,(uchar)attr,1};
+	screen[y*cols+x]=(struct cell){(ushort)cp,(uchar)attr,0};
+	for(int k=1;k<w&&x+k<cols;k++)screen[y*cols+x+k]=(struct cell){0,(uchar)attr,1};
 }
 static void gs(int y,int x,const char*s,int attr,int maxx){
 	int i=0,n=len(s);
@@ -1205,7 +1134,7 @@ static void drawtag(struct win*q,int y,int isactive,int maxx){
 	}
 }
 static void drawchunk(struct win*q,int row,int part,int y,int maxx){
-	int l=q->length[row];char*lr=q->rows[row];
+	int l=q->rows[row].n;char*lr=q->rows[row].s;
 	int start=part*maxx,end=start+maxx;
 	int sels=-1,sele=-1;
 	if(q->hassel&&row>=q->sr&&row<=q->er){
@@ -1282,7 +1211,7 @@ static void layout(void){
 	for(int i=0;i<NWIN;i++){
 		pane_y[i]=pane_h[i]=0;
 		if(!wins[i].used)continue;
-		int h=left>1?avail/left:avail-y;
+		int h=(avail-y)/left;
 		if(h<2)h=2;
 		if(y+h>avail)h=avail-y;
 		if(h<0)h=0;
@@ -1337,8 +1266,8 @@ static int cursorpos(int*cy,int*cx){
 	if(y<pane_y[i]+1)y=pane_y[i]+1;
 	if(y>=pane_y[i]+pane_h[i])y=pane_y[i]+pane_h[i]-1;
 	q->row=clamp(q->row,0,q->nrows-1);
-	q->col=clamp(q->col,0,q->length[q->row]);
-	int cell=row_cell_of_byte(q->rows[q->row],q->length[q->row],q->col);
+	q->col=clamp(q->col,0,q->rows[q->row].n);
+	int cell=row_cell_of_byte(q->rows[q->row].s,q->rows[q->row].n,q->col);
 	*cy=y;*cx=cell%cols;
 	return 1;
 }
@@ -1346,22 +1275,22 @@ static void present(void){
 	for(int y=0;y<rows;y++){
 		int diff=fullredraw,last=-1;
 		for(int x=0;x<cols;x++){
-			struct cell*c=&screen[y][x];
-			if(c->cp!=shown[y][x].cp||c->attr!=shown[y][x].attr||c->skip!=shown[y][x].skip)diff=1;
+			struct cell*c=&screen[y*cols+x];
+			if(c->cp!=shown[y*cols+x].cp||c->attr!=shown[y*cols+x].attr||c->skip!=shown[y*cols+x].skip)diff=1;
 			if(c->cp!=' '&&c->cp!=0)last=x;
 		}
 		if(!diff)continue;
 		oput("\033[");onum(y+1);oputc(';');onum(1);oputc('H');
 		int attr=-1;
 		for(int x=0;x<=last;x++){
-			struct cell*c=&screen[y][x];
+			struct cell*c=&screen[y*cols+x];
 			if(c->skip)continue;
 			if(c->attr!=attr){oput(c->attr?"\033[7m":"\033[27m");attr=c->attr;}
 			char u[4];int n=utf8encode(c->cp,u);
 			for(int k=0;k<n;k++)oputc(u[k]);
 		}
 		oput("\033[K");
-		for(int x=0;x<cols;x++)shown[y][x]=screen[y][x];
+		for(int x=0;x<cols;x++)shown[y*cols+x]=screen[y*cols+x];
 	}
 	int cy,cx;
 	if(cursorpos(&cy,&cx)){oput("\033[");onum(cy+1);oputc(';');onum(cx+1);oputc('H');}
@@ -1373,9 +1302,10 @@ static void filekey(int i,uchar k);
 static void insize(int r,int c){
 	if(r<2)r=2;
 	if(c<8)c=8;
-	if(r>SROW)r=SROW;
-	if(c>SCOL)c=SCOL;
-	rows=r;cols=c;sized=1;redraw=1;fullredraw=1;
+	struct cell*a=calloc(r*c,sizeof(*a)),*b=calloc(r*c,sizeof(*b));
+	if(!a||!b){free(a);free(b);notice="out of memory";return;}
+	free(screen);free(shown);
+	screen=a;shown=b;rows=r;cols=c;sized=1;redraw=1;fullredraw=1;
 }
 static void inmouse(int b,int x,int y,int release){
 	int i=-1;
@@ -1490,6 +1420,7 @@ static void feed(const uchar*data,int n){
 int main(int ac,char**av){
 	if(S(GETCWD,cwd,sizeof(cwd),0)<0){cwd[0]='/';cwd[1]=0;}
 	int givensize=0;
+	insize(rows,cols);sized=0;
 	for(int i=1;i<ac;i++){
 		if(eq(av[i],"-g")&&i+1<ac){
 			char*s=av[++i];int r=0,c=0;
@@ -1497,10 +1428,10 @@ int main(int ac,char**av){
 			if(*s=='x'||*s=='X')s++;
 			while(*s>='0'&&*s<='9')c=c*10+*s++-'0';
 			if(r>0&&c>0){insize(r,c);givensize=1;}
-		}else openarg(av[i]);
+		}
 	}
-	if(!nwins)newempty();
-	layout();
+	struct mxtermios saved,raw;int tty=!S(TTYGET,0,&saved,0);
+	if(tty){raw=saved;raw.lflag=0;S(TTYSET,0,&raw,0);}
 	oput("\033[?9001h\033[?1000h\033[?1006h");
 	if(!givensize)oput("\033[18t");
 	oflush();
@@ -1512,6 +1443,9 @@ int main(int ac,char**av){
 			}else S(SLEEP,1,0,0);
 		}
 	}
+	for(int i=1;i<ac;i++)if(eq(av[i],"-g"))i++;else openarg(av[i]);
+	if(!nwins)newempty();
+	redraw=1;
 	while(!quit){
 		int did=0;
 		if(S(READY,0,RD,0)>0){
@@ -1536,6 +1470,7 @@ int main(int ac,char**av){
 	}
 	oput("\033[27m\033[?1006l\033[?1000l\033[?9001l\033[");onum(rows);oput(";1H\n");
 	oflush();
+	if(tty)S(TTYSET,0,&saved,0);
 	for(int i=0;i<NWIN;i++)if(wins[i].used)closewin(i);
 	return 0;
 }

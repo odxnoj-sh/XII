@@ -32,27 +32,14 @@ H int rdget(struct rd *r, char **sp, int *cp)
 			r->n = m;
 		}
 		char c = r->b[r->at++];
-		if (n + 2 > *cp) {
-			int nc = *cp ? *cp * 2 : 128;
-			if (nc <= n + 1)
-				nc = n + 2;
-			char *p = realloc(*sp, nc);
-			if (!p)
-				return -1;
-			*sp = p;
-			*cp = nc;
-		}
+		if (reserve(sp, cp, n + 2, 1) < 0)
+			return -1;
 		(*sp)[n++] = c;
 		if (c == '\n')
 			break;
 	}
-	if (n + 2 > *cp) {
-		char *p = realloc(*sp, n + 2);
-		if (!p)
-			return -1;
-		*sp = p;
-		*cp = n + 2;
-	}
+	if (reserve(sp, cp, n + 2, 1) < 0)
+		return -1;
 	(*sp)[n] = 0;
 	return n;
 }

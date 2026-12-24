@@ -1,0 +1,3 @@
+mv [-f] source ... dest
+Rename or move files and directories. With several sources dest is a
+directory. An existing file is replaced in one step. -f does not ask.

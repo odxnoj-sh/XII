@@ -8,8 +8,8 @@
 #include <stdlib.h>
 #include <limits.h>
 int errno;
-int mx_call(int n,unsigned int a,unsigned int b,unsigned int c){return __mx_syscall(n,a,b,c);}
-int mx_result(int r){if(r>=0)return r;switch(-r){case EPERM:case ENOTCONN:case ECONNRESET:case EISCONN:case ENOBUFS:case EMSGSIZE:case ECONNREFUSED:case ENETUNREACH:case EDESTADDRREQ:case ENXIO:case ESPIPE:case ENOENT:case ESRCH:case EINTR:case EIO:case E2BIG:case ENOEXEC:case EBADF:case ECHILD:case EAGAIN:case ENOMEM:case EACCES:case EFAULT:case EBUSY:case EEXIST:case ENOTDIR:case EISDIR:case EINVAL:case ENFILE:case EMFILE:case ENOTTY:case ENOSPC:case EPIPE:case ERANGE:case ENAMETOOLONG:case ENOSYS:case ENOTEMPTY:case ELOOP:case EOVERFLOW:case EILSEQ:errno=-r;break;default:errno=EIO;break;}return -1;}
+int mx_call(int n,unsigned long a,unsigned long b,unsigned long c){return __mx_syscall(n,a,b,c);}
+int mx_result(int r){if(r>=0)return r;switch(-r){case EPERM:case ENOTCONN:case ECONNRESET:case EISCONN:case ENOBUFS:case EMSGSIZE:case ECONNREFUSED:case ENETUNREACH:case EDESTADDRREQ:case ENXIO:case ESPIPE:case ENOENT:case ESRCH:case EINTR:case EIO:case E2BIG:case ENOEXEC:case EBADF:case ECHILD:case EAGAIN:case ENOMEM:case EACCES:case EFAULT:case EBUSY:case EEXIST:case ENOTDIR:case EISDIR:case EINVAL:case ENFILE:case EMFILE:case ENOTTY:case ENOSPC:case EPIPE:case ERANGE:case ENAMETOOLONG:case ENOSYS:case ENOTEMPTY:case ELOOP:case EOVERFLOW:case EILSEQ:case ENOTSOCK:case ENOPROTOOPT:case EPROTONOSUPPORT:case ESOCKTNOSUPPORT:case EOPNOTSUPP:case EAFNOSUPPORT:case EADDRINUSE:case ECONNABORTED:case ETIMEDOUT:case EHOSTUNREACH:case EALREADY:case EINPROGRESS:errno=-r;break;default:errno=EIO;break;}return -1;}
 #define result mx_result
 ssize_t read(int f,void*p,size_t n){if(n>2147483647U){errno=EINVAL;return -1;}return result(mx_call(MX_SYS_READ,f,(unsigned)p,n));}
 ssize_t write(int f,const void*p,size_t n){if(n>2147483647U){errno=EINVAL;return -1;}return result(mx_call(MX_SYS_WRITE,f,(unsigned)p,n));}

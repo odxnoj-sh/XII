@@ -3,14 +3,6 @@
 #include "account.h"
 #include "../font/unicode.h"
 #define CMD(n) static int __attribute__((unused)) u_##n(int ac __attribute__((unused)),char **av __attribute__((unused)))
-static int copystr(char *d, int cap, const char *s)
-{
-	if (len(s) >= cap)
-		return -1;
-	while ((*d++ = *s++));
-	return 0;
-}
-
 static void nl(void)
 {
 	put(1, "\n");
@@ -103,12 +95,19 @@ static int safeleaf(const char *p)
     return end>n && !(end-n==1&&p[n]=='.') &&
         !(end-n==2&&p[n]=='.'&&p[n+1]=='.');
 }
+static int lstat(const char *path,struct stat *st)
+{
+    struct mxstatx x;
+    if(S(LSTATX,path,&x,0)<0)return -1;
+    *st=x.st;
+    return 0;
+}
 static int remove_tree(const char *arg,int recursive,int force)
 {
     char path[192];struct stat st;
     if(!safeleaf(arg)||copystr(path,sizeof(path),arg)<0)return 1;
     int n=len(path);while(n&&path[n-1]=='/')path[--n]=0;
-    if(stat(path,&st)<0)return force?0:1;
+    if(lstat(path,&st)<0)return force?0:1;
     if(st.type!=DIR)return S(UNLINK,path,0,0)<0;
     if(!recursive || st.ino==1)return 1;
     const int base=n;
@@ -119,7 +118,7 @@ static int remove_tree(const char *arg,int recursive,int force)
         if(rc>0){
             int k=len(d.name);if(k<1||n+k+2>(int)sizeof(path))return 1;
             path[n++]='/';for(int j=0;j<=k;j++)path[n+j]=d.name[j];n+=k;
-            if(stat(path,&st)<0)return 1;
+            if(lstat(path,&st)<0)return 1;
             if(st.type==DIR)continue;
             if(S(UNLINK,path,0,0)<0)return 1;
         }else{
@@ -175,7 +174,7 @@ CMD(cp)
 {
     char dst[192],tmp[192];struct stat a,b;
     if(ac!=3)return 2;
-    if(stat(av[1],&a)<0||a.type!=REG||destination(dst,av[1],av[2])<0)
+    if(stat(av[1],&a)<0||(a.type!=REG&&a.type!=INFO)||destination(dst,av[1],av[2])<0)
         return report("cp",av[1]);
     int exists=stat(dst,&b)==0;
     if(exists&&(b.type!=REG||a.ino==b.ino||!(b.mode&0200)))return report("cp",dst);
@@ -225,7 +224,7 @@ CMD(chmod)
 static void mode(struct stat *s)
 {
 	char m[11];
-	m[0] = s->type == DIR ? 'd' : s->type == DEV ? 'c' : '-';
+	m[0] = s->type == DIR ? 'd' : s->type == DEV ? 'c' : s->type == LNK ? 'l' : s->type == FIFO ? 'p' : '-';
 	for (int i = 0; i < 9; i++)
 		m[i + 1] = s->mode & (0400 >> i) ? "rwx"[i % 3] : '-';
 	m[10] = 0;
@@ -236,7 +235,7 @@ static int listitem(const char *path, const char *name, int l)
 {
 	if (l) {
 		struct stat s;
-		if (stat(path, &s) < 0)
+		if (lstat(path, &s) < 0)
 			return 1;
 		mode(&s);
 		put(1, " ");
@@ -267,7 +266,7 @@ CMD(ls)
 	do {
 		const char *path = i < ac ? av[i] : ".";
 		struct stat st;
-		if (stat(path, &st) < 0)
+		if ((l || stat(path, &st) < 0) && lstat(path, &st) < 0)
 			return 1;
 		if (st.type != DIR) {
 			if (listitem(path, path, l))
@@ -325,20 +324,6 @@ CMD(uptime)
 	return show("/kern/uptime");
 }
 
-static int get(const char *path, char *b, int cap)
-{
-	int f = open(path, RD);
-	if (f < 0)
-		return -1;
-	int n = read(f, b, cap - 1);
-	close(f);
-	if (n >= 0) {
-		if (n && b[n - 1] == '\n')
-			n--;
-		b[n] = 0;
-	}
-	return n;
-}
 
 CMD(uname)
 {
@@ -346,8 +331,8 @@ CMD(uname)
 		return show("/kern/arch");
 	if (ac == 2 && eq(av[1], "-a")) {
 		char v[64], h[64], a[64];
-		if (get("/kern/version", v, 64) < 0 || get("/kern/hostname", h, 64) < 0
-		    || get("/kern/arch", a, 64) < 0)
+		if (readtext("/kern/version", v, 64) < 0 || readtext("/kern/hostname", h, 64) < 0
+		    || readtext("/kern/arch", a, 64) < 0)
 			return 1;
 		put(1, v);
 		put(1, " ");
@@ -374,7 +359,7 @@ CMD(ps)
 		char dir[64], p[96], s[512];
 		join(dir, 64, "/proc", d.name);
 		join(p, 96, dir, "cmdline");
-		if (get(p, s, sizeof(s)) >= 0) {
+		if (readtext(p, s, sizeof(s)) >= 0) {
 			put(1, d.name);
 			put(1, " ");
 			put(1, s);
@@ -904,7 +889,13 @@ CMD(printf)
 			else return 2;
 		}else if(*s=='\\'){
 			if(!s[1])return 2;
-			char c=s[1];const char *v=c=='n'?"\n":c=='t'?"\t":c=='r'?"\r":c=='b'?"\b":c=='a'?"\a":c=='v'?"\v":c=='f'?"\f":c=='\\'?"\\":0;
+			if(s[1]>='0'&&s[1]<='7'){
+				char o=0;
+				for(int k=0;k<3&&s[1]>='0'&&s[1]<='7';k++)o=o*8+*++s-'0';
+				if(send(1,&o,1)<0)return 1;
+				continue;
+			}
+			char c=s[1];const char *v=c=='e'?"\033":c=='n'?"\n":c=='t'?"\t":c=='r'?"\r":c=='b'?"\b":c=='a'?"\a":c=='v'?"\v":c=='f'?"\f":c=='\\'?"\\":0;
 			if(!v)return 2;
 			if(put(1,v)<0)return 1;
 			s++;
@@ -1006,7 +997,7 @@ CMD(free)
 {
 	if(ac!=1)return 2;
 	char raw[256],a[256],b[256],c[256];memval total,used,avail;
-	if(get("/kern/memory",raw,sizeof(raw))<0||copystr(a,sizeof(a),raw)<0||copystr(b,sizeof(b),raw)<0||
+	if(readtext("/kern/memory",raw,sizeof(raw))<0||copystr(a,sizeof(a),raw)<0||copystr(b,sizeof(b),raw)<0||
 	   copystr(c,sizeof(c),raw)<0||memnumber(value(a,"total"),&total)<0||
 	   memnumber(value(b,"allocated"),&used)<0||memnumber(value(c,"free"),&avail)<0||
 	   used>total||avail>total-used)return 1;
@@ -1017,10 +1008,10 @@ CMD(df)
 {
 	if(ac!=1)return 2;
 	char raw[512],a[512];memval total,avail;const char *name="disk";int unit=1;
-	if(get("/kern/files",raw,sizeof(raw))<0||copystr(a,sizeof(a),raw)<0)return 1;
+	if(readtext("/kern/files",raw,sizeof(raw))<0||copystr(a,sizeof(a),raw)<0)return 1;
 	if(memnumber(value(a,"capacity_kib"),&total)<0||memnumber(value(raw,"free_kib"),&avail)<0){
 		name="memory";unit=0;
-		if(get("/kern/memory",raw,sizeof(raw))<0||copystr(a,sizeof(a),raw)<0||
+		if(readtext("/kern/memory",raw,sizeof(raw))<0||copystr(a,sizeof(a),raw)<0||
 		   memnumber(value(a,"total"),&total)<0||memnumber(value(raw,"free"),&avail)<0)return 1;
 	}
 	if(avail>total)return 1;
@@ -1059,13 +1050,6 @@ static int artwidth(const char *s, int *len)
 	return mx_cpwidth(cp);
 }
 
-static int starts(const char *s, const char *prefix)
-{
-	while (*prefix)
-		if (*s++ != *prefix++)
-			return 0;
-	return 1;
-}
 static char *cpuname(char *s)
 {
 	char *out = s;
@@ -1096,28 +1080,28 @@ CMD(fetch)
 	const char *label[] =
 	    { "", "os:", "kernel:", "arch:", "cpu:", "uptime:", "memory:", "shell:", "procs:" };
 	char userhost[128];
-	char ident[80];char *u=get("/kern/identity",ident,80)<0?0:value(ident,"user");
-	if (u && get("/kern/hostname", host, 64) >= 0 && len(u) + len(host) + 2 <= 128) {
+	char ident[80];char *u=readtext("/kern/identity",ident,80)<0?0:value(ident,"user");
+	if (u && readtext("/kern/hostname", host, 64) >= 0 && len(u) + len(host) + 2 <= 128) {
 		copystr(userhost, 128, u);
 		int n = len(u);
 		userhost[n++] = '@';
 		copystr(userhost + n, 128 - n, host);
 		v[0] = userhost;
 	}
-	if (get("/etc/version", os, 64) >= 0)
+	if (readtext("/etc/version", os, 64) >= 0)
 		v[1] = os;
-	if (get("/kern/version", vers, 64) >= 0)
+	if (readtext("/kern/version", vers, 64) >= 0)
 		v[2] = vers;
-	if (get("/kern/arch", arch, 32) >= 0)
+	if (readtext("/kern/arch", arch, 32) >= 0)
 		v[3] = arch;
-	if (get("/kern/cpu", cpu, 128) >= 0) {
+	if (readtext("/kern/cpu", cpu, 128) >= 0) {
 		v[4] = cpuname(value(cpu, "model"));
 		if (!v[4])
 			v[4] = value(cpu, "vendor");
 	}
-	if (get("/kern/uptime", up, 96) >= 0)
+	if (readtext("/kern/uptime", up, 96) >= 0)
 		v[5] = value(up, "seconds");
-	if (get("/kern/memory", mem, 256) >= 0)
+	if (readtext("/kern/memory", mem, 256) >= 0)
 		v[6] = mem;
 	v[7] = getenv("SHELL");
 	int f = open("/proc", RD), count = 0;
@@ -1130,8 +1114,8 @@ CMD(fetch)
 	}
 	char art[2048];
 	int width = 0;
-	if (no || (get("/usr/share/misc/mascot",art,sizeof(art))<=0 &&
-               get("/usr/share/misc/mascot-default",art,sizeof(art))<=0))art[0]=0;
+	if (no || (readtext("/usr/share/misc/mascot",art,sizeof(art))<=0 &&
+               readtext("/usr/share/misc/mascot-default",art,sizeof(art))<=0))art[0]=0;
 	for (char *p = art; *p;) {
 		int n = 0;
 		while (*p && *p != '\n') {
@@ -1219,8 +1203,8 @@ CMD(id)
     if (acc_find(0, uid, &a) == 0) { put(1, "user "); put(1, a.name); nl(); }
     return 0;
 }
-CMD(tty){(void)ac;(void)av;if(!S(ISATTY,0,0,0)){put(1,"not a tty\n");return 1;}put(1,"/dev/cons\n");return 0;}
-CMD(date){(void)av;if(ac!=1)return 2;char b[64];if(get("/kern/rtc",b,sizeof(b))<0)return 1;if(eq(b,"clock unavailable")){put(2,"date: clock unavailable\n");return 1;}put(1,b);nl();return 0;}
+CMD(tty){(void)ac;(void)av;char name[16];if(S(TTYNAME,0,name,sizeof(name))<0){put(1,"not a tty\n");return 1;}put(1,name);nl();return 0;}
+CMD(date){(void)av;if(ac!=1)return 2;char b[64];if(readtext("/kern/rtc",b,sizeof(b))<0)return 1;if(eq(b,"clock unavailable")){put(2,"date: clock unavailable\n");return 1;}put(1,b);nl();return 0;}
 CMD(clear){(void)ac;(void)av;return put(1,"\033[2J\033[H")<0;}
 CMD(man){char path[96];if(ac!=2){put(2,"usage: man topic\n");return 2;}int valid=1;for(char*p=av[1];*p;p++)if(*p=='/')valid=0;if(valid&&join(path,96,"/usr/share/man",av[1])==0&&!show(path))return 0;put(2,"man: no entry for ");put(2,av[1]);nl();return 1;}
 static int helpmanual(const char *name)
@@ -1313,11 +1297,15 @@ CMD(help)
 }
 CMD(yes){while(1){if(ac==1){if(put(1,"y\n")<0)return 1;}else if(u_echo(ac,av))return 1;}}
 CMD(strings){int f=ac>1?open(av[1],RD):0;char b[256],first[4];int r,k=0;while((r=read(f,b,256))>0)for(int i=0;i<r;i++){char c=b[i];if(c>=32&&c<127){if(k<4){first[k++]=c;if(k==4)send(1,first,4);}else send(1,&c,1);}else{if(k==4)nl();k=0;}}if(k==4)nl();return r<0;}
-CMD(more){if(!S(ISATTY,1,0,0))return u_cat(ac,av);int f=ac>1?open(av[1],RD):0,k=open("/dev/cons",RD),rows=0;char b;int r;while((r=read(f,&b,1))>0){send(1,&b,1);if(b=='\n'&&++rows==23){put(1,"--More--");char key;if(read(k,&key,1)!=1||key=='q')return 0;put(1,"\r        \r");rows=0;}}return r<0;}
+CMD(more){if(!S(ISATTY,1,0,0))return u_cat(ac,av);char name[16];if(S(TTYNAME,1,name,sizeof(name))<0)return 1;
+	int f=ac>1?open(av[1],RD):0,k=open(name,RD),rows=0,r;char b,key=0;
+	struct mxtermios saved,raw;S(TTYGET,1,&saved,0);raw=saved;raw.lflag=0;S(TTYSET,1,&raw,0);
+	while(key!='q'&&(r=read(f,&b,1))>0){send(1,&b,1);if(b=='\n'&&++rows==23){put(1,"--More--");if(read(k,&key,1)!=1)key='q';put(1,"\r        \r");rows=0;}}
+	S(TTYSET,1,&saved,0);return key!='q'&&r<0;}
 static int tickvalue(uint *t)
 {
 	char b[96];
-	if (get("/kern/uptime", b, sizeof(b)) < 0)
+	if (readtext("/kern/uptime", b, sizeof(b)) < 0)
 		return -1;
 	char *s = value(b, "ticks");
 	if (!s || !*s)
@@ -1372,19 +1360,7 @@ CMD(reboot){(void)ac;(void)av;int f=open("/kern/power",WR);return f<0||put(f,"re
 static int readpass(const char *prompt, char *out, int cap)
 {
     put(2, prompt);
-    struct mxtermios saved, quiet;
-    int tty = S(TTYGET, 0, &saved, 0) == 0;
-    if (tty) { quiet = saved; quiet.lflag &= ~2u; S(TTYSET, 0, &quiet, 0); }
-    int n = 0;
-    while (n < cap - 1) {
-        char c;
-        if (read(0, &c, 1) != 1) break;
-        if (c == '\n' || c == '\r') break;
-        if (c == 8 || c == 127) { if (n) n--; continue; }
-        out[n++] = c;
-    }
-    out[n] = 0;
-    if (tty) S(TTYSET, 0, &saved, 0);
+    int n = acc_type(out, cap, 1);
     put(2, "\n");
     return n;
 }
@@ -1433,36 +1409,44 @@ CMD(su)
         readpass("Password: ", pass, sizeof(pass));
         if (pwcheck(pass, a.hash) < 0) { put(2, "su: incorrect password\n"); return 1; }
     }
-    uint ids[16];
-    int n = acc_groups(a.name, a.gid, ids, 16);
-    if (S(SETCRED, 1, a.gid, 0) < 0) { put(2, "su: cannot set group\n"); return 1; }
-    if (n > 0) S(SETGROUPS, n, ids, 0);
-    if (S(SETCRED, 0, a.uid, 0) < 0) { put(2, "su: cannot set user\n"); return 1; }
-    static char home[128], user[64], shell[96];
-    const char *prefix[] = { "HOME=", "USER=", "SHELL=" };
-    char *dst[] = { home, user, shell };
-    const char *src[] = { a.home, a.name, a.shell[0] ? a.shell : "/bin/sh" };
-    for (int i = 0; i < 3; i++) {
-        int k = 0;
-        while (prefix[i][k]) { dst[i][k] = prefix[i][k]; k++; }
-        for (int j = 0; src[i][j] && k < 95; j++) dst[i][k++] = src[i][j];
-        dst[i][k] = 0;
-    }
-    char *envp[] = { home, user, shell, "PATH=/bin:/usr/local/bin", "TERM=dumb", 0 };
-    char *args[4];
-    int argc = 0;
-    args[argc++] = shell + 6;
-    if (command) { args[argc++] = "-c"; args[argc++] = (char *)command; }
-    args[argc] = 0;
+    char **envp = acc_become(&a);
+    if (!envp) { put(2, "su: cannot change user\n"); return 1; }
+    char *args[4] = { envp[2] + 6 };
+    if (command) { args[1] = "-c"; args[2] = (char *)command; }
     exec(args[0], args, envp);
     put(2, "su: cannot execute shell\n");
     return 1;
 }
+CMD(login)
+{
+    (void)ac; (void)av;
+    if (S(GETCRED, 0, 0, 0)) { put(2, "login: only root can start a session\n"); return 1; }
+    for (;;) {
+        char host[65], name[33], pass[128];
+        struct account a;
+        int n = S(HOSTNAME, host, sizeof(host), 0);
+        if (n >= 0) put(1, host);
+        put(1, " login: ");
+        if (acc_type(name, sizeof(name), 0) < 0) return 1;
+        if (!name[0]) continue;
+        readpass("Password: ", pass, sizeof(pass));
+        if (acc_find(name, ~0u, &a) < 0 || pwcheck(pass, a.hash) < 0) {
+            S(SLEEP, 200, 0, 0);
+            put(1, "wrong name or password\n");
+            continue;
+        }
+        char **envp = acc_login(&a);
+        if (!envp) return 1;
+        char *args[] = { envp[2] + 6, 0 };
+        exec(args[0], args, envp);
+        put(2, "login: cannot execute shell\n");
+        return 1;
+    }
+}
 static int maypermit(const char *user, const char *cmd, int *nopass)
 {
-    char buf[4096];
-    if (acc_read("/etc/may.conf", buf, sizeof(buf)) < 0) return 0;
-    char *p = buf;
+    char *p = readfile("/etc/may.conf", 0);
+    if (!p) return 0;
     while (*p) {
         char *line = acc_line(&p), *w[16];
         int nw = 0;

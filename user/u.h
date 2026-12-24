@@ -16,6 +16,7 @@ int sys(int, syscall_arg, syscall_arg, syscall_arg);
 #define read(f,b,n) S(READ,f,b,n)
 #define write(f,b,n) S(WRITE,f,b,n)
 #define fork() S(FORK,0,0,0)
+#define vfork() S(FORK,1,0,0)
 #define exec(p,a,e) S(EXEC,p,a,e)
 #define wait(p,s) S(WAIT,p,s,0)
 #define stat(p,s) S(STAT,p,s,0)
@@ -33,6 +34,18 @@ int show(const char *);
 void exit(int) __attribute__((noreturn));
 char *getenv(const char *);
 int join(char *, int, const char *, const char *);
+int starts(const char *, const char *);
+int clamp(int, int, int);
+int fmtint(char *, int);
+int copystr(char *, int, const char *);
+void copybytes(void *, const void *, int);
+int readn(int, void *, int);
+char *readfile(const char *, int *);
+int reserve(void *, int *, int, int);
+char *duplicate(const char *);
+int readtext(const char *, char *, int);
+int confline(char **, char **, char **);
+void closerest(void);
 int run(char **, char **);
 int main(int, char **);
 #ifdef XII_AMD64

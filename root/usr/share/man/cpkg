@@ -2,9 +2,10 @@ cpkg update | search [text] | info name | list | verify | clean
 cpkg install name | install file.cpkg | upgrade | rollback name | remove name
 
 Update reads the signed indexes of the repositories enabled in
-/etc/cpkg/repos.conf. Install takes a package and its dependencies from them;
-a local file must match an entry. Each archive is checked by size and
-SHA-256. Programs go to /usr/local/bin, data to /usr/local/share.
+/etc/cpkg/repos.conf and counts the packages for this architecture. Install
+takes a package and its dependencies from them; a local file must match an
+entry. Each archive is checked by size and SHA-256. Programs go to
+/usr/local/bin, data to /usr/local/share.
 Upgrade installs newer versions. Rollback returns a package to the version
 installed before the current one, from the cache or the repository; the next
 upgrade moves it forward again. Remove refuses packages that others need.

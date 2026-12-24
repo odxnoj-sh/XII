@@ -3,7 +3,7 @@
 from pathlib import Path
 import subprocess, tempfile
 root=Path(__file__).resolve().parent.parent
-s=(root/'kernel/hw.c').read_text()
+s=(root/'kernel/input.c').read_text()
 queue=s[s.index('#define MOUSEQ'):s.index('static int mousecmd')]
 code=s[s.index('static int compatible'):s.index('int mouseread')]
 source='''#include <assert.h>

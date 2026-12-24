@@ -1,23 +1,26 @@
 #include "platform.h"
 #include "../../abi.h"
-#include "../../font/unicode.h"
+#include "../../font/vt.h"
 #define PAGE 4096ULL
 #define FB_VA (5ULL<<30)
 #define TABLES 34
-#define CELLS 131072
+#define CELLS 65536
 #define LINE 7680
-#define WIDE (1u<<30)
-#define RIGHT (1u<<31)
+#define CELL_W 12
+#define CELL_H 22
 static uint64_t directory[512] __attribute__((aligned(4096)));
 static uint64_t pt[TABLES][512] __attribute__((aligned(4096)));
 extern uint64_t pdpt[];
-extern unsigned char _binary_glyphs_start[];
+extern unsigned char _binary_build_gallant_start[];
 extern unsigned char _binary_unicodeglyphs_start[];
 static volatile uint8_t *pixels;
+int graphics;
 static uint32_t width,height,pitch,depth,red,green,blue;
-static uint32_t grid[CELLS],cols,rows,zoom,x,y;
-static int esc_state, csi_param[2], csi_n, csi_val, csi_have, csi_private;
-static mxutf8 utf8state;
+static uint32_t cols,rows,zoom,colors[256];
+static struct vtcell *shown;
+static struct vt vt;
+static struct vtparser parser;
+static int stale;
 
 struct fbtag {
 	uint32_t type,size;
@@ -48,7 +51,6 @@ static void wash(void)
 	static const uint32_t black[LINE];
 	for (uint32_t row=0;row<height;row++) span(0,row,black,width);
 }
-int framebuffer_present(void) { return pixels!=0; }
 static void write_combining(void)
 {
 	unsigned a,b,c,d;
@@ -58,6 +60,7 @@ static void write_combining(void)
 	a=(a&~0xff00u)|0x100;
 	asm volatile("wrmsr"::"a"(a),"d"(d),"c"(0x277));
 }
+void framebuffer_cpu(void) { if (pixels) write_combining(); }
 uint64_t framebuffer_init(const void *tag,size_t size,uint64_t limit,uint64_t *bytes)
 {
 	const struct fbtag *f=tag;
@@ -82,119 +85,66 @@ uint64_t framebuffer_init(const void *tag,size_t size,uint64_t limit,uint64_t *b
 	pixels=(void *)(FB_VA+offset);
 	width=f->width; height=f->height; pitch=f->pitch; depth=f->bpp/8;
 	zoom=width>=2560 ? 2 : 1;
-	cols=width/(8*zoom); rows=height/(16*zoom);
+	cols=width/(CELL_W*zoom); rows=height/(CELL_H*zoom);
+	if (rows>CELLS/cols) rows=CELLS/cols;
+	for (unsigned i=0;i<256;i++) {
+		uint8_t rgb[3];
+		vt_rgb(i,rgb);
+		colors[i]=color(rgb[0],rgb[1],rgb[2]);
+	}
+	vt.cols=cols; vt.rows=rows;
 	wash();
 	*bytes=len;
 	return f->addr;
 }
-static void paint(uint32_t col,uint32_t row)
+void framebuffer_text(void)
 {
-	uint32_t cell=grid[row*cols+col],cp=cell&0x1fffff,half=cell>>31,ink=color(170,170,170);
-	const struct mxuglyph *g=cp<128 ? 0 : mx_unicode_find(_binary_unicodeglyphs_start,cp);
-	uint32_t line[16];
-	if (graphics) return;
-	for (uint32_t j=0;j<16;j++) {
-		uint8_t bits;
-		if (!cp) bits=0;
-		else if (cp<128) bits=_binary_glyphs_start[16*(cp-32)+j];
-		else if (g) bits=g->bits[j*2+half];
-		else if (!j || j==15) bits=0xff;
-		else bits=(half ? 0 : 0x80)|((cell&WIDE) && !half ? 0 : 1);
-		for (uint32_t i=0;i<8*zoom;i++) line[i]=bits&(128>>(i/zoom)) ? ink : 0;
-		for (uint32_t z=0;z<zoom;z++) span(col*8*zoom,(row*16+j)*zoom+z,line,8*zoom);
+	uint32_t n=cols*rows;
+	struct vtcell *cells=n ? alloc_block(3ULL*n*sizeof(*cells)) : 0;
+	if (!cells) return;
+	vt.screen[0]=cells; vt.screen[1]=cells+n; shown=cells+2*n;
+	vt_reset(&vt);
+}
+static void paint(uint32_t col,uint32_t row,struct vtcell cell)
+{
+	const struct mxuglyph *g=cell.cp<128 ? 0 : mx_unicode_find(_binary_unicodeglyphs_start,cell.cp);
+	uint32_t line[2*CELL_W],half=!!(cell.attr&VT_RIGHT),paper=cell.attr&VT_BG ? colors[cell.bg] : 0;
+	uint32_t ink=cell.attr&VT_FG ? colors[cell.fg<8 && (cell.attr&VT_BOLD) ? cell.fg+8 : cell.fg] :
+		cell.attr&VT_BOLD ? color(255,255,255) : color(170,170,170);
+	if (cell.attr&VT_INVERSE) { uint32_t swap=ink; ink=paper; paper=swap; }
+	uint32_t slot=g ? 95+(g-mxu_entry(_binary_unicodeglyphs_start,0))*2+half : cell.cp-32;
+	const uint8_t *shape=g || (cell.cp>32 && cell.cp<127) ? _binary_build_gallant_start+slot*CELL_H*2 : 0;
+	for (uint32_t j=0;j<CELL_H;j++) {
+		uint32_t bits=0;
+		if (j==19 && (cell.attr&VT_UNDER)) bits=0xfff0;
+		else if (shape) bits=shape[j*2]<<8 | shape[j*2+1];
+		else if (cell.cp>=128) bits=!j || j==CELL_H-1 ? 0xfff0 : (half ? 0 : 0x8000)|((cell.attr&VT_WIDE) && !half ? 0 : 0x10);
+		for (uint32_t i=0;i<CELL_W*zoom;i++) line[i]=bits&(0x8000>>(i/zoom)) ? ink : paper;
+		for (uint32_t z=0;z<zoom;z++) span(col*CELL_W*zoom,(row*CELL_H+j)*zoom+z,line,CELL_W*zoom);
 	}
 }
-static void place(uint32_t col,uint32_t row,uint32_t cell)
+void framebuffer_flush(void)
 {
-	uint32_t *old=grid+row*cols+col;
-	if (*old==cell) return;
-	*old=cell;
-	paint(col,row);
-}
-static void blank(uint32_t from,uint32_t to)
-{
-	if (to>rows*cols) to=rows*cols;
-	for (;from<to;from++) place(from%cols,from/cols,0);
-}
-static void emit(uint32_t cp,uint32_t wide)
-{
-	if (x+1+wide>cols) { x=0; y++; }
-	if (y>=rows) {
-		for (uint32_t i=0;i<(rows-1)*cols;i++) place(i%cols,i/cols,grid[i+cols]);
-		blank((rows-1)*cols,rows*cols);
-		y=rows-1;
+	if (!stale || graphics) return;
+	stale=0;
+	uint32_t cursor=vt.hidden ? CELLS : vt.pen.y*cols+vt_clamp(vt.pen.x,cols);
+	for (uint32_t i=0;i<rows*cols;i++) {
+		struct vtcell cell=vt.cell[i];
+		if (i==cursor) cell.attr^=VT_INVERSE;
+		if (!__builtin_memcmp(&cell,shown+i,sizeof(cell))) continue;
+		shown[i]=cell;
+		paint(i%cols,i/cols,cell);
 	}
-	place(x++,y,wide ? cp|WIDE : cp);
-	if (wide) place(x++,y,cp|WIDE|RIGHT);
-}
-static int csi_arg(int i,int dflt)
-{
-	int v=i<csi_n?csi_param[i]:-1;
-	return v>0?v:dflt;
-}
-static void csi_dispatch(unsigned char f)
-{
-	uint32_t n=csi_arg(0,1),at=y*cols+x;
-	int mode=csi_n>0&&csi_param[0]>=0?csi_param[0]:0;
-	if (csi_private) return;
-	if (y>=rows) at=rows*cols;
-	switch (f) {
-	case 'H': case 'f': y=n-1; x=csi_arg(1,1)-1; break;
-	case 'J':
-		blank(mode ? 0 : at,mode==1 ? at+1 : rows*cols); break;
-	case 'K':
-		if (y<rows) blank(mode ? y*cols : at,mode==1 ? at+1 : (y+1)*cols);
-		break;
-	case 'A': y=y>n?y-n:0; break;
-	case 'B': y+=n; break;
-	case 'C': x+=n; break;
-	case 'D': x=x>n?x-n:0; break;
-	case 'G': x=n-1; break;
-	case 'd': y=n-1; break;
-	default: return;
-	}
-	if (x>cols) x=cols;
-	if (y>=rows && f!='J' && f!='K') y=rows-1;
 }
 void framebuffer_put(char c)
 {
-	if (!pixels) return;
-	unsigned char uc=(unsigned char)c;
-	if (esc_state==1) {
-		if (uc=='[') { esc_state=2; csi_n=0; csi_val=0; csi_have=0; csi_private=0; }
-		else esc_state=0;
-		mxutf8_init(&utf8state); return;
-	}
-	if (esc_state==2) {
-		if (uc>='0'&&uc<='9') { csi_val=csi_val*10+(uc-'0'); if (csi_val>999) csi_val=999; csi_have=1; return; }
-		if (uc==';') { if (csi_n<2) csi_param[csi_n++]=csi_have?csi_val:-1; csi_val=0; csi_have=0; return; }
-		if (uc=='?'||uc=='<'||uc=='>'||uc=='=') { csi_private=1; return; }
-		if (uc>=0x20&&uc<=0x2f) return;
-		if (uc>=0x40&&uc<=0x7e) {
-			if (csi_n<2&&(csi_have||csi_n>0)) csi_param[csi_n++]=csi_have?csi_val:-1;
-			csi_dispatch(uc); esc_state=0; mxutf8_init(&utf8state); return;
-		}
-		esc_state=0;
-		if (uc==27) { esc_state=1; mxutf8_init(&utf8state); return; }
-	}
-	if (uc==27) { esc_state=1; mxutf8_init(&utf8state); return; }
-	unsigned cp;
-	int r=mxutf8_feed(&utf8state,uc,&cp);
-	if (r==MXU_PENDING || r==MXU_INVALID) return;
-	if (r==MXU_REPROCESS) {
-		r=mxutf8_feed(&utf8state,uc,&cp);
-		if (r!=MXU_DONE) return;
-	}
-	switch (cp) {
-	case '\r': x=0; return;
-	case '\n': x=0; y++; return;
-	case 8: if (x) x--; return;
-	case '\t': x=(x/8+1)*8; if (x>cols) { x=0; y++; } return;
-	case 12: blank(0,rows*cols); x=y=0; return;
-	}
-	if (cp<32 || cp==127) return;
-	int n=mx_cpwidth(cp);
-	if (n) emit(cp,n==2);
+	if (!shown) return;
+	vt_event(&vt,&parser,vt_parse(&parser,c));
+	stale=1;
+}
+void framebuffer_size(uint16_t *height,uint16_t *width)
+{
+	if (pixels) { *height=rows; *width=cols; }
 }
 static uint32_t fb_w,fb_h,factor,offx,offy,palette[256];
 static void fb_palette(const uchar (*rgb)[3])
@@ -214,7 +164,9 @@ void fb_device_close(void)
 	graphics=0;
 	if (!pixels) return;
 	wash();
-	for (uint32_t i=0;i<rows*cols;i++) if (grid[i]) paint(i%cols,i/cols);
+	if (!shown) return;
+	__builtin_memset(shown,0,(size_t)cols*rows*sizeof(*shown));
+	stale=1;
 }
 static int fb_mode(uint32_t w,uint32_t h)
 {

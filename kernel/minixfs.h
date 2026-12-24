@@ -1,13 +1,15 @@
 #ifndef MINIXFS_H
 #define MINIXFS_H
 
+static inline uint le16(const uchar *p){return (uint)p[0]|(uint)p[1]<<8;}
+static inline uint le32(const uchar *p){return le16(p)|le16(p+2)<<16;}
+static inline void put16(uchar *p,uint v){p[0]=v;p[1]=v>>8;}
+static inline void put32(uchar *p,uint v){put16(p,v);put16(p+2,v>>16);}
+
 struct minixfs {
-    uint sectors, inodes, zones, first, imap, zmap, itable, maxsize;
+    uint sectors, inodes, zones, first, imap, zmap, itable, maxsize, hint[2];
     int (*sector)(uint, void *);
     int (*write)(uint, const void *);
-#if defined(__x86_64__)
-    int (*flush)(void);
-#endif
 };
 struct minixino {
     uint mode, links, uid, gid, size, atime, mtime, ctime, zone[10];
@@ -23,7 +25,6 @@ int minixallocino(struct minixfs *, const struct minixino *, uint *);
 int minixdropino(struct minixfs *, uint, struct minixino *);
 
 
-int minixrecover(struct minixfs *);
 int minixdiradd(struct minixfs *, struct minixino *, const char *, uint);
 int minixdirdel(struct minixfs *, struct minixino *, const char *, uint);
 enum { MARK_CLEAN, MARK_DIRTY, MARK_KEEP };

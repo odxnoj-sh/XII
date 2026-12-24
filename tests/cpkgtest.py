@@ -124,8 +124,11 @@ int main(int argc,char **argv){
             vm.cmd('dhclient ether0')
             includes(vm.cmd('cpkg help'),'install NAME')
 
+            includes(vm.cmd('cpkg install make; echo $?'),'no such package','1\n')
             ok(vm,'cpkg update')
+            includes(vm.cmd('cpkg install absent; echo $?'),'no such package','1\n')
             includes(vm.cmd('cpkg search'),'tsort 1.0.0')
+            includes(vm.cmd('cpkg search nosuchthing; echo $?'),'no package matches','1\n')
             includes(vm.cmd('cpkg info make'),'Name          make','Version       1.0.0','Installed     no')
             for name in ('make','sed','paste','sha256sum'):ok(vm,'cpkg install '+name)
             expect(vm.cmd("printf 'all:\n\techo built\n' > /tmp/M; make -s -f /tmp/M".replace('\n','\\n').replace('\t','\\t')),'built\n')

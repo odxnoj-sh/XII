@@ -1,54 +1,12 @@
 #include "u.h"
 
-#define MAXPIX 43200
-#define MAXSIDE 320
-#define MAXFILE (8*1024*1024)
-
-static void memcopy(void *d, const void *s, int n)
-{
-	char *a = d; const char *b = s;
-	for (int i = 0; i < n; i++) a[i] = b[i];
-}
-static int fmtint(char *d, int v)
-{
-	if (v < 0) { d[0] = '-'; return 1 + fmtint(d + 1, -v); }
-	char t[12]; int n = 0;
-	do { t[n++] = '0' + v % 10; v /= 10; } while (v);
-	for (int i = 0; i < n; i++) d[i] = t[n-1-i];
-	return n;
-}
 static int memeq(const void *a, const void *b, int n)
 {
 	const char *x = a, *y = b;
 	for (int i = 0; i < n; i++) if (x[i] != y[i]) return 0;
 	return 1;
 }
-static uchar *slurp(const char *path, int *outn)
-{
-	struct stat st;
-	if (stat(path, &st) < 0 || st.type != REG || st.size < 0 || st.size > MAXFILE) return 0;
-	int f = open(path, RD);
-	if (f < 0) return 0;
-	int cap = st.size > 0 ? st.size : 4096;
-	uchar *buf = malloc(cap);
-	if (!buf) { close(f); return 0; }
-	int n = 0, r;
-	for (;;) {
-		if (n == cap) {
-			uchar *q = realloc(buf, cap * 2);
-			if (!q) { free(buf); close(f); return 0; }
-			buf = q; cap *= 2;
-		}
-		r = read(f, buf + n, cap - n);
-		if (r < 0) { free(buf); close(f); return 0; }
-		if (r == 0) break;
-		n += r;
-	}
-	close(f);
-	*outn = n;
-	return buf;
-}
-
+static int oversize(int w, int h) { return w < 1 || h < 1 || w > (1 << 28) / h; }
 struct bits { uchar *in; int len, pos; uint buf; int cnt; };
 static int getbit(struct bits *b)
 {
@@ -191,7 +149,7 @@ static int inflate(uchar *in, int inlen, uchar *out, int outcap, int *outn)
 			int nn = b.in[b.pos+2] | (b.in[b.pos+3] << 8);
 			b.pos += 4;
 			if ((n ^ 0xffff) != nn || b.pos + n > b.len || *outn + n > outcap) return -1;
-			memcopy(out + *outn, b.in + b.pos, n);
+			copybytes(out + *outn, b.in + b.pos, n);
 			b.pos += n; *outn += n;
 		} else if (type == 1) {
 			fixedtrees(&lc, &dc);
@@ -283,11 +241,11 @@ static int png_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 				if (!q) goto done;
 				idat = q; idatcap = cap;
 			}
-			memcopy(idat + idatn, data, clen); idatn += clen;
+			copybytes(idat + idatn, data, clen); idatn += clen;
 		} else if (memeq(type, "IEND", 4)) break;
 		pos += 12 + clen;
 	}
-	if (pw < 1 || ph < 1 || pw > 4096 || ph > 4096 || !idatn) goto done;
+	if (oversize(pw, ph) || !idatn) goto done;
 	int channels, ok = 0;
 	if (ctype == 0) channels = 1;
 	else if (ctype == 2) channels = 3;
@@ -375,13 +333,13 @@ static int gif_frame(uchar *d, int n, int p, const uchar *pal, int npal, int cle
 	int left = d[p] | d[p+1] << 8, top = d[p+2] | d[p+3] << 8, iw = d[p+4] | d[p+5] << 8, ih = d[p+6] | d[p+7] << 8, flags = d[p+8];
 	p += 9;
 	if (flags & 128) { pal = d + p; npal = 2 << (flags & 7); p += 3 * npal; }
-	if (p >= n || !npal || !iw || !ih || iw > 4096 || ih > 4096 || d[p] < 1 || d[p] > 8) return -1;
+	if (p >= n || !npal || oversize(iw, ih) || d[p] < 1 || d[p] > 8) return -1;
 	int min = d[p++], m = 0, in = 0;
 	uchar *s = d + p;
 	while (p < n && d[p]) {
 		int k = d[p++];
 		if (k > n - p) k = n - p;
-		memcopy(s + m, d + p, k);
+		copybytes(s + m, d + p, k);
 		m += k; p += k;
 	}
 	int first = 0, size = min + 1, end = (1 << min) + 1, next = end + 1, prev = -1, pass = 0, x = 0, y = 0, done = 0;
@@ -405,7 +363,7 @@ static int gif_frame(uchar *d, int n, int p, const uchar *pal, int npal, int cle
 		for (; sp && done < iw * ih; done++) {
 			int v = stack[--sp];
 			if (v != clear && v < npal && left + x < w && top + y < h)
-				memcopy(px + ((top + y) * w + left + x) * 3, pal + v * 3, 3);
+				copybytes(px + ((top + y) * w + left + x) * 3, pal + v * 3, 3);
 			if (++x < iw) continue;
 			x = 0;
 			if (!(flags & 64)) { y++; continue; }
@@ -420,7 +378,7 @@ static int gif_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 	if (n < 13) return -1;
 	int w = d[6] | d[7] << 8, h = d[8] | d[9] << 8, p = 13, clear = -1, npal = 0;
 	if (d[10] & 128) { npal = 2 << (d[10] & 7); p += 3 * npal; }
-	if (!w || !h || w > 4096 || h > 4096) return -1;
+	if (oversize(w, h)) return -1;
 	while (p < n && d[p] == 0x21) {
 		if (p + 7 < n && d[p+1] == 0xf9 && (d[p+3] & 1)) clear = d[p+6];
 		for (p += 2; p < n && d[p]; ) p += d[p] + 1;
@@ -436,17 +394,16 @@ static int gif_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 }
 #define JMAXC 3
 struct jhuff { ushort count[17]; ushort symbol[256]; };
-struct jcomp { int id,h,v,tq,td,ta,pred; };
+struct jcomp { int id,h,v,tq,td,ta,pred,across,down; short *coef; };
 struct jpeg {
 	int width,height,maxh,maxv,ncomp,restart,adobe,transform,nscan;
-	uchar qt[4][64];
+	int first,last,high,low,skip;
+	ushort qt[4][64];
 	struct jhuff dc[4],ac[4];
 	struct jcomp comp[JMAXC];
 	struct jcomp *scan[JMAXC];
-	uchar *rgb;
 };
 struct jbits { uchar *d; int n,pos,cnt,error; uint buf; };
-static int jpegprogressive;
 static const uchar zigzag[64] = {
 	0,1,8,16,9,2,3,10,17,24,32,25,18,11,4,5,
 	12,19,26,33,40,48,41,34,27,20,13,6,7,14,21,28,
@@ -506,17 +463,22 @@ static int jhdecode(struct jbits *b, struct jhuff *h)
 	}
 	return -1;
 }
-static int jextend(struct jbits *b, int s)
+static int jbits(struct jbits *b, int n)
 {
-	if (!s) return 0;
 	int v = 0;
-	for (int i = 0; i < s; i++) v = (v << 1) | jbit(b);
-	if (v < (1 << (s - 1))) v -= (1 << s) - 1;
+	while (n--) v = (v << 1) | jbit(b);
 	return v;
 }
-static void idct(const int *in, uchar *out)
+static int jextend(struct jbits *b, int s)
 {
+	int v = jbits(b, s);
+	return s && v < (1 << (s - 1)) ? v - (1 << s) + 1 : v;
+}
+static void idct(short *blk, const ushort *qt)
+{
+	int in[64];
 	float tmp[8][8];
+	for (int k = 0; k < 64; k++) in[zigzag[k]] = blk[zigzag[k]] * qt[k];
 	for (int v = 0; v < 8; v++)
 		for (int x = 0; x < 8; x++) {
 			float s = 0;
@@ -527,92 +489,97 @@ static void idct(const int *in, uchar *out)
 		for (int x = 0; x < 8; x++) {
 			float s = 0;
 			for (int v = 0; v < 8; v++) s += idctcos[v][y] * tmp[v][x];
-			int val = (int)(s * 0.25f + 128.5f);
-			out[y*8 + x] = (uchar)(val < 0 ? 0 : val > 255 ? 255 : val);
+			blk[y*8 + x] = clamp((int)(s * 0.25f + 128.5f), 0, 255);
 		}
 }
-static int jblock(struct jbits *b, struct jpeg *j, struct jcomp *c, int *blk)
+static void jrefine(struct jbits *b, short *p, int bit)
 {
-	for (int i = 0; i < 64; i++) blk[i] = 0;
-	int t = jhdecode(b, &j->dc[c->td]);
-	if (t < 0 || b->error) return -1;
-	c->pred += jextend(b, t);
-	if (b->error) return -1;
-	blk[0] = c->pred * j->qt[c->tq][0];
-	int k = 1;
-	while (k < 64) {
-		int rs = jhdecode(b, &j->ac[c->ta]);
-		if (rs < 0 || b->error) return -1;
-		int r = rs >> 4, s = rs & 15;
-		if (!s) {
-			if (r == 15) { k += 16; continue; }
-			break;
+	if (jbit(b) && !(*p & bit)) *p += *p > 0 ? bit : -bit;
+}
+static int jblock(struct jbits *b, struct jpeg *j, struct jcomp *c, short *blk)
+{
+	int k = j->first, bit = 1 << j->low;
+	if (!k) {
+		if (j->high) { if (jbit(b)) blk[0] |= bit; }
+		else {
+			int t = jhdecode(b, &j->dc[c->td]);
+			if (t < 0 || t > 16) return -1;
+			c->pred += jextend(b, t);
+			blk[0] = c->pred * bit;
 		}
-		k += r;
-		if (k > 63) return -1;
-		blk[zigzag[k]] = jextend(b, s) * j->qt[c->tq][k];
-		if (b->error) return -1;
+		k = 1;
+	}
+	while (!j->skip && k <= j->last) {
+		int rs = jhdecode(b, &j->ac[c->ta]);
+		if (rs < 0) return -1;
+		int r = rs >> 4, s = rs & 15, value = 0;
+		if (!s && r < 15) { j->skip = (1 << r) + jbits(b, r); break; }
+		if (s) value = jextend(b, s) * bit;
+		for (; k <= j->last; k++) {
+			short *p = blk + zigzag[k];
+			if (*p) { if (j->high) jrefine(b, p, bit); }
+			else if (!r--) { *p = value; break; }
+		}
 		k++;
 	}
-	return 0;
-}
-static uchar clip8(int v) { return (uchar)(v < 0 ? 0 : v > 255 ? 255 : v); }
-static int jsample(struct jpeg *j, struct jcomp *c, int ci, uchar pix[JMAXC][4][4][64], int px, int py)
-{
-	int cx = px * c->h / j->maxh, cy = py * c->v / j->maxv;
-	return pix[ci][cy >> 3][cx >> 3][((cy & 7) << 3) + (cx & 7)];
+	if (j->skip) {
+		for (; j->high && k <= j->last; k++) if (blk[zigzag[k]]) jrefine(b, blk + zigzag[k], bit);
+		j->skip--;
+	}
+	return b->error ? -1 : 0;
 }
 static int jscan(struct jpeg *j, uchar *data, int n)
 {
 	struct jbits b = { data, n, 0, 0, 0, 0 };
-	int mx = (j->width + 8 * j->maxh - 1) / (8 * j->maxh);
-	int my = (j->height + 8 * j->maxv - 1) / (8 * j->maxv);
-	int mcu = 0;
+	struct jcomp *c = j->scan[0];
+	int alone = j->nscan == 1, mcu = 0;
+	int mx = alone ? (j->width * c->h + 8 * j->maxh - 1) / (8 * j->maxh) : c->across / c->h;
+	int my = alone ? (j->height * c->v + 8 * j->maxv - 1) / (8 * j->maxv) : c->down / c->v;
+	j->skip = 0;
+	for (int i = 0; i < j->ncomp; i++) j->comp[i].pred = 0;
 	for (int yy = 0; yy < my; yy++)
 		for (int xx = 0; xx < mx; xx++, mcu++) {
 			if (j->restart && mcu && mcu % j->restart == 0) {
-				b.cnt = 0; b.error = 0;
+				b.cnt = 0; b.error = 0; j->skip = 0;
 				while (b.pos + 1 < b.n && b.d[b.pos] == 0xff && b.d[b.pos+1] == 0xff) b.pos++;
 				if (b.pos + 1 < b.n && b.d[b.pos] == 0xff) b.pos += 2;
 				for (int i = 0; i < j->ncomp; i++) j->comp[i].pred = 0;
 			}
-			uchar pix[JMAXC][4][4][64];
-			for (int ci = 0; ci < j->nscan; ci++) {
-				struct jcomp *c = j->scan[ci];
-				int idx = (int)(c - j->comp);
-				for (int by = 0; by < c->v; by++)
-					for (int bx = 0; bx < c->h; bx++) {
-						int blk[64];
-						if (jblock(&b, j, c, blk) < 0) return -1;
-						idct(blk, pix[idx][by][bx]);
-					}
-			}
-			for (int py = 0; py < 8 * j->maxv; py++) {
-				int y = yy * 8 * j->maxv + py;
-				if (y >= j->height) break;
-				for (int px = 0; px < 8 * j->maxh; px++) {
-					int x = xx * 8 * j->maxh + px;
-					if (x >= j->width) break;
-					int r, g, bl;
-					if (j->ncomp == 1) {
-						r = g = bl = jsample(j, &j->comp[0], 0, pix, px, py);
-					} else {
-						int Y = jsample(j, &j->comp[0], 0, pix, px, py);
-						int Cb = jsample(j, &j->comp[1], 1, pix, px, py);
-						int Cr = jsample(j, &j->comp[2], 2, pix, px, py);
-						if (j->adobe && j->transform == 0) { r = Y; g = Cb; bl = Cr; }
-						else {
-							r = Y + ((91881 * (Cr - 128)) >> 16);
-							g = Y - ((22554 * (Cb - 128) + 46802 * (Cr - 128)) >> 16);
-							bl = Y + ((116130 * (Cb - 128)) >> 16);
-						}
-					}
-					uchar *o = j->rgb + (y * j->width + x) * 3;
-					o[0] = clip8(r); o[1] = clip8(g); o[2] = clip8(bl);
-				}
+			for (int i = 0; i < j->nscan; i++) {
+				c = j->scan[i];
+				int h = alone ? 1 : c->h, v = alone ? 1 : c->v;
+				for (int k = 0; k < h * v; k++)
+					if (jblock(&b, j, c, c->coef + ((yy * v + k / h) * c->across + xx * h + k % h) * 64) < 0) return -1;
 			}
 		}
 	return 0;
+}
+static int jsample(struct jpeg *j, struct jcomp *c, int x, int y)
+{
+	x = x * c->h / j->maxh; y = y * c->v / j->maxv;
+	return c->coef[((y >> 3) * c->across + (x >> 3)) * 64 + (y & 7) * 8 + (x & 7)];
+}
+static uchar *jcolor(struct jpeg *j)
+{
+	uchar *rgb = malloc(j->width * j->height * 3), *o = rgb;
+	if (!rgb) return 0;
+	for (int i = 0; i < j->ncomp; i++) {
+		struct jcomp *c = &j->comp[i];
+		for (int k = 0; k < c->across * c->down; k++) idct(c->coef + k * 64, j->qt[c->tq]);
+	}
+	for (int y = 0; y < j->height; y++)
+		for (int x = 0; x < j->width; x++, o += 3) {
+			int v[3];
+			for (int i = 0; i < 3; i++) v[i] = i < j->ncomp ? jsample(j, &j->comp[i], x, y) : v[0];
+			if (j->ncomp == 3 && !(j->adobe && !j->transform)) {
+				int Y = v[0], cb = v[1] - 128, cr = v[2] - 128;
+				v[0] = Y + ((91881 * cr) >> 16);
+				v[1] = Y - ((22554 * cb + 46802 * cr) >> 16);
+				v[2] = Y + ((116130 * cb) >> 16);
+			}
+			for (int i = 0; i < 3; i++) o[i] = clamp(v[i], 0, 255);
+		}
+	return rgb;
 }
 static int jpeg_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 {
@@ -624,7 +591,7 @@ static int jpeg_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 		if (d[pos] != 0xff) { pos++; continue; }
 		int m = d[pos+1]; pos += 2;
 		while (m == 0xff && pos < n) m = d[pos++];
-		if (m == 0xd8 || m == 0xd9 || (m >= 0xd0 && m <= 0xd7)) continue;
+		if (!m || m == 0xd8 || m == 0xd9 || (m >= 0xd0 && m <= 0xd7)) continue;
 		if (pos + 2 > n) break;
 		int seglen = (d[pos] << 8) | d[pos+1];
 		if (seglen < 2 || pos + seglen > n) break;
@@ -659,12 +626,12 @@ static int jpeg_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 				else jbuild(&j.ac[th], counts, seg + at);
 				at += total;
 			}
-		} else if (m == 0xc0 || m == 0xc1) {
-			if (slen < 6) goto done;
+		} else if (m >= 0xc0 && m <= 0xc2) {
+			if (slen < 6 || seg[0] != 8 || j.ncomp) goto done;
 			j.height = (seg[1] << 8) | seg[2];
 			j.width = (seg[3] << 8) | seg[4];
 			j.ncomp = seg[5];
-			if (j.ncomp < 1 || j.ncomp > JMAXC || slen < 6 + 3 * j.ncomp) goto done;
+			if ((j.ncomp != 1 && j.ncomp != 3) || slen < 6 + 3 * j.ncomp || oversize(j.width, j.height)) goto done;
 			j.maxh = j.maxv = 1;
 			for (int i = 0; i < j.ncomp; i++) {
 				struct jcomp *c = &j.comp[i];
@@ -675,16 +642,18 @@ static int jpeg_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 				if (c->h > j.maxh) j.maxh = c->h;
 				if (c->v > j.maxv) j.maxv = c->v;
 			}
-			if (j.width < 1 || j.height < 1 || j.width > 4096 || j.height > 4096) goto done;
-			if (j.width * j.height > 1500000) goto done;
-			j.rgb = malloc(j.width * j.height * 3);
-			if (!j.rgb) goto done;
-		} else if (m == 0xc2) { jpegprogressive = 1; goto done; }
+			for (int i = 0; i < j.ncomp; i++) {
+				struct jcomp *c = &j.comp[i];
+				c->across = (j.width + 8 * j.maxh - 1) / (8 * j.maxh) * c->h;
+				c->down = (j.height + 8 * j.maxv - 1) / (8 * j.maxv) * c->v;
+				if (!(c->coef = calloc(c->across * c->down, 64 * sizeof(short)))) goto done;
+			}
+		}
 		else if (m == 0xdd) { if (slen < 2) goto done; j.restart = (seg[0] << 8) | seg[1]; }
 		else if (m == 0xee) { if (slen >= 12 && memeq(seg, "Adobe", 5)) { j.adobe = 1; j.transform = seg[11]; } }
 		else if (m == 0xda) {
 			int ns = seg[0];
-			if (ns < 1 || ns > j.ncomp || slen < 1 + 2 * ns || !j.rgb) goto done;
+			if (ns < 1 || ns > j.ncomp || slen < 4 + 2 * ns) goto done;
 			j.nscan = ns;
 			for (int i = 0; i < ns; i++) {
 				int id = seg[1+2*i];
@@ -695,17 +664,16 @@ static int jpeg_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 				if (c->td > 3 || c->ta > 3) goto done;
 				j.scan[i] = c;
 			}
-			if (ns != j.ncomp) goto done;
+			seg += 1 + 2 * ns;
+			j.first = seg[0]; j.last = seg[1]; j.high = seg[2] >> 4; j.low = seg[2] & 15;
+			if (j.first > j.last || j.last > 63 || j.low > 13 || (j.first && ns > 1)) goto done;
 			if (jscan(&j, d + pos + seglen, n - (pos + seglen)) < 0) goto done;
-			*out = j.rgb; j.rgb = 0;
-			*ow = j.width; *oh = j.height;
-			rc = 0;
-			goto done;
 		}
 		pos += seglen;
 	}
+	if (j.nscan && (*out = jcolor(&j))) { *ow = j.width; *oh = j.height; rc = 0; }
 	done:
-	free(j.rgb);
+	for (int i = 0; i < JMAXC; i++) free(j.comp[i].coef);
 	return rc;
 }
 
@@ -729,7 +697,7 @@ static int pnmdecode(uchar *d, int n, uchar **out, int *ow, int *oh)
 		got[gi++] = v;
 	}
 	w = got[0]; h = got[1]; maxv = got[2];
-	if (w < 1 || h < 1 || maxv < 1 || maxv > 255 || w > 4096 || h > 4096) return -1;
+	if (oversize(w, h) || maxv < 1 || maxv > 255) return -1;
 	if (!isplain && pos < n) pos++;
 	int chan = (kind == '6' || kind == '3') ? 3 : 1;
 	uchar *rgb = malloc(w * h * 3);
@@ -759,25 +727,23 @@ static int pnmdecode(uchar *d, int n, uchar **out, int *ow, int *oh)
 	return 0;
 }
 
-static void fitsize(int w, int h, int *tw, int *th)
+static void fitsize(int w, int h, int maxw, int maxh, int cover, int *tw, int *th)
 {
-	int a = w, b = h;
-	if (a > MAXSIDE) { b = b * MAXSIDE / a; a = MAXSIDE; }
-	if (b > MAXSIDE) { a = a * MAXSIDE / b; b = MAXSIDE; }
-	while (a * b > MAXPIX) { a = a * 15 / 16; b = b * 15 / 16; }
-	if (a < 1) a = 1;
-	if (b < 1) b = 1;
-	*tw = a; *th = b;
+	int wide = (long long)w * maxh > (long long)h * maxw;
+	if (w <= maxw && h <= maxh) return;
+	if (cover && (w <= maxw || h <= maxh)) return;
+	if (wide != cover) { *tw = maxw; *th = clamp((double)h * maxw / w, 1, h); }
+	else { *th = maxh; *tw = clamp((double)w * maxh / h, 1, w); }
 }
 static uchar *resize_rgb(uchar *in, int iw, int ih, int ow, int oh)
 {
 	uchar *out = malloc(ow * oh * 3);
 	if (!out) return 0;
 	for (int y = 0; y < oh; y++) {
-		int y0 = y * ih / oh, y1 = (y + 1) * ih / oh;
+		int y0 = (double)y * ih / oh, y1 = (double)(y + 1) * ih / oh;
 		if (y1 <= y0) y1 = y0 + 1;
 		for (int x = 0; x < ow; x++) {
-			int x0 = x * iw / ow, x1 = (x + 1) * iw / ow;
+			int x0 = (double)x * iw / ow, x1 = (double)(x + 1) * iw / ow;
 			if (x1 <= x0) x1 = x0 + 1;
 			uint r = 0, g = 0, b = 0, cnt = 0;
 			for (int j = y0; j < y1 && j < ih; j++)
@@ -791,7 +757,7 @@ static uchar *resize_rgb(uchar *in, int iw, int ih, int ow, int oh)
 	}
 	return out;
 }
-struct sink { int fd, n; char buf[512]; };
+struct sink { int fd, n; char buf[4096]; };
 static int sink_flush(struct sink *s)
 {
 	int rc = s->n ? send(s->fd, s->buf, s->n) : 0;
@@ -810,7 +776,7 @@ static int sink_str(struct sink *s, const char *t) { return sink_put(s, t, len(t
 static int sink_num(struct sink *s, int v) { char b[12]; int n = fmtint(b, v); return sink_put(s, b, n); }
 static int writepnm(const char *path, uchar *rgb, int w, int h, int ascii)
 {
-	int f = open(path, WR | CREATE | TRUNC);
+	int f = eq(path, "-") ? 1 : open(path, WR | CREATE | TRUNC);
 	if (f < 0) { put(2, "img2ppm: open failed\n"); return -1; }
 	struct sink s;
 	s.fd = f; s.n = 0;
@@ -835,27 +801,28 @@ static int writepnm(const char *path, uchar *rgb, int w, int h, int ascii)
 			if (sink_put(&s, (char *)rgb + y * w * 3, w * 3) < 0) rc = -1;
 	}
 	if (sink_flush(&s) < 0) { put(2, "img2ppm: write failed\n"); rc = -1; }
-	if (close(f) < 0) { put(2, "img2ppm: close failed\n"); rc = -1; }
-	if (rc) S(UNLINK, path, 0, 0);
+	if (f != 1 && close(f) < 0) { put(2, "img2ppm: close failed\n"); rc = -1; }
+	if (rc && f != 1) S(UNLINK, path, 0, 0);
 	return rc;
 }
 static void usage(void)
 {
-	put(2, "usage: img2ppm [-a] [-s WxH] input [output]\n");
+	put(2, "usage: img2ppm [-a] [-s WxH | -m WxH | -c WxH] input [output]\n");
 }
 int main(int ac, char **av)
 {
-	int reqw = 0, reqh = 0, ascii = 0;
+	int reqw = 0, reqh = 0, ascii = 0, fit = 0;
 	const char *in = 0, *out = 0;
 	for (int i = 1; i < ac; i++) {
 		if (eq(av[i], "-a")) ascii = 1;
-		else if (eq(av[i], "-s") && i + 1 < ac) {
+		else if ((eq(av[i], "-s") || eq(av[i], "-m") || eq(av[i], "-c")) && i + 1 < ac) {
+			fit = av[i][1];
 			char *s = av[++i];
 			int w = 0, h = 0;
-			while (*s >= '0' && *s <= '9') w = w * 10 + *s++ - '0';
+			while (*s >= '0' && *s <= '9' && w < 100000) w = w * 10 + *s++ - '0';
 			if (*s == 'x' || *s == 'X') s++;
-			while (*s >= '0' && *s <= '9') h = h * 10 + *s++ - '0';
-			if (w < 1 || h < 1 || w > MAXSIDE || h > MAXSIDE || w * h > MAXPIX) { usage(); return 2; }
+			while (*s >= '0' && *s <= '9' && h < 100000) h = h * 10 + *s++ - '0';
+			if (*s || oversize(w, h)) { usage(); return 2; }
 			reqw = w; reqh = h;
 		} else if (!in) in = av[i];
 		else if (!out) out = av[i];
@@ -875,7 +842,7 @@ int main(int ac, char **av)
 	}
 	if (eq(in, out)) { put(2, "img2ppm: input and output are the same file\n"); return 2; }
 	int n = 0;
-	uchar *data = slurp(in, &n);
+	uchar *data = (uchar *)readfile(in, &n);
 	if (!data) { put(2, "img2ppm: cannot read "); put(2, in); put(2, "\n"); return 1; }
 	uchar *rgb = 0;
 	int w = 0, h = 0, rc;
@@ -885,11 +852,10 @@ int main(int ac, char **av)
 	else if (n >= 2 && data[0] == 'P') rc = pnmdecode(data, n, &rgb, &w, &h);
 	else rc = -1;
 	free(data);
-	if (rc < 0 && jpegprogressive) { put(2, "img2ppm: progressive jpeg is not supported\n"); return 1; }
 	if (rc < 0) { put(2, "img2ppm: unsupported or corrupt image\n"); return 1; }
-	int tw, th;
-	if (reqw) { tw = reqw; th = reqh; }
-	else fitsize(w, h, &tw, &th);
+	int tw = w, th = h;
+	if (fit == 's') { tw = reqw; th = reqh; }
+	else if (fit) fitsize(w, h, reqw, reqh, fit == 'c', &tw, &th);
 	uchar *scaled = rgb;
 	if (tw != w || th != h) {
 		scaled = resize_rgb(rgb, w, h, tw, th);

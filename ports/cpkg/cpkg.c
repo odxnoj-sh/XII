@@ -13,10 +13,22 @@
 #define DB "/var/db/cpkg/"
 #define CACHE "/var/cache/cpkg/"
 #define LIMIT 1048576
-#define PROGRAM_MAX 2097152
 #define PACKED_MAX 16777216
 #define UNPACKED_MAX 33554432
 #define LINE 512
+#ifdef __x86_64__
+#define PROGRAM_MAX 16777216
+#define ARCH "x86_64"
+#define ELF "\177ELF\2\1\1"
+#define EHDR 64
+#define MACHINE 62
+#else
+#define PROGRAM_MAX 2097152
+#define ARCH "i686"
+#define ELF "\177ELF\1\1\1"
+#define EHDR 52
+#define MACHINE 3
+#endif
 struct pkg {char line[LINE],fields[LINE],*v[12];int version[4],visit,color;char address[16];};
 static struct pkg *catalog,*installed;
 static int nc,ni,catalogcap,installedcap,envcap,downgrade;
@@ -142,10 +154,11 @@ static void parse(struct pkg *p,const char *line){
         }
     }
     namecheck(p->v[0]);version(p->v[1],p->version);p->version[3]=numeric(p->v[2]);
-    if((strcmp(p->v[3],"i686")&&strcmp(p->v[3],"any"))||numeric(p->v[4])>84)fail("incompatible package");
+    if((strcmp(p->v[3],"i686")&&strcmp(p->v[3],"x86_64")&&strcmp(p->v[3],"any"))||numeric(p->v[4])>84)fail("incompatible package");
     if(numeric(p->v[8])>PACKED_MAX||strlen(p->v[9])!=64||strlen(p->v[10])!=64||strncmp(p->v[11],"https://",8))fail("invalid asset record");
     for(int j=9;j<=10;j++)if(strspn(p->v[j],"0123456789abcdef")!=64)fail("invalid hash");
 }
+static int native(struct pkg *p){return !strcmp(p->v[3],ARCH)||!strcmp(p->v[3],"any");}
 static void names(const char *name,const char *arch){
     namecheck(name);sprintf(record,DB"%s",name);sprintf(owner,DB".own-%s",name);sprintf(path,"/usr/local/%s/%s",strcmp(arch,"any")?"bin":"share",name);sprintf(license,DB".license-%s",name);
     sprintf(staged,DB".pkg-%s",name);sprintf(metadata,DB".rec-%s",name);sprintf(notice,DB".lic-%s",name);
@@ -159,7 +172,7 @@ static void move(const char *a,const char *b){if(rename(a,b))fail(b);}
 static void recover(void){
     if(!exists(DB".journal"))return;
     char j[32];int n=load(DB".journal",j,31);if(n<2||memchr(j,0,n))fail("invalid transaction");j[n]=0;
-    char *arch=strchr(j,' ');if(arch)*arch++=0;names(j+1,arch?arch:"i686");
+    char *arch=strchr(j,' ');if(arch)*arch++=0;names(j+1,arch?arch:ARCH);
     if(*j=='-'){
         if(exists(path)){if(!same(path,owner))fail("ownership changed during removal");drop(path);}
         drop(record);drop(owner);drop(license);drop(previous);
@@ -189,13 +202,14 @@ static int find(struct pkg *p,int count,const char *name){
 static void inventory(void){
     DIR *d=opendir(DB);if(!d)fail(DB);struct dirent *e;ni=0;
     while((e=readdir(d))){if(e->d_name[0]=='.')continue;
-        names(e->d_name,"i686");char b[514];int n=load(record,b,sizeof(b)-1);b[n]=0;
+        names(e->d_name,ARCH);char b[514];int n=load(record,b,sizeof(b)-1);b[n]=0;
         if(n<3||(b[0]!='M'&&b[0]!='A')||b[1]!='|')fail("invalid inventory");
         growpkg(&installed,&installedcap,ni+1);
-        parse(&installed[ni],b+2);if(strcmp(installed[ni].v[0],e->d_name))fail("inventory name mismatch");
+        parse(&installed[ni],b+2);if(!native(&installed[ni]))fail("incompatible package");if(strcmp(installed[ni].v[0],e->d_name))fail("inventory name mismatch");
         installed[ni++].visit=b[0];
     }closedir(d);
 }
+static int foreign;
 static int indexfile(const char *file,const char *repo,const char *key,int collect,int authenticate){
     int n=loadindex(file);
     if(n<=256)fail("short index");
@@ -211,9 +225,10 @@ static int indexfile(const char *file,const char *repo,const char *key,int colle
     int seq=numeric(v[2]);
     while(*(line=q+1)){
         q=strchr(line,'\n');if(!q)fail("unterminated index");*q=0;
-        struct pkg tmp;
-        if(collect)growpkg(&catalog,&catalogcap,nc+1);
-        parse(collect?&catalog[nc++]:&tmp,line);
+        struct pkg tmp,*p=&tmp;
+        if(collect){growpkg(&catalog,&catalogcap,nc+1);p=&catalog[nc];}
+        parse(p,line);
+        if(collect){if(native(p))nc++;else foreign++;}
     }return seq;
 }
 static void repos(int update){
@@ -225,7 +240,7 @@ static void repos(int update){
         char *ip=strrchr(line,'|');int bars=0;
         for(char *s=line;*s;s++)if(*s=='|')bars++;
         if(bars==4){*ip++=0;if(!*ip||strlen(ip)>15||strspn(ip,"0123456789.")!=strlen(ip))fail("invalid address");}else ip="";
-        int first=nc;char *v[4];if(split(line,v,4))fail("bad repository configuration");
+        int first=nc;foreign=0;char *v[4];if(split(line,v,4))fail("bad repository configuration");
         namecheck(v[1]);namecheck(v[3]);if(!strcmp(v[0],"off"))continue;
         if(strcmp(v[0],"on")||strncmp(v[2],"https://",8)||count==16)fail("bad repository");
         for(int i=0;i<count;i++)if(!strcmp(seen[i],v[1]))fail("duplicate repository");
@@ -243,7 +258,7 @@ static void repos(int update){
                     free(current);
                 }
             }
-            move(DB".download",file);printf("%s: %d packages\n",v[1],nc-first);
+            move(DB".download",file);printf("%s: %d packages for "ARCH,v[1],nc-first);if(nc==first&&foreign)printf(", %d for other systems",foreign);puts("");
         }else if(exists(file))indexfile(file,v[1],v[3],1,1);
         for(int i=first;i<nc;i++)strcpy(catalog[i].address,ip);
     }
@@ -271,7 +286,7 @@ static void extract(int n,const char *dest,int mode,const char *hex,int program)
     int fd=open(dest,O_CREAT|O_EXCL|O_WRONLY,mode);if(fd<0)fail(dest);
     for(int off=0,k;off<n;off+=k){
         k=n-off<(int)sizeof(block)?n-off:(int)sizeof(block);take(block,k);
-        if(program&&!off&&(k<52||memcmp(block,"\177ELF\1\1\1",7)||block[16]!=2||block[17]||block[18]!=3||block[19]))fail("invalid i386 executable");
+        if(program&&!off&&(k<EHDR||memcmp(block,ELF,7)||block[16]!=2||block[17]||block[18]!=MACHINE||block[19]))fail("invalid executable");
         br_sha256_update(&c,block,k);if(write(fd,block,k)!=k){close(fd);unlink(dest);fail(dest);}
     }
     if(fchmod(fd,mode)||close(fd))fail(dest);
@@ -442,12 +457,17 @@ int main(int argc,char **argv){
         journal('-',arg,installed[i].v[3]);printf("removed %s\n",arg);return 0;
     }
     repos(0);
-    if(!strcmp(cmd,"search")&&argc<=3){for(int i=0;i<nc;i++)if(!arg||strstr(catalog[i].v[0],arg)||strstr(catalog[i].v[7],arg))printf("%s %s %s\n",catalog[i].v[0],catalog[i].v[1],catalog[i].v[7]);return 0;}
+    if(!strcmp(cmd,"search")&&argc<=3){
+        int hits=0;
+        for(int i=0;i<nc;i++)if(!arg||strstr(catalog[i].v[0],arg)||strstr(catalog[i].v[7],arg)){hits++;printf("%s %s %s\n",catalog[i].v[0],catalog[i].v[1],catalog[i].v[7]);}
+        if(!hits)fail(nc?"no package matches":"no packages for "ARCH" in the catalog, try cpkg update");
+        return 0;
+    }
     if(!strcmp(cmd,"info")&&argc==3){info(arg);return 0;}
     if(!strcmp(cmd,"rollback")&&argc==3){rollback(arg);return 0;}
     if(!strcmp(cmd,"install")&&argc==3){
         int i=find(catalog,nc,arg);char *file=0;
-        if(i<0){char sum[65];hashfile(file=arg,sum);for(i=0;i<nc;i++)if(!strcmp(sum,catalog[i].v[9]))break;if(i==nc)fail("package absent from trusted catalog");}
+        if(i<0){char sum[65];if(!exists(arg))fail("no such package, try cpkg update or cpkg search");hashfile(file=arg,sum);for(i=0;i<nc;i++)if(!strcmp(sum,catalog[i].v[9]))break;if(i==nc)fail("package absent from trusted catalog");}
         install(&catalog[i],file,1);return 0;
     }
     if(!strcmp(cmd,"upgrade")&&!arg){for(int i=0;i<nc;i++){

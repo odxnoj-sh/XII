@@ -1,17 +1,16 @@
-img2ppm [-a] [-s WxH] input [output]
-Convert an image into a PPM wallpaper for wm.
+img2ppm [-a] [-s WxH | -m WxH | -c WxH] input [output]
+Convert an image into a PPM.
 Input formats: PNG (all color types and bit depths, palette and alpha,
-non-interlaced or Adam7), baseline JPEG (grayscale and YCbCr, 4:4:4,
-4:2:2 and 4:2:0 subsampling, restart markers), GIF (first frame, transparent
-pixels become white) and PNM (P6, P5, P3, P2).
-Progressive JPEG is rejected with a message.
+non-interlaced or Adam7), JPEG (baseline and progressive, grayscale and
+YCbCr, restart markers), GIF (first frame, transparent pixels become white)
+and PNM (P6, P5, P3, P2).
 The output is a binary P6 PPM, or P3 text with -a. Without an output name
-the input extension is replaced by .ppm; input and output must differ.
-Without -s the image is scaled with area averaging to fit the wm PPM
-wallpaper limits of 320 pixels per side and 43200 pixels. -s WxH requests
-an exact size within those limits.
-Use the result with wallpaper = /path/output.ppm in /etc/wm.conf or
-/home/.wmrc, or wm -w /path/output.ppm. Named colors such as navy or teal
-and #RRGGBB values work without an image file. wm also reads MXW1
-wallpapers; tools/wallpaper.py on the host writes those and accepts any
-format the host image library reads.
+the input extension is replaced by .ppm; input and output must differ. The
+output name - writes to standard output.
+The size stays as it is unless one of these is given:
+  -s WxH  exactly this size
+  -m WxH  small enough to fit inside
+  -c WxH  small enough, but still covering all of it
+-m and -c never enlarge. An image can have up to 268435456 pixels; memory is
+the only other limit.
+wm reads PNG, JPEG and GIF wallpapers by itself and calls img2ppm for them.

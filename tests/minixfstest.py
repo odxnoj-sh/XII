@@ -283,7 +283,7 @@ def main():
     with tempfile.TemporaryDirectory() as t:
         d=Path(t); img=d/'minix.img';img.write_bytes(fixture())
         c=d/'minix.c'
-        base=SRC.split('int main(void){',1)[0].replace('#include "kernel/fs.c"', (ROOT/'kernel/fs.c').read_text().split('\n',1)[1])
+        base=SRC.split('int main(void){',1)[0].replace('#include "kernel/fs.c"', (ROOT/'kernel/fs.c').read_text().split('\n',1)[1]).replace('#include "kernel/text.c"',(ROOT/'kernel/text.c').read_text().split('\n',1)[1])
         driver=(ROOT/'kernel/minixfs.c').read_text().split('\n',1)[1]
         c.write_text(base+'\n'+driver+'\n'+TEST)
         exe=d/'minix'

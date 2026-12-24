@@ -17,6 +17,19 @@ if ! test -f "$src/.verified-$rev"; then
     tar xzf "$archive" --strip-components=1 -C "$src"
     touch "$src/.verified-$rev"
 fi
+signals=$src/libc/include/signal.h
+if ! grep -q '^#define SIGUSR1 10$' "$signals"; then
+    sed -i '/^#define SIG\(EMT\|LOST\) /d' "$signals"
+    for entry in BUS=7 USR1=10 USR2=12 CHLD=17 CLD=17 CONT=18 STOP=19 TSTP=20 IO=29 SYS=31; do
+        sed -i "s/^#define SIG${entry%=*}  *[0-9].*/#define SIG${entry%=*} ${entry#*=}/" "$signals"
+    done
+fi
+if ! grep -q __STDIO_EXIT_FLUSH "$src/picolibc.h.in"; then
+    patch -d "$src" -p1 <ports/picolibc/flush.patch
+fi
+if ! grep -q '^number(' "$src/libc/time/strptime_l.c"; then
+    patch -d "$src" -p1 <ports/picolibc/strptime.patch
+fi
 cmake -S "$src" -B "$root/picolibc" \
     -DCMAKE_TOOLCHAIN_FILE="$PWD/ports/picolibc/amd64.cmake" \
     -DCMAKE_C_FLAGS="-ffile-prefix-map=$PWD=." \
@@ -25,6 +38,20 @@ cmake -S "$src" -B "$root/picolibc" \
     -D__IO_LONG_LONG=ON -D__IO_WCHAR=ON -D__SINGLE_THREAD=ON
 cmake --build "$root/picolibc" --parallel "${JOBS:-6}"
 cmake --install "$root/picolibc"
+sed -i "s/^#define FD_SETSIZE 64$/#define FD_SETSIZE 256/" "$root/sysroot/include/sys/_select.h"
+for name in poll.h termios.h dirent.h glob.h netdb.h pty.h syslog.h xii.h mxabi.h sys/ioctl.h sys/sysmacros.h sys/utsname.h sys/socket.h netinet/in.h netinet/tcp.h arpa/inet.h; do
+    mkdir -p "$root/sysroot/include/$(dirname "$name")"
+    cp "libc/include/$name" "$root/sysroot/include/$name"
+done
+cp -R user/amd64/include/. "$root/sysroot/include/"
+wait_header=$root/sysroot/include/sys/_wait.h
+if ! grep -q WCOREDUMP "$wait_header"; then
+    sed -i 's/^#define WCONTINUED.*/&\n#define WIFCONTINUED(w) ((w) == 0xffff)\n#define WCOREDUMP(w) 0/' "$wait_header"
+fi
+unistd_header=$root/sysroot/include/sys/unistd.h
+if ! grep -q _SC_NPROCESSORS_ONLN "$unistd_header"; then
+    sed -i 's/^#define _SC_ARG_MAX .*/&\n#define _SC_NPROCESSORS_CONF 1000\n#define _SC_NPROCESSORS_ONLN 1001/' "$unistd_header"
+fi
 stat_header=$root/sysroot/include/sys/stat.h
 if ! grep -q '^#define UTIME_NOW' "$stat_header"; then
     cat >> "$stat_header" <<'EOF'
@@ -35,6 +62,7 @@ if ! grep -q '^#define UTIME_NOW' "$stat_header"; then
 EOF
 fi
 stdio_header=$root/sysroot/include/stdio.h
+sed -i 's/^#define putchar_unlocked(c, f)/#define putchar_unlocked(c)/' "$stdio_header"
 if ! grep -q 'renameat(int' "$stdio_header"; then
     cat >> "$stdio_header" <<'EOF'
 #ifndef __XII_RENAMEAT_DECLARED
@@ -49,3 +77,4 @@ int renameat(int, const char *, int, const char *);
 #endif
 EOF
 fi
+objcopy --rename-section .fini_array_onexit=.fini_array "$root/sysroot/lib/libc.a"

@@ -3,11 +3,11 @@
 #include <mxabi.h>
 #include <errno.h>
 static int res(int r){if(r<0){errno=r==-25?ENOTTY:r==-22?EINVAL:r==-4?EINTR:EIO;return -1;}return r;}
-int tcgetattr(int f,struct termios*t){return res(mx_call(MX_SYS_TTYGET,f,(unsigned)t,0));}
-int tcsetattr(int f,int action,const struct termios*t){return res(mx_call(MX_SYS_TTYSET,f,(unsigned)t,action));}
+int tcgetattr(int f,struct termios*t){return res(mx_call(MX_SYS_TTYGET,f,(unsigned long)t,0));}
+int tcsetattr(int f,int action,const struct termios*t){struct termios v=*t;v.c_iflag&=IGNCR|ICRNL|INLCR;v.c_oflag&=OPOST|ONLCR;v.c_cflag=0;v.c_lflag&=63;return res(mx_call(MX_SYS_TTYSET,f,(unsigned long)&v,action));}
 pid_t tcgetpgrp(int f){return res(mx_call(MX_SYS_TTYGETPGRP,f,0,0));}
 int tcsetpgrp(int f,pid_t p){return res(mx_call(MX_SYS_TTYSETPGRP,f,p,0));}
-int ttyname_r(int f,char*b,size_t n){if(!b||!n)return ERANGE;int r=mx_call(MX_SYS_TTYNAME,f,(unsigned)b,n);return r<0?-r:0;}
+int ttyname_r(int f,char*b,size_t n){if(!b||!n)return ERANGE;int r=mx_call(MX_SYS_TTYNAME,f,(unsigned long)b,n);return r<0?-r:0;}
 char *ttyname(int f){static char b[32];int r=ttyname_r(f,b,sizeof(b));if(r){errno=r;return 0;}return b;}
 speed_t cfgetispeed(const struct termios*t){return t->c_ispeed;}
 speed_t cfgetospeed(const struct termios*t){return t->c_ospeed;}

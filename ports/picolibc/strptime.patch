@@ -1,0 +1,163 @@
+diff -ru a/libc/time/strptime_l.c b/libc/time/strptime_l.c
+--- a/libc/time/strptime_l.c
++++ b/libc/time/strptime_l.c
+@@ -63,6 +63,24 @@
+ 
+ #define TM_YEAR_BASE 1900
+ 
++static long
++number(const char *buf, char **end, int width, locale_t locale)
++{
++    const char *s = buf;
++    long        n = 0;
++
++    while (isspace_l((unsigned char)*s, locale))
++        s++;
++    if (!isdigit_l((unsigned char)*s, locale)) {
++        *end = (char *)buf;
++        return 0;
++    }
++    for (; width-- && isdigit_l((unsigned char)*s, locale); s++)
++        n = n * 10 + *s - '0';
++    *end = (char *)s;
++    return n;
++}
++
+ /*
+  * Return TRUE iff `year' was a leap year.
+  * Needed for strptime.
+@@ -204,7 +222,7 @@
+                 ymd |= SET_MON;
+                 break;
+             case 'C':
+-                ret = strtol_l(buf, &s, 10, locale);
++                ret = number(buf, &s, 2, locale);
+                 if (s == buf)
+                     return NULL;
+                 timeptr->tm_year = (ret * 100) - TM_YEAR_BASE;
+@@ -227,7 +245,7 @@
+                 break;
+             case 'd':
+             case 'e':
+-                ret = strtol_l(buf, &s, 10, locale);
++                ret = number(buf, &s, 2, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (ret < 1 || 31 < ret)
+@@ -245,7 +263,7 @@
+                 break;
+             case 'H':
+             case 'k': /* hour with leading space - GNU extension */
+-                ret = strtol_l(buf, &s, 10, locale);
++                ret = number(buf, &s, 2, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (ret < 0 || 23 < ret)
+@@ -255,7 +273,7 @@
+                 break;
+             case 'I':
+             case 'l': /* hour with leading space - GNU extension */
+-                ret = strtol_l(buf, &s, 10, locale);
++                ret = number(buf, &s, 2, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (ret < 1 || 12 < ret)
+@@ -266,7 +284,7 @@
+                 buf = s;
+                 break;
+             case 'j':
+-                ret = strtol_l(buf, &s, 10, locale);
++                ret = number(buf, &s, 3, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (ret < 1 || 366 < ret)
+@@ -276,7 +294,7 @@
+                 ymd |= SET_YDAY;
+                 break;
+             case 'm':
+-                ret = strtol_l(buf, &s, 10, locale);
++                ret = number(buf, &s, 2, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (ret < 1 || 12 < ret)
+@@ -286,7 +304,7 @@
+                 ymd |= SET_MON;
+                 break;
+             case 'M':
+-                ret = strtol_l(buf, &s, 10, locale);
++                ret = number(buf, &s, 2, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (ret < 0 || 59 < ret)
+@@ -330,7 +348,7 @@
+                 break;
+             }
+             case 'S':
+-                ret = strtol_l(buf, &s, 10, locale);
++                ret = number(buf, &s, 2, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (ret < 0 || 61 < ret)
+@@ -350,7 +368,7 @@
+                 buf = s;
+                 break;
+             case 'u':
+-                ret = strtol_l(buf, &s, 10, locale);
++                ret = number(buf, &s, 1, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (ret < 1 || 7 < ret)
+@@ -362,7 +380,7 @@
+                 ymd |= SET_WDAY;
+                 break;
+             case 'w':
+-                ret = strtol_l(buf, &s, 10, locale);
++                ret = number(buf, &s, 1, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (ret < 0 || 6 < ret)
+@@ -372,7 +390,7 @@
+                 ymd |= SET_WDAY;
+                 break;
+             case 'U':
+-                wnum = strtol_l(buf, &s, 10, locale);
++                wnum = number(buf, &s, 2, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (wnum < 0 || 53 < wnum)
+@@ -381,7 +399,7 @@
+                 ymd |= SET_WEEK_SUN;
+                 break;
+             case 'V':
+-                wnum = strtol_l(buf, &s, 10, locale);
++                wnum = number(buf, &s, 2, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (wnum < 1 || 53 < wnum)
+@@ -390,7 +408,7 @@
+                 ymd |= SET_WEEK_MON4;
+                 break;
+             case 'W':
+-                wnum = strtol_l(buf, &s, 10, locale);
++                wnum = number(buf, &s, 2, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (wnum < 0 || 53 < wnum)
+@@ -412,7 +430,7 @@
+                 buf = s;
+                 break;
+             case 'y':
+-                ret = strtol_l(buf, &s, 10, locale);
++                ret = number(buf, &s, 2, locale);
+                 if (s == buf)
+                     return NULL;
+                 if (ret < 0 || 99 < ret)
+@@ -425,7 +443,7 @@
+                 ymd |= SET_YEAR;
+                 break;
+             case 'Y':
+-                ret = strtol_l(buf, &s, 10, locale);
++                ret = number(buf, &s, 4, locale);
+                 if (s == buf)
+                     return NULL;
+                 timeptr->tm_year = ret - TM_YEAR_BASE;

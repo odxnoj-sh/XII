@@ -1,10 +1,19 @@
 #include "k.h"
 #include "kernel/pci.h"
+#include "font/unicode.h"
 static uchar seq[5],crt[25],gr[9],attr[21],pal[768],misc;
 extern ushort textgrid[2000];
+extern const uchar _binary_build_gallant_start[],_binary_build_unicodefont_start[];
 int graphics,hasfb;
+static int pixeltext,caret;
+static ushort shapes[512];
 static uint width,height,framebytes,maxwidth,maxheight;
 #define LFB_SIZE 0x400000u
+#define CELL_W 12u
+#define CELL_H 22u
+#define TEXT_W (80*CELL_W)
+#define TEXT_H (25*CELL_H)
+#define NO_SHAPE 1024u
 static int flip,front,linear,lfb_available,forcebank;
 static void w(ushort p,ushort v){asm volatile("outw %0,%1"::"a"(v),"d"(p));}
 static ushort r(ushort p){ushort v;asm volatile("inw %1,%0":"=a"(v):"d"(p));return v;}
@@ -32,16 +41,27 @@ static void attributes(int save){
  for(int i=0;i<21;i++){in(0x3da);out(0x3c0,i);if(save)attr[i]=in(0x3c1);else out(0x3c0,attr[i]);}
  in(0x3da);out(0x3c0,32);
 }
+static void savetext(void){
+ misc=in(0x3cc);regs(0x3c4,seq,5,1);regs(0x3d4,crt,25,1);regs(0x3ce,gr,9,1);attributes(1);
+ out(0x3c7,0);for(int i=0;i<768;i++)pal[i]=in(0x3c9);
+}
+static int allowed(uint x,uint y){
+ return x>=320&&y>=200&&x%8==0&&x<=maxwidth&&y<=maxheight&&x*y<=LFB_SIZE;
+}
+static void textmode(void);
 void displayprobe(void){
  w(0x1ce,0);ushort id=r(0x1cf);hasfb=id>=0xb0c2&&id<=0xb0c5;
  if(!hasfb)return;
  vbe(4,2);maxwidth=vberead(1);maxheight=vberead(2);vbe(4,0);
  lfb_available=probe_lfb();
-}
-
-
-static int allowed(uint x,uint y){
- return x>=320&&y>=200&&x%8==0&&x<=maxwidth&&y<=maxheight&&x*y<=LFB_SIZE;
+ if(!lfb_available||!allowed(TEXT_W,TEXT_H))return;
+ for(int c=33;c<127;c++)shapes[c]=c-31;
+ const uchar *atlas=_binary_build_unicodefont_start;
+ uint n=mxu_count(atlas),slot=128;
+ for(uint i=0;i<n;i++)for(int half=0;half<mxu_entry(atlas,i)->cells;half++)shapes[slot++]=96+i*2+half;
+ for(int i=1;i<4;i++)shapes[slot+i]=NO_SHAPE+i;
+ savetext();
+ pixeltext=1;textmode();
 }
 static int setmode(uint x,uint y){
  vbe(4,0);vbe(1,x);vbe(2,y);vbe(3,8);vbe(4,lfb_available&&!forcebank?0x41:1);
@@ -65,8 +85,7 @@ static int setmode(uint x,uint y){
 }
 int displayopen(void){
  if(!hasfb||graphics)return -1;
- misc=in(0x3cc);regs(0x3c4,seq,5,1);regs(0x3d4,crt,25,1);regs(0x3ce,gr,9,1);attributes(1);
- out(0x3c7,0);for(int i=0;i<768;i++)pal[i]=in(0x3c9);
+ if(!pixeltext)savetext();
  graphics=1;forcebank=0;
  if(setmode(640,480)<0){displayclose();return -1;}
  return 0;
@@ -157,10 +176,38 @@ int displaywrite(char*s,uint n){
  if(present(s,&r,1)<0){displayclose();return -1;}
  return (int)n;
 }
-void displayclose(void){
- if(!graphics)return;
+static void vgatext(void){
  vbe(9,0);vbe(4,0);out(0x3c2,misc);regs(0x3c4,seq,5,0);
  out(0x3d4,17);out(0x3d5,crt[17]&127);regs(0x3d4,crt,25,0);regs(0x3ce,gr,9,0);attributes(0);
  out(0x3c8,0);for(int i=0;i<768;i++)out(0x3c9,pal[i]);
- fontload();memcpy((void*)0xb8000,textgrid,sizeof(textgrid));graphics=0;width=height=framebytes=0;
+ fontload();memcpy((void*)0xb8000,textgrid,sizeof(textgrid));
+}
+void textcell(int i){
+ uint v=textgrid[i],shape=shapes[(v&255)|(v>>3&256)],ink=i==caret?0:4;
+ if(!pixeltext){((volatile ushort*)0xb8000)[i]=v;return;}
+ volatile uint *at=(void*)(lfb+i/80*CELL_H*TEXT_W+i%80*CELL_W);
+ for(uint y=0;y<CELL_H;y++,at+=TEXT_W/4){
+  uint row=0,line[CELL_W/4];
+  if(shape>NO_SHAPE)row=!y||y==CELL_H-1?0xfff0:(shape<NO_SHAPE+3?0x8000:0)|(shape!=NO_SHAPE+2?0x10:0);
+  else if(shape){const uchar *bits=_binary_build_gallant_start+((shape-1)*CELL_H+y)*2;row=bits[0]<<8|bits[1];}
+  for(uint x=0;x<CELL_W;x++)((uchar*)line)[x]=row&0x8000>>x?ink:4-ink;
+  for(uint x=0;x<CELL_W/4;x++)at[x]=line[x];
+ }
+}
+void textcaret(int pos){
+ int old=caret;
+ caret=pos;
+ if(pixeltext){textcell(old);textcell(pos);return;}
+ out(0x3d4,14);out(0x3d5,pos>>8);
+ out(0x3d4,15);out(0x3d5,pos);
+}
+static void textmode(void){
+ if(pixeltext&&(setmode(TEXT_W,TEXT_H)<0||!linear))pixeltext=0;
+ graphics=width=height=framebytes=0;
+ if(pixeltext)for(int i=0;i<2000;i++)textcell(i);
+ else vgatext();
+}
+void displayclose(void){
+ if(!graphics)return;
+ forcebank=0;textmode();
 }

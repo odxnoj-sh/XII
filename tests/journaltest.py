@@ -5,9 +5,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 s = (ROOT / 'kernel/storage.c').read_text()
-code = s[s.index('static uint minixbase,minixsectors;'):s.index('uint storagecapacity(void)')]
+code = s[s.index('static uint minixbase,minixsectors;'):s.index('static uint home;')]
 code += s[s.index('static int minixmark(int mark)'):s.index('static uint disk32(')]
-code = code.replace(s[s.index('static int flush(void)'):s.index('static int writeall(void)')], '')
 
 SOURCE = r'''
 #include <assert.h>
@@ -24,14 +23,14 @@ static uchar unflushed[BASE+SIZE];
 static int budget,tear;static jmp_buf power;
 static uint checksum(uint h,const uchar *b,uint n){while(n--)h=(h^*b++)*16777619;return h;}
 static void tick(void){if(budget>=0&&!budget--)longjmp(power,1);}
-static int diskio(uint lba,void *mem,uint count,int wr)
+static int ataio(uint lba,void *mem,uint count,int wr)
 {
     assert(count&&lba+count<=BASE+SIZE);
     if(!wr){memcpy(mem,disk[lba],count*512);return 0;}
     for(uint i=0;i<count;i++){tick();memcpy(disk[lba+i],(uchar*)mem+i*512,512);unflushed[lba+i]=1;}
     return 0;
 }
-static int flush(void)
+static int ataflush(void)
 {
     tick();
     for(uint i=0;i<BASE+SIZE;i++)if(unflushed[i]){memcpy(platter[i],disk[i],512);unflushed[i]=0;}

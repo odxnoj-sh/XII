@@ -1,0 +1,4 @@
+sntp [server]
+Set the clock from a network time server, pool.ntp.org when none is given.
+The new time goes to the system clock and the battery clock. Needs root.
+To set the clock at every boot, add sntp to /etc/rc.

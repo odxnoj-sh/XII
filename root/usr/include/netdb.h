@@ -1,7 +1,6 @@
 #ifndef MX_NETDB_H
 #define MX_NETDB_H
 #include <sys/socket.h>
-#define AF_UNSPEC 0
 #define AI_PASSIVE 1
 #define AI_NUMERICHOST 4
 #define EAI_BADFLAGS -1
@@ -11,6 +10,7 @@
 #define EAI_SERVICE -8
 #define EAI_MEMORY -10
 #define EAI_SYSTEM -11
+#define EAI_OVERFLOW -12
 struct addrinfo {
     int ai_flags, ai_family, ai_socktype, ai_protocol;
     socklen_t ai_addrlen;
@@ -20,4 +20,10 @@ struct addrinfo {
 };
 int getaddrinfo(const char *,const char *,const struct addrinfo *,struct addrinfo **);
 void freeaddrinfo(struct addrinfo *);
+const char *gai_strerror(int);
+int getnameinfo(const struct sockaddr *,socklen_t,char *,socklen_t,char *,socklen_t,int);
+#define NI_NUMERICHOST 1
+#define NI_NUMERICSERV 2
+#define NI_MAXHOST 256
+#define NI_MAXSERV 32
 #endif

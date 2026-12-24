@@ -1,6 +1,6 @@
 ed [file]
-A small line editor. 128 lines, at most 255 bytes per stored line
-(including any newline). Embedded NULs and longer lines are rejected.
+A small line editor. Files and lines can have any size that fits in memory.
+Embedded NULs are rejected.
 Addresses: a line number, . (current), $ (last), or first,last.
 , alone selects the whole buffer. 0 is valid before the first line.
 a append after address; i insert before; c replace addressed range.

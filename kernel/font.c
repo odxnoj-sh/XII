@@ -8,47 +8,42 @@ static void reg(ushort port, uchar i, uchar v)
 	out(port + 1, v);
 }
 
+static volatile uchar *glyph(unsigned slot)
+{
+	return (volatile uchar *)0xa0000 + (slot >> 8) * 0x4000 + (slot & 255) * 32;
+}
+
 void fontload(void)
 {
 	reg(0x3c4, 0, 1);
 	reg(0x3c4, 2, 4);
+	reg(0x3c4, 3, 4);
 	reg(0x3c4, 4, 7);
 	reg(0x3c4, 0, 3);
 	reg(0x3ce, 4, 2);
 	reg(0x3ce, 5, 0);
 	reg(0x3ce, 6, 4);
-	volatile uchar *v = (void *)0xa0000;
 	for (int c = 32; c < 127; c++)
 		for (int y = 0; y < 16; y++)
-			v[32 * c + y] = _binary_build_consolefont_start[(c - 32) * 16 + y];
-
-
-
-
-
-	{
-		const unsigned char *atlas = _binary_build_unicodefont_start;
-		unsigned n = mxu_count(atlas);
-		for (unsigned i = 0; i < n; i++) {
-			const struct mxuglyph *g = mxu_entry(atlas, i);
-			int cells;
-			int slot = mxu_slot(atlas, g->cp, &cells);
-			for (int cell = 0; cell < cells; cell++)
-				for (int y = 0; y < 16; y++)
-					v[32 * (slot + cell) + y] = g->bits[y * 2 + cell];
-		}
-		unsigned blank = 128 + mxu_total_cells(atlas);
-		unsigned half = blank + 1, left = blank + 2, right = blank + 3;
-		for (int y = 0; y < 16; y++) {
-			v[32 * blank + y] = 0;
-			v[32 * half + y] = y == 0 || y == 15 ? 0xff : 0x81;
-			v[32 * left + y] = y == 0 || y == 15 ? 0xff : 0x80;
-			v[32 * right + y] = y == 0 || y == 15 ? 0xff : 0x01;
-		}
-		for (unsigned slot = right + 1; slot < 256; slot++)
+			glyph(c)[y] = _binary_build_consolefont_start[(c - 32) * 16 + y];
+	const unsigned char *atlas = _binary_build_unicodefont_start;
+	unsigned n = mxu_count(atlas), slot = 128;
+	for (unsigned i = 0; i < n; i++) {
+		const struct mxuglyph *g = mxu_entry(atlas, i);
+		for (int cell = 0; cell < g->cells; cell++, slot++)
 			for (int y = 0; y < 16; y++)
-				v[32 * slot + y] = 0;
+				glyph(slot)[y] = g->bits[y * 2 + cell];
 	}
+	for (int y = 0; y < 16; y++) {
+		int edge = y == 0 || y == 15;
+		glyph(slot)[y] = 0;
+		glyph(slot + 1)[y] = edge ? 0xff : 0x81;
+		glyph(slot + 2)[y] = edge ? 0xff : 0x80;
+		glyph(slot + 3)[y] = edge ? 0xff : 0x01;
+	}
+	for (slot += 4; slot < 512; slot++)
+		for (int y = 0; y < 16; y++)
+			glyph(slot)[y] = 0;
 	reg(0x3c4, 0, 1);
 	reg(0x3c4, 2, 3);
 	reg(0x3c4, 4, 3);
@@ -56,4 +51,8 @@ void fontload(void)
 	reg(0x3ce, 4, 0);
 	reg(0x3ce, 5, 16);
 	reg(0x3ce, 6, 14);
+	in(0x3da);
+	out(0x3c0, 15);
+	out(0x3c0, 7);
+	out(0x3c0, 0x20);
 }

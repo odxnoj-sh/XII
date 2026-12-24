@@ -1,0 +1,7 @@
+login
+Ask for a name and password and start the shell of that user. init runs it
+instead of a shell when /etc/wm.conf has login = yes and the window system is
+not started or cannot start. The login screen of wm looks like the desktop of
+whoever logged in last. The screen, keyboard, mouse and microphone belong
+to the user until the next login. When the session ends, processes that the
+user left running are killed. Only root can run login; see su to switch users.

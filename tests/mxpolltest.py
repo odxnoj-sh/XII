@@ -25,6 +25,8 @@ struct proc{int fd[NF],poll_active,poll_timed,wakeio;uint poll_until;};static st
 static uint ticks;static int serial_available=1,ready;
 static int inputready(int id){(void)id;return ready;}
 static int ttyready(void){return ready;}
+static int micready(void){return ready;}
+static int audioready(void){return ready;}
 static int ptyevents(struct file*f,int ev){(void)f;(void)ev;assert(0);return 0;}
 static int socket_ready;
 static int sockevents(int slot,int ev){assert(slot==17);return socket_ready&(ev|MPOLLERR|MPOLLHUP);}
@@ -64,8 +66,8 @@ p[0].fd=3;p[0].events=POLLIN;p[1].fd=4;p[1].events=POLLOUT;p[2].fd=-1;p[2].event
 if(poll(p,3,0)!=2||p[0].revents!=POLLIN||p[1].revents!=POLLOUT||p[2].revents)return 1;
 FD_ZERO(&r);FD_ZERO(&w);FD_SET(3,&r);FD_SET(4,&w);if(select(5,&r,&w,0,&t)!=2||!FD_ISSET(3,&r)||!FD_ISSET(4,&w))return 2;
 FD_SET(7,&r);if(select(8,&r,0,0,&t)!=-1||errno!=EBADF||!FD_ISSET(7,&r))return 3;
-if(select(33,&r,0,0,&t)!=-1||errno!=EINVAL)return 4;
-FD_ZERO(&x);FD_SET(3,&x);if(select(4,0,0,&x,&t)!=-1||errno!=ENOSYS)return 5;
+if(select(FD_SETSIZE+1,&r,0,0,&t)!=-1||errno!=EINVAL)return 4;
+FD_ZERO(&x);FD_SET(3,&x);if(select(4,0,0,&x,&t)||FD_ISSET(3,&x))return 5;
 if(poll(p,3,-2)!=-1||errno!=EINVAL)return 6;
 return 42;}
 '''

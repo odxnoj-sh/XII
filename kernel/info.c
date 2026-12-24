@@ -1,105 +1,5 @@
 #include "k.h"
 #include "kernel/pci.h"
-const char *sysnames[NSYS] = { "", "read", "write", "open", "close", "fork", "exec", "wait", "exit", "getpid", "pipe", "dup", "chdir", "getcwd", "stat", "mkdir", "unlink", "link", "readdir", "sleep", "kill", "chmod", "rmdir", "sbrk", "isatty", "ready", "rename", "jobctl", "lseek", "monoticks", "fstat", "readdirx", "dirrewind", "getppid", "waitx", "getpgid", "getsid", "setpgid", "setsid", "sigsend", "umask", "openmode", "mkdirmode", "getfl", "flock", "sigaction", "sigmask", "sigpending", "sigreturn", "alarm", "poll", "getcred", "setcred", "statx", "fstatx", "chown", "accessx", "ttyget", "ttyset", "ttygetpgrp", "ttysetpgrp", "sigactionx", "getgroups", "setgroups", "seteid", "fctl", "ftruncate", "fchmod", "ptyopen", "ttyname", "ptywin", "symlink", "readlink", "lstatx", "atop", "getprio", "setprio", "cputime", "utimens", "futimens", "chroot", "mkfifo", "hostname", "socketcall", "getentropy", "install" };
-void word(struct buf *b, const char *s)
-{
-	while (*s && b->n < b->cap)
-		b->p[b->n++] = *s++;
-}
-
-void num(struct buf *b, uint v)
-{
-	char s[12];
-	int n = 0;
-	do {
-		s[n++] = '0' + v % 10;
-		v /= 10;
-	} while (v);
-	while (n && b->n < b->cap)
-		b->p[b->n++] = s[--n];
-}
-
-void field(struct buf *b, const char *s, uint v)
-{
-	word(b, s);
-	word(b, " ");
-	num(b, v);
-	word(b, "\n");
-}
-
-struct record {
-	uint seq, tick, pid, type, a, b, c, d;
-};
-static struct record ring[80];
-static uint seq, head, count, lost, target, owner;
-static int pending;
-void tracefork(int pid)
-{
-	if (pending && owner == (uint)cur->pid) {
-		target = pid;
-		pending = 0;
-	}
-}
-
-void traceend(int pid)
-{
-	if (owner == (uint)pid) {
-		if (target == ~0u)
-			owner = 0;
-		else
-			target = owner = pending = 0;
-	}
-}
-static const char *events[] =
-    { "syscall_enter", "syscall_exit", "fork", "exec", "exit", "context_switch", "page_fault",
-"irq" };
-static uint summary[NSYS];
-void event(int type, uint a, uint b, uint c, uint d)
-{
-	if (!target || !cur || (target != (uint)cur->pid && target != 0xffffffff))
-		return;
-	if(type==TENTER&&a<NSYS)summary[a]++;
-	ring[head] = (struct record) { seq + 1, ticks, cur->pid, type, a, b, c, d };
-	head = (head + 1) % 80;
-	seq++;
-	if (count == 80)
-		lost++;
-	else
-		count++;
-}
-
-int control(const char *s, int n)
-{
-	int size = n;
-	while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == '\r'))
-		n--;
-	if (owner && owner != (uint)cur->pid)
-		return -1;
-	char cmd[8];
-	if (n < 1 || n > 7)
-		return -1;
-	memcpy(cmd, s, n);
-	cmd[n] = 0;
-	if (eq(cmd, "off")) {
-		target = owner = pending = 0;
-		return size;
-	}
-	if (owner)
-		return -1;
-	if (eq(cmd, "next")) {
-		pending = 1;
-		target = 0;
-	} else if (eq(cmd, "self"))
-		target = cur->pid;
-	else if (eq(cmd, "all"))
-		target = ~0u;
-	else
-		return -1;
-	owner = cur->pid;
-	memset(summary,0,sizeof(summary));seq = head = count = lost = 0;
-	return size;
-}
-
 uint schedules;
 static void hexaddr(struct buf*b,uint v){char s[11]="0x00000000";for(int i=9;i>=2;i--){s[i]="0123456789abcdef"[v&15];v>>=4;}word(b,s);}
 int info(int id, int pid, char *s, int cap)
@@ -124,7 +24,7 @@ int info(int id, int pid, char *s, int cap)
 			word(b, "\nstate ");
 			word(b,
 			     p->state == RUN ? "runnable" : p->state ==
-			     BLOCK ? "blocked" : p->state==STOPPED ? "stopped" : "zombie");
+			     BLOCK || p->state==HELD ? "blocked" : p->state==STOPPED ? "stopped" : "zombie");
 			word(b, "\n");
 			field(b, "cpu_ticks", p->ticks);
 			field(b, "cpu_ticks_hi", p->ticks_hi);
@@ -205,7 +105,8 @@ int info(int id, int pid, char *s, int cap)
 		field(b, "allocated", used);
 		field(b, "free", usable - used);
 		break;
-	case 19:for(int i=1;i<NSYS;i++)if(summary[i])field(b,sysnames[i],summary[i]);break;
+	case 19:tracesummary(b);break;
+	case 24:partition_text(b);break;
 	case 23:
 		for (uint i = 0; i < pcicount; i++) {
 			char line[PCI_LINE];
@@ -240,7 +141,7 @@ int info(int id, int pid, char *s, int cap)
 		word(b, kbd_available ? "kbd i8042\n" : "kbd unavailable\n");
 		word(b, "null discard\nzero fill\n");
 		word(b, serial_available ? "serial com1\n" : "serial unavailable\n");
-		if(hasfb)word(b,"fb bochs-vga\n");if(hasmouse)word(b,"mouse i8042\n");
+		if(hasfb)word(b,"fb bochs-vga\n");if(hasmouse)word(b,"mouse i8042\n");if(hasaudio)word(b,"audio hda\n");
 		if (mounted)
 			word(b, "storectl ata-pio\n");
 		break;
@@ -248,54 +149,14 @@ int info(int id, int pid, char *s, int cap)
 		fsstats(b);
 		diskstats(b);
 		break;
-	case 13:{
-			int at = cap;
-			uint omitted = count;
-			while (omitted) {
-				struct record *r = &ring[(head + 80 - count + omitted - 1) % 80];
-				char line[128];
-				struct buf linebuf = { line, 0, sizeof(line) };
-				struct buf *b = &linebuf;
-				num(b, r->seq);
-				word(b, " ");
-				num(b, r->tick);
-				word(b, " ");
-				num(b, r->pid);
-				word(b, " ");
-				word(b, events[r->type]);
-				word(b, " ");
-				if (r->type <= TRETURN && r->a < NSYS)
-					word(b, sysnames[r->a]);
-				else
-					num(b, r->a);
-				word(b, " ");
-				if (r->type == TRETURN && (int)r->b < 0) {
-					word(b, "-");
-					num(b, 0 - r->b);
-				} else
-					num(b, r->b);
-				word(b, " ");
-				num(b, r->c);
-				word(b, " ");
-				num(b, r->d);
-				word(b, "\n");
-				if (at - b->n < 64)
-					break;
-				at -= b->n;
-				memcpy(s + at, line, b->n);
-				omitted--;
-			}
-			field(b, "lost", lost);
-			field(b, "snapshot_omitted", omitted);
-			for (int j = at; j < cap; j++)
-				s[b->n++] = s[j];
-			break;
-		}
+	case 13:
+		traceinfo(b);
+		break;
 	case 15:
 		storageinfo(b);
 		break;
 	case 14:
-		field(b, "target", target);
+		tracetarget(b);
 		break;
 	}
 	return b->n;

@@ -1,8 +1,6 @@
 #include "platform.h"
-#include "../../abi.h"
+#include "../k.h"
 #include "../pci.h"
-
-
 
 struct rsdp {
 	char signature[8];
@@ -24,6 +22,13 @@ static int same(const char *a,const char *b,size_t n)
 	for (size_t i=0;i<n;i++) if (a[i]!=b[i]) return 0;
 	return 1;
 }
+static uint16_t inw(uint16_t port)
+{
+	uint16_t value;
+	asm volatile("inw %w1,%0":"=a"(value):"Nd"(port));
+	return value;
+}
+static void outw(uint16_t port,uint16_t value) { asm volatile("outw %0,%w1"::"a"(value),"Nd"(port)); }
 static uint8_t sum(const uint8_t *p,size_t n)
 {
 	uint8_t s=0;
@@ -78,10 +83,10 @@ static void madt(uint64_t addr,uint32_t length)
 	for (size_t off=44;off<length;) {
 		uint8_t h[2];
 		if (length-off<2 || !copy_phys(addr+off,h,2) || h[1]<2 || h[1]>length-off) return;
-		uint32_t flags;
+		uint32_t cpu[2];
 		if ((h[0]==0 && h[1]>=8) || (h[0]==9 && h[1]>=16)) {
-			if (!copy_phys(addr+off+(h[0]?8:4),&flags,4)) return;
-			if (flags&1) cpus++;
+			if (!copy_phys(addr+off+(h[0]?4:0),cpu,sizeof(cpu))) return;
+			if (cpu[1]&1) { cpu_add(h[0] ? cpu[0] : cpu[0]>>24); cpus++; }
 		} else if (h[0]==1 && h[1]>=12) {
 			uint32_t io[2];
 			if (!copy_phys(addr+off+4,io,sizeof(io))) return;
@@ -95,12 +100,50 @@ static void madt(uint64_t addr,uint32_t length)
 	}
 	put("ACPI CPUs="); hex(cpus); put(" IOAPICs="); hex(ioapics); put("\n");
 }
-static void devices(void)
+uint16_t pm_timer;
+static uint32_t pm_control[2],smi_port,smi_enable;
+static int sleep_type[2]={-1,-1};
+static void find_sleep(uint32_t dsdt)
+{
+	struct header h;
+	uint8_t p[24];
+	if (!valid_table(dsdt,&h)) return;
+	for (uint32_t i=sizeof(h);i+sizeof(p)<=h.length;i++) {
+		if (!copy_phys(dsdt+i,p,4)) return;
+		if (!same((char *)p,"_S5_",4) || !copy_phys(dsdt+i+4,p,16) || p[0]!=0x12) continue;
+		unsigned at=2+(p[1]>>6)+1;
+		for (int k=0;k<2;k++) {
+			if (p[at]==0x0a) at++;
+			sleep_type[k]=p[at++]&7;
+		}
+		return;
+	}
+}
+static void fadt(uint64_t addr,uint32_t length)
+{
+	uint32_t f[29];
+	if (length<sizeof(f) || !copy_phys(addr,f,sizeof(f))) return;
+	pm_timer=f[19]; pm_control[0]=f[16]; pm_control[1]=f[17];
+	smi_port=f[12]; smi_enable=f[13]&255;
+	find_sleep(f[10]);
+}
+void power_off(void)
+{
+	if (sleep_type[0]<0 || !pm_control[0]) return;
+	if (!(inw(pm_control[0])&1) && smi_port && smi_enable) {
+		out(smi_port,smi_enable);
+		for (int i=0;i<300 && !(inw(pm_control[0])&1);i++) delay(10000);
+	}
+	for (int i=0;i<2;i++) if (pm_control[i]) outw(pm_control[i],(inw(pm_control[i])&0xc3ff)|sleep_type[i]<<10|1<<13);
+	delay(1000000);
+}
+void probe_disks(void)
 {
 	for (const struct pcidev *d=pcidevs;d<pcidevs+pcicount;d++) {
-		if (d->class!=0x010802 && d->class!=0x010601 && d->class!=0x0c0330) continue;
+		if (d->class!=0x010802 && d->class!=0x010601 && (d->class>>8)!=0x0101 && d->class!=0x0c0330) continue;
 		put("PCI class="); hex(d->class); put(" sbdf=");
 		hex(d->bus<<8|d->slot<<3|d->fn); put("\n");
+		if ((d->class>>8)==0x0101) ide_probe();
 		if (d->class==0x010601) ahci_probe(d);
 		if (d->class==0x010802) nvme_probe(d);
 	}
@@ -115,10 +158,11 @@ static void acpi(void)
 		uint64_t addr=0;
 		if (!copy_phys(root+off,&addr,stride) || !valid_table(addr,&h)) continue;
 		if (same(h.signature,"APIC",4)) madt(addr,h.length);
+		if (same(h.signature,"FACP",4)) fadt(addr,h.length);
 	}
 }
 void discover_firmware(void)
 {
 	acpi();
-	devices();
+	probe_disks();
 }

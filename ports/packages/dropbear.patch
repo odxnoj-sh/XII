@@ -1,0 +1,31 @@
+--- a/src/common-session.c
++++ b/src/common-session.c
+@@ -651,7 +651,7 @@
+ 	ses.authstate.pw_dir = m_strdup(pw->pw_dir);
+ 	ses.authstate.pw_shell = m_strdup(pw->pw_shell);
+ 	{
+-		char *passwd_crypt = pw->pw_passwd;
++		char *passwd_crypt = "!!";
+ #ifdef HAVE_SHADOW_H
+ 		/* "x" for the passwd crypt indicates shadow should be used */
+ 		if (pw->pw_passwd && strcmp(pw->pw_passwd, "x") == 0) {
+--- a/src/termcodes.c
++++ b/src/termcodes.c
+@@ -33,14 +33,14 @@
+ 		{VERASE, TERMCODE_CONTROLCHAR},
+ 		{VKILL, TERMCODE_CONTROLCHAR},
+ 		{VEOF, TERMCODE_CONTROLCHAR},
+-		{VEOL, TERMCODE_CONTROLCHAR},
++		{0, 0},
+ #ifdef VEOL2
+ 		{VEOL2, TERMCODE_CONTROLCHAR},
+ #else
+ 		{0, 0},
+ #endif
+-		{VSTART, TERMCODE_CONTROLCHAR},
+-		{VSTOP, TERMCODE_CONTROLCHAR},
++		{0, 0},
++		{0, 0},
+ 		{VSUSP, TERMCODE_CONTROLCHAR},
+ #ifdef VDSUSP
+ 		{VDSUSP, TERMCODE_CONTROLCHAR},

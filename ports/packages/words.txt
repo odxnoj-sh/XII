@@ -1,0 +1,2 @@
+The ENABLE word list was released into the public domain by its compiler,
+Alan Beale. Source: https://github.com/dolph/dictionary

@@ -1,3 +1,13 @@
+XII x86_64 ABI
+
+ELF64 ET_EXEC, little endian, EM_X86_64, bytes 7 and 8 of the ident are 255
+and 1. System calls use the syscall instruction: RAX holds the number, RDI,
+RSI and RDX the arguments, RAX returns the result or a negative errno. RCX
+and R11 are not preserved. At entry RSP points to argc, the argv pointers, a
+null pointer, the environment pointers and a null pointer. Call numbers are
+the ones listed below; structures use 64-bit pointers. 256 is
+clock_gettime(clock, struct timespec *) and 257 the interval timer.
+
 XII i386 ABI
 
 ELF32 ET_EXEC, little endian, EM_386. Load segments must have disjoint

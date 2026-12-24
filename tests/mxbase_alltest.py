@@ -730,7 +730,7 @@ def main():
     case('dd', ['if=/a', 'of=/b', 'bs=2', 'count=2'], want=None, data=b'abcdef',
          verify=lambda k: bytes(k.files['/b']) == b'abcd')
     case('dc', [], want=b'5\n', data=b'2 3 + p\n')
-    case('getconf', ['ARG_MAX'], want=b'1536\n')
+    case('getconf', ['ARG_MAX'], want=b'32768\n')
     case('ln', ['/a', '/l'], want=b'', data=b'l',
          verify=lambda k: k.ids.get('/a') == k.ids.get('/l'))
     case('md5sum', ['/a'], want=b'900150983cd24fb0d6963f7d28e17f72  /a\n', data=b'abc')

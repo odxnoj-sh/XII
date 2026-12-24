@@ -32,7 +32,7 @@ struct dirent *readdir(DIR *d)
     if (!d) { errno=EINVAL; return NULL; }
     struct rawdir raw;
     memset(&raw,0,sizeof(raw));
-    int r=mx_call(MX_SYS_READDIRX,d->fd,(unsigned)&raw,1);
+    int r=mx_call(MX_SYS_READDIRX,d->fd,(unsigned long)&raw,1);
     if (r<0) { mx_result(r); return NULL; }
     if (!r) return NULL;
     d->entry.d_ino=raw.ino;
@@ -43,3 +43,31 @@ struct dirent *readdir(DIR *d)
 int dirfd(DIR *d) { if (!d) { errno=EINVAL; return -1; } return d->fd; }
 int closedir(DIR *d) { if (!d) { errno=EINVAL; return -1; } int r=close(d->fd); free(d); return r; }
 void rewinddir(DIR *d) { if (!d) { errno=EINVAL; return; } if(mx_call(MX_SYS_DIRREWIND,d->fd,0,0)<0) errno=EIO; }
+int alphasort(const struct dirent **a,const struct dirent **b) { return strcmp((*a)->d_name,(*b)->d_name); }
+int scandir(const char *path,struct dirent ***out,int (*want)(const struct dirent *),
+            int (*order)(const struct dirent **,const struct dirent **))
+{
+    DIR *dir=opendir(path);
+    struct dirent **list=NULL,*entry;
+    int n=0;
+    if (!dir) return -1;
+    while ((entry=readdir(dir))) {
+        if (want && !want(entry)) continue;
+        struct dirent **more=reallocarray(list,n+1,sizeof(*list)),*copy=malloc(sizeof(*copy));
+        if (more) list=more;
+        if (!more || !copy) {
+            free(copy);
+            while (n) free(list[--n]);
+            free(list);
+            closedir(dir);
+            errno=ENOMEM;
+            return -1;
+        }
+        *copy=*entry;
+        list[n++]=copy;
+    }
+    closedir(dir);
+    if (order && n) qsort(list,n,sizeof(*list),(int (*)(const void *,const void *))order);
+    *out=list;
+    return n;
+}

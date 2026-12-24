@@ -4,88 +4,14 @@ import struct, subprocess, tempfile, zlib
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
-SHIM_H = r'''
-typedef unsigned int uint;
-typedef unsigned char uchar;
-typedef unsigned short ushort;
-enum { READ = 1, WRITE, OPEN, CLOSE, STAT, UNLINK };
-enum { RD = 0, WR = 1, CREATE = 4, TRUNC = 8 };
-enum { REG = 1, DIR = 2 };
-struct stat { int type, mode, size, links, ino; };
-#define open(p,f) host_open(p,f)
-#define close(f) host_close(f)
-#define read(f,b,n) host_read(f,b,n)
-#define write(f,b,n) host_write(f,b,n)
-#define stat(p,s) host_stat(p,s)
-#define send(f,b,n) host_send(f,b,n)
-#define S(n,a,b,c) host_sys(n,(uint)(a),(uint)(b),(uint)(c))
-int len(const char*);
-int eq(const char*,const char*);
-int put(int,const char*);
-void number(int,uint);
-void exit(int);
-void *malloc(uint);
-void *calloc(uint,uint);
-void *realloc(void*,uint);
-void free(void*);
-int host_open(const char*,int);
-int host_close(int);
-int host_read(int,void*,int);
-int host_write(int,const void*,int);
-int host_send(int,const void*,int);
-int host_stat(const char*,struct stat*);
-int host_sys(int,uint,uint,uint);
-'''
-
-SHIM_C = r'''
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <fcntl.h>
-#include <unistd.h>
-#include <sys/stat.h>
-struct stat2 { int type, mode, size, links, ino; };
-int host_open(const char *p, int f) {
-    int flags = (f & 1) ? O_WRONLY : O_RDONLY;
-    if (f & 4) flags |= O_CREAT;
-    if (f & 8) flags |= O_TRUNC;
-    return open(p, flags, 0644);
+HOST = r'''
+#include <sys/syscall.h>
+#include "user/u.h"
+long syscall(long,...);
+long sys(int n,syscall_arg a,syscall_arg b,syscall_arg c){
+ if(n==OPEN)return syscall(SYS_open,a,(b&3)|(b&CREATE?0100:0)|(b&TRUNC?01000:0),0644);
+ return syscall(n==READ?SYS_read:n==WRITE?SYS_write:n==CLOSE?SYS_close:n==UNLINK?SYS_unlink:-1,a,b,c);
 }
-int host_close(int f) { return close(f); }
-int host_read(int f, void *b, int n) { return (int)read(f, b, n); }
-int host_write(int f, const void *b, int n) { return (int)write(f, b, n); }
-int host_send(int f, const void *b, int n) {
-    int off = 0;
-    while (off < n) {
-        int w = host_write(f, (const char *)b + off, n - off);
-        if (w <= 0) return -1;
-        off += w;
-    }
-    return 0;
-}
-int host_stat(const char *p, struct stat2 *s) {
-    struct stat st;
-    if (stat(p, &st) < 0) return -1;
-    s->type = S_ISDIR(st.st_mode) ? 2 : 1;
-    s->mode = st.st_mode; s->size = (int)st.st_size; s->links = st.st_nlink; s->ino = st.st_ino;
-    return 0;
-}
-int host_sys(int n, unsigned a, unsigned b, unsigned c) {
-    (void)b; (void)c;
-    if (n == 16) return unlink((const char *)(unsigned long)a);
-    return 0;
-}
-int len(const char *s) { return (int)strlen(s); }
-int eq(const char *a, const char *b) { return strcmp(a, b) == 0; }
-int put(int f, const char *s) { (void)f; return (int)fwrite(s, 1, strlen(s), stderr); }
-void number(int f, unsigned v) { (void)f; (void)v; }
-'''
-
-HARNESS = r'''
-#define main img2ppm_main
-#include "img2ppm.c"
-#undef main
-int main(int ac, char **av) { return img2ppm_main(ac, av); }
 '''
 
 def png_chunk(tag, data):
@@ -118,13 +44,10 @@ def main():
     from PIL import Image
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
-        (tmp / 'u.h').write_text(SHIM_H)
-        (tmp / 'shim.c').write_text(SHIM_C)
-        src = (ROOT / 'user/img2ppm.c').read_text()
-        (tmp / 'img2ppm.c').write_text(src)
-        (tmp / 'harness.c').write_text(HARNESS)
+        (tmp / 'host.c').write_text(HOST)
         exe = tmp / 'img2ppmtest'
-        subprocess.run(['gcc', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-builtin', '-I' + str(tmp), str(tmp / 'harness.c'), str(tmp / 'shim.c'), '-o', str(exe)], check=True)
+        subprocess.run(['gcc', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-builtin', '-DXII_AMD64', '-I' + str(ROOT),
+                        str(tmp / 'host.c'), str(ROOT / 'user/img2ppm.c'), str(ROOT / 'user/rt.c'), '-o', str(exe)], check=True)
         base = Image.new('RGB', (13, 7))
         for y in range(7):
             for x in range(13):
@@ -202,11 +125,34 @@ def main():
         jpeg_case('j420', base, '13x7', 2, (12, 60))
         jpeg_case('jgray', base.convert('L'), '13x7', tol=(1, 3))
         jpeg_case('jodd', base.resize((37, 23)), '37x23', 0)
-        prog = tmp / 'prog.jpg'
-        base.save(prog, quality=92, progressive=True)
-        r = subprocess.run([str(exe), str(prog), str(tmp / 'p.ppm')], capture_output=True)
-        assert r.returncode == 1 and b'progressive' in r.stderr, r.stderr
-        print('progressive jpeg rejected PASS')
+        photo = Image.effect_noise((143, 77), 60).convert('RGB').resize((286, 154), Image.Resampling.BICUBIC)
+        for name, im, sub, tol in (('p444', base.resize((61, 45)), 0, (2, 10)), ('p420', base.resize((61, 45)), 2, (12, 80)), ('pgray', photo.convert('L'), None, (2, 10)), ('pphoto', photo, 0, (2, 10))):
+            src = tmp / (name + '.jpg')
+            im.save(src, quality=90, progressive=True, **({} if sub is None else {'subsampling': sub}))
+            assert b'\xff\xc2' in src.read_bytes()
+            out = tmp / (name + '.ppm')
+            subprocess.run([str(exe), str(src), str(out)], check=True)
+            w, h, data = read_ppm(out)
+            ref = Image.open(src).convert('RGB').tobytes()
+            diffs = [abs(a - b) for a, b in zip(data, ref)]
+            assert (w, h) == im.size and sum(diffs) / len(diffs) < tol[0] and max(diffs) < tol[1], (name, w, h, max(diffs))
+        whole = (tmp / 'p420.jpg').read_bytes()
+        for i in range(400):
+            broken = bytearray(whole[:len(whole) if i & 1 else i * 37 % len(whole)])
+            if i & 1:
+                broken[i * 7919 % len(broken)] ^= 1 << i % 8
+                broken[i * 31 % len(broken)] ^= 1 << i % 7
+            (tmp / 'broken.jpg').write_bytes(broken)
+            r = subprocess.run([str(exe), '-m', '64x64', str(tmp / 'broken.jpg'), str(tmp / 'x.ppm')], capture_output=True)
+            assert r.returncode in (0, 1), (i, r)
+        print('progressive and damaged jpeg PASS')
+        big = tmp / 'big.png'
+        Image.linear_gradient('L').resize((5000, 1200)).convert('RGB').save(big)
+        for option, size, want in ((None, None, (5000, 1200)), ('-m', '1000x1000', (1000, 240)), ('-c', '1000x600', (2500, 600)), ('-m', '9000x9000', (5000, 1200)), ('-s', '33x700', (33, 700))):
+            r = subprocess.run([str(exe)] + ([option, size] if option else []) + [str(big), '-'], check=True, capture_output=True)
+            head, dims, depth, data = r.stdout.split(b'\n', 3)
+            assert (head, dims, depth, len(data)) == (b'P6', b'%d %d' % want, b'255', want[0] * want[1] * 3), (option, dims)
+        print('large pictures, shrinking and standard output PASS')
         wide = Image.effect_noise((90, 61), 90).convert('RGB').quantize(200)
         gif = tmp / 'case.gif'
         def gif_case(name, want):

@@ -2,21 +2,6 @@
 #include "netabi.h"
 static void ncopy(void *vd,const void *vs,int n){char*d=vd;const char*s=vs;while(n--)*d++=*s++;}
 static char *nfind(const char*s,const char*t){for(;*s;s++){const char*a=s,*b=t;while(*a&&*b&&*a==*b)a++,b++;if(!*b)return (char*)s;}return 0;}
-static char *ncopystr(char*d,const char*s){char*r=d;while((*d++=*s++));return r;}
-static int get(const char *p, char *s, int n)
-{
-	int f = open(p, RD);
-	if (f < 0)
-		return -1;
-	int r = read(f, s, n - 1);
-	close(f);
-	if (r >= 0) {
-		if (r && s[r - 1] == '\n')
-			r--;
-		s[r] = 0;
-	}
-	return r;
-}
 
 static int set(const char *p, const char *s)
 {
@@ -166,10 +151,10 @@ static int resolve(const char *name, const char *server, char *result)
 	const char *port = "53";
 	if (!server) {
 		uchar answer[4];
-		uint args[5]={2,0,0,0,0};
+		syscall_arg args[5]={2,0,0,0,0};
 		int fd=S(SOCKETCALL,NS_SOCKET,2,args);
 		if(fd<0)return -1;
-		args[0]=(uint)name;args[1]=(uint)answer;
+		args[0]=(syscall_arg)name;args[1]=(syscall_arg)answer;
 		int r=S(SOCKETCALL,NS_RESOLVE,fd,args);close(fd);
 		if(r<0)return -1;
 		address_text(result,answer);return 0;
@@ -260,16 +245,16 @@ static int resolve(const char *name, const char *server, char *result)
 
 #define CMD(x) static int __attribute__((unused)) u_##x(int ac,char**av)
 static int failure(const char*s,int rc){put(2,s);put(2,"\n");return rc;}
-static int address(char*ip,char**mask){if(get("/net/ip",ip,64)<0)return -1;char*p=ip;while(*p&&*p!=' ')p++;if(!*p)return -1;*p++=0;*mask=p;return 0;}
-static int device(const char*name,char*type){char dir[64],p[96];for(const char*s=name;*s;s++)if(*s=='/')return -1;return join(dir,64,"/net",name)||join(p,96,dir,"type")?-1:get(p,type,24);}
+static int address(char*ip,char**mask){if(readtext("/net/ip",ip,64)<0)return -1;char*p=ip;while(*p&&*p!=' ')p++;if(!*p)return -1;*p++=0;*mask=p;return 0;}
+static int device(const char*name,char*type){char dir[64],p[96];for(const char*s=name;*s;s++)if(*s=='/')return -1;return join(dir,64,"/net",name)||join(p,96,dir,"type")?-1:readtext(p,type,24);}
 static int listif(int wireless){int f=open("/net",RD),count=0;struct dirent d;while(f>=0&&readdir(f,&d)>0){char t[24];if(device(d.name,t)<0||(wireless&&!eq(t,"wireless")))continue;put(1,d.name);put(1," ");put(1,t);put(1,"\n");count++;}if(f>=0)close(f);return count;}
 CMD(ifconfig){
  if(ac==2&&eq(av[1],"-l")){listif(0);return 0;}
  const char*name="ether0";if(ac==2||ac==4){name=av[1];char t[24];if(device(name,t)<0)return failure("ifconfig: unknown interface",1);av++;ac--;}
  char dir[64],path[80],ip[64],mac[32],state[64];if(join(dir,64,"/net",name))return 1;
- if(ac==1){join(path,80,dir,"addr");if(get(path,mac,32)<0)goto unavailable;
- join(path,80,dir,"ip");if(get(path,ip,64)<0)goto unavailable;char*mask=ip;while(*mask&&*mask!=' ')mask++;if(!*mask)goto unavailable;*mask++=0;
- join(path,80,dir,"status");if(get(path,state,64)<0)goto unavailable;
+ if(ac==1){join(path,80,dir,"addr");if(readtext(path,mac,32)<0)goto unavailable;
+ join(path,80,dir,"ip");if(readtext(path,ip,64)<0)goto unavailable;char*mask=ip;while(*mask&&*mask!=' ')mask++;if(!*mask)goto unavailable;*mask++=0;
+ join(path,80,dir,"status");if(readtext(path,state,64)<0)goto unavailable;
  put(1,name);put(1,"\n  ether ");put(1,mac);put(1,"\n  inet ");put(1,ip);put(1," netmask ");put(1,mask);put(1,"\n  ");put(1,state);put(1,"\n");return 0;}
  if(ac!=3)return failure("usage: ifconfig [interface] [address mask | dns resolver]",2);
  if(eq(av[1],"dns")){join(path,80,dir,"dns");if(set(path,av[2]))goto unavailable;return 0;}
@@ -277,7 +262,7 @@ CMD(ifconfig){
 unavailable:return failure("ifconfig: invalid configuration or interface unavailable",1);
 }
 CMD(route){
- if(ac==2&&eq(av[1],"-n")){char ip[64],*mask,gw[32];if(address(ip,&mask)||get("/net/route",gw,32)<0)return failure("route: interface unavailable",1);
+ if(ac==2&&eq(av[1],"-n")){char ip[64],*mask,gw[32];if(address(ip,&mask)||readtext("/net/route",gw,32)<0)return failure("route: interface unavailable",1);
  put(1,"Destination Gateway Netmask Interface\n");if(!eq(gw,"0.0.0.0")){put(1,"0.0.0.0 ");put(1,gw);put(1," 0.0.0.0 ether0\n");}
  if(!eq(ip,"0.0.0.0")){char*q=ip,*m=mask;for(int i=0;i<4;i++){uint a=0,b=0;while(*q>='0'&&*q<='9')a=a*10+*q++-'0';while(*m>='0'&&*m<='9')b=b*10+*m++-'0';number(1,a&b);if(i<3){put(1,".");q++;m++;}}put(1," 0.0.0.0 ");put(1,mask);put(1," ether0\n");}return 0;}
  if(ac==1)return show("/net/route")?failure("route: interface unavailable",1):0;if(ac!=2||!ipstr(av[1]))return failure("usage: route [-n | gateway]",2);return set("/net/route",av[1])?failure("route: cannot set gateway",1):0;
@@ -296,13 +281,15 @@ CMD(dhclient){
  if(device(name,type)<0||join(dir,64,"/net",name)||join(path,80,dir,"ip")||join(state,80,dir,"status"))return failure("dhclient: unknown interface",1);
  if(set(path,release?"release":"dhcp"))return failure("dhclient: configuration failed",1);
  if(release)return 0;
- for(int i=0;i<120;i++){char status[64],ip[64];if(get(state,status,64)>0&&eq(status,"link up\nlease bound")&&get(path,ip,64)>0){put(1,ip);put(1,"\n");return 0;}S(SLEEP,10,0,0);}return failure("dhclient: lease timeout",1);
+ for(int i=0;i<120;i++){char status[64],ip[64];if(readtext(state,status,64)>0&&eq(status,"link up\nlease bound")&&readtext(path,ip,64)>0){put(1,ip);put(1,"\n");return 0;}S(SLEEP,10,0,0);}return failure("dhclient: lease timeout",1);
 }
 CMD(host)
 {
 	char ip[16];
-	if (ac < 2 || ac > 3 || resolve(av[1], ac == 3 ? av[2] : 0, ip) < 0)
-		return 1;
+	if (ac < 2 || ac > 3)
+		return failure("usage: host name [resolver]", 2);
+	if (resolve(av[1], ac == 3 ? av[2] : 0, ip) < 0)
+		return failure("host: cannot resolve host", 1);
 	put(1, ip);
 	put(1, "\n");
 	return 0;
@@ -317,7 +304,7 @@ CMD(ping){
  uchar payload[56]={0},reply[64];int sent=0,received=0;
  for(int i=0;i<count;i++){if(i)S(SLEEP,100,0,0);if(write(c.fd,payload,sizeof(payload))!=sizeof(payload)){failure("ping: send failed",1);break;}sent++;int n=read(c.fd,reply,sizeof(reply));
  if(n<8){failure("ping: no echo reply",1);continue;}received++;number(1,n);put(1," bytes from ");put(1,ip);put(1," icmp_seq=");number(1,u16(reply+6));
- char state[80];if(get(c.status,state,80)>0){char*p=state;while(*p){char*line=p;while(*p&&*p!='\n')p++;if(*p)*p++=0;if(line[0]=='t'&&len(line)>4){put(1," ttl=");put(1,line+4);}else if(line[0]=='r'&&len(line)>10){int t=integer(line+10);put(1,t?" time=":" time<");number(1,t?t*10:10);put(1," ms");}}}put(1,"\n");}
+ char state[80];if(readtext(c.status,state,80)>0){char*p=state;while(*p){char*line=p;while(*p&&*p!='\n')p++;if(*p)*p++=0;if(line[0]=='t'&&len(line)>4){put(1," ttl=");put(1,line+4);}else if(line[0]=='r'&&len(line)>10){int t=integer(line+10);put(1,t?" time=":" time<");number(1,t?t*10:10);put(1," ms");}}}put(1,"\n");}
  done(&c);number(1,sent);put(1," packets transmitted, ");number(1,received);put(1," received");if(sent){put(1,", ");number(1,100*(sent-received)/sent);put(1,"% packet loss");}put(1,"\n");return !received;
 }
 CMD(nc)
@@ -492,13 +479,13 @@ CMD(httpget)
   }
   if(!host[0])return failure("httpget: empty host",2);
   char *colon=0;for(char *p=host;*p;p++)if(*p==':')colon=p;
-  ncopystr(port,"80");
+  copystr(port,sizeof(port),"80");
   if(colon){*colon++=0;if(httpnumber(colon,&i)<0||i==0||i>65535)return failure("httpget: invalid port",2);decimal(port,i);}
   s=url+7;while(*s&&*s!='/'&&*s!='?'&&*s!='#')s++;
   if(*s=='#')return failure("httpget: invalid fragment",2);
   if(*s=='?'){if(join(path,sizeof(path),"/",s))return failure("httpget: URL too long",2);}
   else if(*s){if(urlcopy(path,sizeof(path),s)<0)return failure("httpget: URL too long",2);}
-  else ncopystr(path,"/");
+  else copystr(path,sizeof(path),"/");
   location[0]=0;
   if(resolve(host,0,ip)){put(2,"httpget: DNS lookup failed: ");put(2,host);put(2,"\n");return 1;}
   struct chan c;if(dial(&c,"tcp",ip,port))return failure("httpget: connection failed",1);
@@ -513,7 +500,7 @@ CMD(httpget)
    if(file)S(UNLINK,temp,0,0);
    if(redirects==5)return failure("httpget: redirect limit exceeded",1);
    if(httpredirect(next,sizeof(next),url,location)<0)return failure("httpget: invalid redirect location",1);
-   ncopystr(url,next);continue;
+   copystr(url,sizeof(url),next);continue;
   }
   if(r<0){if(file)S(UNLINK,temp,0,0);if(r<=-400){put(2,"httpget: HTTP status ");number(2,-r);put(2,"\n");return 1;}return failure("httpget: invalid or interrupted response",1);}
   if(file&&S(RENAME,temp,file,0)<0){S(UNLINK,temp,0,0);return failure("httpget: cannot install output file",1);}

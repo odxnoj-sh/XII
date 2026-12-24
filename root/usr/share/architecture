@@ -1,5 +1,33 @@
 XII 0.1 / ABI 84
 
+x86_64
+
+GRUB loads the 64-bit kernel from BIOS or UEFI, from the CD or from a GPT
+disk written by setup-xii. Kernel text is read-only and data is not
+executable. Each process has its own address space, a stack that grows on
+demand up to 2 MiB and its own FPU and SSE state. ELF64 programs enter the
+kernel with the syscall instruction. All processors run processes; one lock
+covers the kernel, so programs run in parallel and system calls do not.
+
+The live root is a MINIX V3 image in memory that grows into half of the
+free memory. An installed root on an IDE, AHCI or NVMe disk replaces it;
+changes go through a redo journal and reach the disk when a program ends or
+within a fifth of a second, or at once after sync or fsync. A power cut
+leaves whole changes only. A generator keyed from RDRAND and interrupt
+timing feeds /dev/random, /dev/urandom, TLS and SSH. KCC is TinyCC with
+Picolibc; it links static ELF64 programs. The console draws colours on the
+framebuffer and on a serial line at once.
+
+Wired gigabit and Intel wireless cards use the OpenBSD drivers em, re and
+iwm, unmodified, on a small compatibility layer in port/bsd. Up to four cards
+are used, one at a time: the first with a link, wired before wireless. init
+runs /etc/rc, which turns the radio on and asks for an address.
+
+/bin/sh is oksh. Networking, audio, the window manager, the browser and cpkg
+are built from the same sources as the i686 system.
+
+i686
+
 BIOS CD or MBR disk boot loads the i686 protected-mode kernel. E820
 physical memory discovery, 4 KiB pages, supervisor-only kernel mappings
 and private ring-3 address spaces isolate native ELF32 processes.

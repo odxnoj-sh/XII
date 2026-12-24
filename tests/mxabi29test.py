@@ -14,7 +14,7 @@ def main():
     names=['READ']+[n.strip() for n in re.search(r'enum\s*\{\s*READ\s*=\s*1,(.*?)NSYS\s*\}',(R/'abi.h').read_text(),re.S)[1].split(',') if n.strip()]
     assert names[:29]==OLD and names[:74]==BASE74 and len(names)==85 and len(set(names))==85
     assert names[29:32]==['FSTAT','READDIRX','DIRREWIND'] and names[73:]==['ATOP','GETPRIO','SETPRIO','CPUTIME','UTIMENS','FUTIMENS','CHROOT','MKFIFO','HOSTNAME','SOCKETCALL','GETENTROPY','INSTALL']
-    table=re.search(r'const char \*sysnames\[NSYS\]\s*=\s*\{(.*?)\};',(R/'kernel/info.c').read_text(),re.S)[1]
+    table=re.search(r'const char \*sysnames\[NSYS\]\s*=\s*\{(.*?)\};',(R/'kernel/trace.c').read_text(),re.S)[1]
     assert re.findall(r'"([^"]*)"',table)==['']+[n.lower() for n in names]
     sdk=R/'libc/include'
     for p in sdk.rglob('*.h'):

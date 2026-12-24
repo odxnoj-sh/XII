@@ -78,16 +78,16 @@ def keyboard():
     ppm=Path(tmp)/'vga.ppm'
     g.qmp('screendump',{'filename':str(ppm)})
     magic,dimensions,depth,pixels=ppm.read_bytes().split(b'\n',3)
-    expect((magic,dimensions,depth),(b'P6',b'720 400',b'255'))
-    glyphs=Path('build/consolefont').read_bytes()
-    assert len(glyphs)==95*16, 'invalid built VGA console bitmap'
+    expect((magic,dimensions,depth),(b'P6',b'960 550',b'255'))
+    glyphs=Path('build/gallant').read_bytes()
     for col,ch in enumerate('echo vga',2):
-        for y in range(16):
+        for y in range(22):
             row=0
-            for x in range(8):
-                i=3*((32+y)*720+col*9+x)
+            for x in range(12):
+                i=3*((44+y)*960+col*12+x)
                 row=(row<<1)|bool(max(pixels[i:i+3]))
-            expect(row,glyphs[(ord(ch)-32)*16+y])
+            at=((ord(ch)-32)*22+y)*2
+            expect(row<<4,int.from_bytes(glyphs[at:at+2],'big'))
 def timing(vm):
     start=time.monotonic()
     expect(vm.cmd('sleep 1'),'')
@@ -128,10 +128,10 @@ def installed_bin_names():
     return set(names)
 
 def namespace():
-    for path,names in [('/',('bin','dev','etc','home','kern','proc','tmp','usr','var')),('/var',('cache','db','log','run')),('/bin',installed_bin_names()),('/dev',('cons','null','zero','kbd','serial','fb','mouse','vga','pts')),('/kern',('arch','boot','cpu','devices','files','frames','hostname','interrupts','memory','scheduler','storage','syscalls','trace','tracectl','uptime','version','power','rtc','heap','identity','limits','network','tracesummary','pci'))]:
+    for path,names in [('/',('bin','dev','etc','home','kern','proc','tmp','usr','var')),('/var',('cache','db','log','run')),('/bin',installed_bin_names()),('/dev',('cons','null','zero','kbd','serial','fb','mouse','vga','pts')),('/kern',('arch','boot','cpu','devices','files','frames','hostname','interrupts','memory','scheduler','storage','syscalls','trace','tracectl','uptime','version','power','rtc','heap','identity','limits','network','tracesummary','pci','partitions'))]:
         expect(set(g.cmd('ls '+path).splitlines()),set(names))
     procs=g.cmd('ls /proc').splitlines()
-    assert '1' in procs and '2' in procs and len(procs)==3
+    assert '1' in procs and len(procs)==3 and all(p.isdigit() for p in procs),procs
 def inspect():
     for f,keys in {'cpu':['vendor ','signature '],'memory':['reserved ','allocated ','free '],'uptime':['ticks ','hz 100'],'scheduler':['switches '],'interrupts':['irq0 '],'syscalls':['read ','exec '],'files':['open_files '],'devices':['kbd i8042'],'boot':['e820_entries '],'storage':['state absent']}.items():
         includes(g.cmd('cat /kern/'+f),*keys)
@@ -187,29 +187,29 @@ def fetch():
     for i in range(acount):
         glyph=blob[4+40*i:44+40*i]
         if glyph[:4] in (b'\x59\xfe\0\0',b'\x5a\xfe\0\0'):assert any(glyph[8::2]) and not any(glyph[9::2])
-    consolefont=Path('build/consolefont').read_bytes()
-    pat={bytes(16):' '};leftpat={};rightpat={}
-    for c in range(32,127):pat[consolefont[(c-32)*16:(c-32)*16+16]]=chr(c)
+    gallant=Path('build/gallant').read_bytes()
+    shape=lambda n:gallant[n*44:n*44+44]
+    pat={bytes(44):' '};leftpat={};rightpat={}
+    for c in range(32,127):pat[shape(c-32)]=chr(c)
     for i in range(acount):
-        cp,w_=struct.unpack('<IB',blob[4+i*40:4+i*40+5]);bits=blob[4+i*40+8:4+i*40+40]
-        left=bytes(bits[y*2] for y in range(16));right=bytes(bits[y*2+1] for y in range(16))
+        cp,w_=struct.unpack('<IB',blob[4+i*40:4+i*40+5]);left=shape(95+i*2);right=shape(96+i*2)
         if w_==2:leftpat.setdefault(left,[]).append(chr(cp));rightpat.setdefault(right,[]).append(chr(cp))
         else:pat[left]=chr(cp)
     def screenbands():
         ppm=Path(tmp)/'fetch.ppm';g.qmp('screendump',{'filename':str(ppm)})
         magic,dims,depth,pixels=ppm.read_bytes().split(b'\n',3)
-        expect((magic,dims,depth),(b'P6',b'720 400',b'255'))
+        expect((magic,dims,depth),(b'P6',b'960 550',b'255'))
         def cellpat(y0,c):
             rows=bytearray()
-            for y in range(16):
+            for y in range(22):
                 row=0
-                for x in range(8):
-                    i2=3*((y0+y)*720+c*9+x);row=(row<<1)|bool(max(pixels[i2:i2+3]))
-                rows.append(row)
+                for x in range(12):
+                    i2=3*((y0+y)*960+c*12+x);row=(row<<1)|bool(max(pixels[i2:i2+3]))
+                rows+=(row<<4).to_bytes(2,'big')
             return bytes(rows)
         out=[]
         for r in range(25):
-            y0=r*16;dec={};col=0
+            y0=r*22;dec={};col=0
             while col<80:
                 key=cellpat(y0,col);token=None;adv=1
                 if key in leftpat and col+1<80:
@@ -234,7 +234,7 @@ def fetch():
     assert findin(screenbands(),[(0,'A'),(1,'／'),(3,'､'),(4,'Z')])
     accented="ÀÉÎÖÜ àèêë áàâä íìîï óòôö úùûü ñç"
     assert viafile(accented.encode('utf-8'))==accented+'\n'
-    assert findin(screenbands(),wantfor(accented)),'Latin-1 accented glyphs not rendered on VGA console'
+    assert findin(screenbands(),wantfor(accented)),'Latin-1 accented glyphs not rendered on the console'
     viafile(b'X\xffY');viafile(b'X\xe3\x81Y')
     assert len(findin(screenbands(),[(0,'X'),(1,'Y')]))>=2
     viafile(b'x'*79+"／END".encode('utf-8'))
@@ -242,7 +242,7 @@ def fetch():
     assert wrapped and xs and xs[0]+1==wrapped[0],(wrapped,xs)
     g.cmd('seq 1 30');viafile("MARK／".encode('utf-8'))
     screen=screenbands();marker=findin(screen,wantfor('MARK／'));thirties=findin(screen,wantfor('30'))
-    assert marker and thirties and marker[0]==thirties[0]+3,(marker,thirties)
+    assert thirties and marker==[thirties[0]+2,thirties[0]+4],(marker,thirties)
     assert not findin(screen,wantfor(' '+logo_lines[1]))
     g.cmd('echo BEFORECLEAR');g.cmd('clear');g.cmd('echo AFTERCLEAR')
     screen=screenbands()
@@ -257,6 +257,7 @@ def core_stress():
     expect(g.cmd('rm -rf /tmp/clean; echo $?; test -e /tmp/clean; echo $?; rm -f /tmp/absent; echo $?'),'0\n1\n0\n')
     expect(g.cmd('echo first >/tmp/src; echo second >/tmp/dst; cp /tmp/src /tmp/dst; cat /tmp/dst; rm /tmp/src /tmp/dst'),'first\n')
     includes(g.cmd('rm -rf /; echo $?; test -d /bin; echo $?'),'1\n0\n')
+    expect(g.cmd('mkdir /tmp/keep /tmp/links; echo kept >/tmp/keep/f; ln -s /tmp/keep /tmp/links/dir; ln -s nowhere /tmp/links/dead; ls /tmp/links; rm -r /tmp/links; echo $?; cat /tmp/keep/f; rm -r /tmp/keep; test -e /tmp/links; echo $?'),'dir\ndead\n0\nkept\n1\n')
 
     def pages():
         return int(dict(line.split() for line in g.cmd('cat /kern/files').splitlines())['regular_ram_pages'])
@@ -284,11 +285,11 @@ def text():
 
 
 
-    files=' '.join(f'/tmp/tee2-{i}' for i in range(40))
+    files=' '.join(f'/tmp/tee2-{i}' for i in range(72))
     out=g.cmd(f"printf 'payload\\n' | tee {files}; echo $?; cat /tmp/tee2-0")
-    includes(out,'tee: open /tmp/tee2-29: Too many open files\n',
-                'tee: open /tmp/tee2-39: Too many open files\n')
-    if 'tee: open /tmp/tee2-0:' in out or 'tee: open /tmp/tee2-28:' in out:
+    includes(out,'tee: open /tmp/tee2-61: Too many open files\n',
+                'tee: open /tmp/tee2-71: Too many open files\n')
+    if 'tee: open /tmp/tee2-0:' in out or 'tee: open /tmp/tee2-60:' in out:
         raise AssertionError(f'early tee descriptor failed: {out!r}')
     if not out.endswith('payload\n1\npayload\n'):
         raise AssertionError(f'missing tee payload/status/content: {out!r}')
@@ -397,8 +398,8 @@ def accounts():
     with disk.open('wb') as f:f.truncate(16*1024*1024)
     with Guest(tmp,32,disk,timeout=60) as vm:
         expect(vm.prompt(),'')
-        includes(vm.cmd("printf 'testbox\\nrootpw\\nrootpw\\ny\\nalice\\nsecret\\nsecret\\ny\\ny\\ny\\n' | setup-xii --wizard"),
-                 'XII installed to the first IDE disk.\nReboot to start the installed system.\n')
+        includes(vm.cmd("printf '\\ntestbox\\nrootpw\\nrootpw\\ny\\nalice\\nsecret\\nsecret\\ny\\ny\\nn\\nn\\n4\\n\\ny\\n' | setup-xii --wizard"),
+                 'XII installed to disk 1.\nTake out the CD or USB stick and reboot to start it.\n')
     with Guest(tmp,32,disk,diskboot=True,timeout=60) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('cat /etc/hostname'),'testbox\n')
@@ -406,6 +407,7 @@ def accounts():
         includes(vm.cmd('cat /etc/passwd'),'alice:x:1000:1000:alice:/home/alice:/bin/sh\n')
         includes(vm.cmd('cat /etc/group'),'alice:x:1000:\n')
         includes(vm.cmd('cat /etc/may.conf'),'permit alice\n')
+        includes(vm.cmd('cat /etc/wm.conf'),'autostart = no\nlogin = no\nresolution = 1280x720\nwallpaper = weave\n')
         includes(vm.cmd("su alice -c 'id; whoami'"),'uid 1000\n','user alice\n','alice\n')
         includes(vm.cmd("su alice -c 'printf \"wrong\\n\" | may id; echo st $?'"),'may: incorrect password\n','st 1\n')
         includes(vm.cmd("su alice -c 'printf \"secret\\n\" | may id; echo st $?'"),'euid 0\n','egid 0\n','st 0\n')
@@ -419,12 +421,14 @@ def live_install():
     with Guest(tmp,32,disk,timeout=60) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('test -e /bin/setup-xii; echo $?'),'0\n')
-        includes(vm.cmd("printf '\\n\\nn\\ny\\n' | setup-xii --wizard"),
-                 'XII installed to the first IDE disk.\nReboot to start the installed system.\n')
+        includes(vm.cmd("printf '\\n\\n\\nn\\nn\\n\\n\\ny\\n' | setup-xii --wizard"),
+                 'XII installed to disk 1.\nTake out the CD or USB stick and reboot to start it.\n')
         expect(vm.cmd('test -e /bin/setup-xii; echo $?'),'1\n')
     with disk.open('rb') as f:
         header=f.read(512)
         assert header[432:440]==b'MXDISK1\0' and header[510:512]==b'\x55\xaa'
+        kernel=Path('build/kernel.bin').read_bytes()
+        f.seek(5*512);assert f.read(len(kernel))==kernel,'installed kernel differs from the built one'
     with Guest(tmp,32,disk,diskboot=True,timeout=60) as vm:
         expect(vm.prompt(),'')
         expect(vm.cmd('test -e /bin/setup-xii; echo $?'),'1\n')
@@ -483,6 +487,7 @@ try:
             test('bounded recursive removal, copy replacement and directory rename',core_stress)
             cmdtest('ring 3, isolation faults, blocked pipe, preemption, process lifetime, frame reclamation, fd snapshots, kill and malformed ELF','check','CPL3 protection fork wait allocation reclamation snapshots descriptors preemption kill ELF validation passed\n')
             cmdtest('heap allocation, cross-page access and physical exhaustion rollback','check heap','heap and OOM rollback passed\n')
+            cmdtest('vfork without memory for a copy','check lend','vfork from a large program passed\n')
             cmdtest('stability: syscall boundaries, sparse gaps, FPU and segment context, 48 process cycles','check stable','syscall boundaries, memory rollback, sparse files, FPU and segment isolation passed\n')
             cmdtest('cp does not truncate destination if source is unreadable','echo saved >/tmp/keep; touch /tmp/noaccess; chmod 0 /tmp/noaccess; cp /tmp/noaccess /tmp/keep; echo $?; cat /tmp/keep; rm /tmp/keep /tmp/noaccess','cp: /tmp/noaccess: failed\n1\nsaved\n')
             test('one-second sleep, host monotonic lower bound',lambda:timing(g))

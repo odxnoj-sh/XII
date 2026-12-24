@@ -1,7 +1,5 @@
 
 
-
-
 #include <sys/utsname.h>
 #include <sys/time.h>
 #include <sys/times.h>
@@ -136,8 +134,8 @@ int getrlimit(int resource,struct rlimit *r)
     if(!r){errno=EINVAL;return -1;}
     rlim_t v=RLIM_INFINITY;
     switch(resource){
-    case RLIMIT_NOFILE:v=32;break;
-    case RLIMIT_NPROC:v=48;break;
+    case RLIMIT_NOFILE:v=OPEN_MAX;break;
+    case RLIMIT_NPROC:v=CHILD_MAX;break;
     case RLIMIT_STACK:v=65536;break;
     case RLIMIT_DATA:v=64UL*1024*1024;break;
     case RLIMIT_AS:v=64UL*1024*1024;break;
@@ -284,48 +282,6 @@ static void destroy(posix_tnode *n,void (*freefn)(void *))
 }
 void tdestroy(void *root,void (*freefn)(void *)){destroy((posix_tnode *)root,freefn);}
 
-
-
-
-static int logmask=0xff;
-static int logfd=-1,logoption,logfacility=LOG_USER;
-static char logident[64];
-static int logopen(void){if(logfd<0)logfd=open("/var/log/messages",O_WRONLY|O_CREAT|O_APPEND,0644);return logfd;}
-void openlog(const char *ident,int option,int facility){
-    logoption=option;logfacility=facility&LOG_FACMASK;
-    if(!logfacility)logfacility=LOG_USER;
-    strlcpy(logident,ident?ident:"",sizeof(logident));
-    if(option&LOG_NDELAY)logopen();
-}
-void closelog(void){if(logfd>=0){close(logfd);logfd=-1;}logident[0]=0;logoption=0;logfacility=LOG_USER;}
-int setlogmask(int mask){int old=logmask;if(mask)logmask=mask;return old;}
-static const char *levelname(int p){static const char *n[]={"emerg","alert","crit","err","warning","notice","info","debug"};return n[p&7];}
-static int logwrite(int fd,const char *p,int n){
-    while(n){ssize_t w=write(fd,p,n);if(w<0&&errno==EINTR)continue;if(w<=0){if(!w)errno=EIO;return -1;}p+=w;n-=w;}
-    return 0;
-}
-void vsyslog(int priority,const char *fmt,va_list ap)
-{
-    if((1<<(priority&7))&~logmask)return;
-    if(!(priority&LOG_FACMASK))priority|=logfacility;
-    char msg[512],tag[100],line[700];
-    int n=vsnprintf(msg,sizeof(msg),fmt,ap);if(n<0)return;
-    if(n>=(int)sizeof(msg))n=sizeof(msg)-1;
-    while(n>0&&msg[n-1]=='\n')msg[--n]=0;
-    if(logoption&LOG_PID)snprintf(tag,sizeof(tag),"%s[%d]",logident,getpid());
-    else strlcpy(tag,logident,sizeof(tag));
-    int k=snprintf(line,sizeof(line),"<%d>%s%s%s: %s\n",priority,levelname(priority),tag[0]?" ":"",tag,msg);
-    if(k<0)return;if(k>=(int)sizeof(line))k=sizeof(line)-1;
-    int fd=logopen();int saved=errno;
-    int bad=fd<0||logwrite(fd,line,k)<0;if(bad)saved=errno;
-    if((logoption&LOG_PERROR)||(bad&&(logoption&LOG_CONS)))logwrite(STDERR_FILENO,line,k);
-    if(bad)errno=saved;
-}
-void syslog(int priority,const char *fmt,...)
-{
-    va_list ap;va_start(ap,fmt);vsyslog(priority,fmt,ap);va_end(ap);
-}
-
 long long strtoimax(const char *s,char **e,int b){return strtoll(s,e,b);}
 unsigned long long strtoumax(const char *s,char **e,int b){return strtoull(s,e,b);}
 intmax_t imaxabs(intmax_t v){return v<0?-v:v;}
@@ -339,11 +295,11 @@ int fchown(int fd,uid_t u,gid_t g){
 long sysconf(int name)
 {
     switch(name){
-    case _SC_ARG_MAX:return 1536;
-    case _SC_CHILD_MAX:return 48;
+    case _SC_ARG_MAX:return ARG_MAX;
+    case _SC_CHILD_MAX:return CHILD_MAX;
     case _SC_CLK_TCK:return 100;
     case _SC_NGROUPS_MAX:return 16;
-    case _SC_OPEN_MAX:return 32;
+    case _SC_OPEN_MAX:return OPEN_MAX;
     case _SC_PAGESIZE:return 4096;
     case _SC_NPROCESSORS_CONF:case _SC_NPROCESSORS_ONLN:return 1;
     case _SC_HOST_NAME_MAX:return 64;
@@ -549,21 +505,6 @@ int system(const char *cmd)
     return st;
 }
 
-int daemon(int nochdir,int noclose)
-{
-    pid_t pid=fork();
-    if(pid<0)return -1;
-    if(pid)_exit(0);
-    if(setsid()<0)return -1;
-    if(!nochdir&&chdir("/")<0)return -1;
-    if(!noclose){
-        int fd=open("/dev/null",O_RDWR);
-        if(fd<0)return -1;
-        if(dup2(fd,0)<0||dup2(fd,1)<0||dup2(fd,2)<0){if(fd>2)close(fd);return -1;}
-        if(fd>2)close(fd);
-    }
-    return 0;
-}
 
 static const char *mx_months[]={"January","February","March","April","May","June",
     "July","August","September","October","November","December"};

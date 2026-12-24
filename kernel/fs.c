@@ -93,14 +93,14 @@ static void stamp(struct inode *n,uint mask)
     if(loading_times||!wall_valid||n->diskino)return;
     for(int j=0;j<3;j++)if(mask&(1u<<j))n->time[j]=wall;
 }
-#define NPTY 8
+#define NPTY 64
 struct ptyqueue { uint head, count; };
 struct pty { int node, master, sid, fg, eof; uint ready; struct ptyqueue q[2]; struct mxtermios term; struct mxwinsize win; };
 static struct pty ptys[NPTY];
 static int procroot, cons, ptsdir;
 const char *knames[] =
     { "version", "arch", "hostname", "boot", "cpu", "uptime", "memory", "frames", "scheduler",
-"interrupts", "syscalls", "devices", "files", "trace", "tracectl", "storage", "limits", "network", "identity", "tracesummary","rtc","power","heap","pci",0 };
+"interrupts", "syscalls", "devices", "files", "trace", "tracectl", "storage", "limits", "network", "identity", "tracesummary","rtc","power","heap","pci","partitions",0 };
 const char *pnames[] = { "status", "stat", "maps", "fd", "cmdline", 0 };
 
 static int entry(int dir, const char *s)
@@ -410,6 +410,10 @@ void fsinit(void)
 		panic("framebuffer device creation");
 	if (hasmouse && create(dev,"mouse",DEV,0400,7,0) < 0)
 		panic("mouse device creation");
+	if (hasaudio && create(dev,"audio",DEV,0666,9,0) < 0)
+		panic("audio device creation");
+	if (hasmic && create(dev,"mic",DEV,0400,10,0) < 0)
+		panic("microphone device creation");
 	for (int i = 0; knames[i]; i++)
         if (*knames[i])
 		if (create(kern, knames[i], INFO, (i == 13 || i == 14 || i == 21) ? 0600 : 0444, i, 0) < 0)
@@ -483,6 +487,7 @@ static int opened(int node, int flags)
 			struct inode *n = nodeat(node);
 			if(n->type==NET){f->slot=netopen(n->aux);if(f->slot==-1){f->refs=0;return -1;}}
 			if(n->type==DEV&&n->aux==6&&displayopen()<0){f->refs=0;return -1;}
+			if(n->type==DEV&&(n->aux==9||n->aux==10)){int r=n->aux==9?audioopen():micopen();if(r<0){f->refs=0;return r;}}
 			if (n->type == INFO && n->pid && cur->uid) {
                 int allowed=0;for(int j=0;j<NP;j++)if(procs[j].state && procs[j].pid==n->pid && procs[j].uid==cur->uid)allowed=1;
                 if(!allowed){f->refs=0;return -1;}
@@ -497,7 +502,7 @@ static int opened(int node, int flags)
 			}
 			n->refs++;
 			cur->fd[fd] = i;
-            cur->cloexec &= ~(1u<<fd);if(flags&CLOEXEC)cur->cloexec|=1u<<fd;
+            cur->cloexec &= ~(1ull<<fd);if(flags&CLOEXEC)cur->cloexec|=1ull<<fd;
 			return fd;
 		}
 	return -24;
@@ -530,7 +535,7 @@ static void shut(struct proc *p, int fd)
 	int k = p->fd[fd];
 	if (k < 0)
 		return;
-	p->fd[fd] = -1; p->cloexec &= ~(1u<<fd);
+	p->fd[fd] = -1; p->cloexec &= ~(1ull<<fd);
 	struct file *f = files + k;
 	if (!--f->refs) {
 		if (f->snap)
@@ -538,6 +543,8 @@ static void shut(struct proc *p, int fd)
 		if(NODE(f->node).type==SOCK)sockclose(f->slot);
 		if(NODE(f->node).type==NET)netclose(f->slot);
 		if(NODE(f->node).type==DEV&&NODE(f->node).aux==6)displayclose();
+		if(NODE(f->node).type==DEV&&NODE(f->node).aux==9)audioclose();
+		if(NODE(f->node).type==DEV&&NODE(f->node).aux==10)micclose();
 		if(NODE(f->node).type==DEV&&NODE(f->node).aux==3&&(f->flags&3)!=RD)kbdraw(0);
         if(NODE(f->node).type==PTY && f->slot==1){
             struct pty *p=ptys+NODE(f->node).aux;p->master=0;
@@ -608,7 +615,7 @@ void inherit(struct proc *p, struct proc *q)
 	}
 }
 
-void closeexec(struct proc *p){for(int i=0;i<NF;i++)if(p->cloexec&(1u<<i))shut(p,i);}
+void closeexec(struct proc *p){for(int i=0;i<NF;i++)if(p->cloexec&(1ull<<i))shut(p,i);}
 
 void closeall(struct proc *p)
 {
@@ -678,10 +685,6 @@ static int pipefd(uint a)
 
 
 
-#define TCANON 1u
-#define TECHO 2u
-#define TSIG 4u
-#define TTOSTOP 8u
 #define TQ 256
 static struct mxtermios term={0,0,0,0,{3,28,8,21,4,1,0,26},115200,115200};
 static uchar ttybuf[TQ];
@@ -728,7 +731,8 @@ static int ttyop(int op,uint fd,uint a,uint b)
     if(op!=TTYSET||b>2||!valid(a,sizeof(term),0))return -22;
     struct mxtermios next=*(struct mxtermios*)a;
     if(next.iflag||next.oflag||next.cflag||next.lflag&~15u||next.cc[5]!=1||next.cc[6]||next.ispeed!=115200||next.ospeed!=115200)return -22;
-    if(b==2||((term.lflag^next.lflag)&TCANON)){ttyclear();if(b==2)for(int j=0;j<TQ&&input(0)>=0;j++);}
+    if(b==2){ttyclear();for(int j=0;j<TQ&&input(0)>=0;j++);}
+    else if((term.lflag^next.lflag)&TCANON){ttyeof=0;ttyline=ttylen>ttypos;}
     term=next;wakeio();return 0;
 }
 
@@ -843,13 +847,21 @@ static int ptyevents(struct file *f,int events)
     if((f->flags&3)!=RD&&(events&MPOLLOUT)&&peer&&writable)out|=MPOLLOUT;
     return out;
 }
+static int ptyname(uint j,uint dst,uint cap)
+{
+    char path[16];struct buf b={path,0,15};
+    word(&b,"/dev/pts/");num(&b,j);path[b.n++]=0;
+    if(cap<(uint)b.n||!valid(dst,b.n,1))return -34;
+    memcpy((void*)dst,path,b.n);return 0;
+}
 static int ptyopen(uint addr,uint name,uint cap)
 {
-    if(!valid(addr,8,1)||(name&&(cap<11||!valid(name,11,1))))return -22;
+    if(!valid(addr,8,1))return -22;
 
-    if(name&&addr<name+11&&name<addr+8)return -22;
+    if(name&&addr<name+16&&name<addr+8)return -22;
     int j;for(j=0;j<NPTY&&ptys[j].node;j++);if(j==NPTY)return -24;
-    char tag[2]={'0'+j,0};
+    if(name&&ptyname(j,name,cap))return -22;
+    char tag[4]={0};struct buf b={tag,0,3};num(&b,j);
     int i=create(ptsdir,tag,PTY,0600,j,0);if(i<0)return -12;
     struct inode *n=nodeat(i);struct pty *p=ptys+j;p->node=i;p->master=1;
     n->uid=cur->uid;n->gid=cur->gid;p->term=term;p->term.iflag=p->term.oflag=p->term.cflag=p->term.lflag=0;p->term.cc[5]=1;p->term.cc[6]=0;
@@ -860,7 +872,6 @@ static int ptyopen(uint addr,uint name,uint cap)
     files[cur->fd[m]].slot=1;
     int s=opened(i,RW);if(s<0){shut(cur,m);return -24;}
     ((int*)addr)[0]=m;((int*)addr)[1]=s;
-    if(name){char path[]="/dev/pts/0";path[9]='0'+j;memcpy((void*)name,path,sizeof(path));}
     return 0;
 }
 static int ttynameop(uint fd,uint addr,uint cap)
@@ -869,8 +880,7 @@ static int ttynameop(uint fd,uint addr,uint cap)
     struct file *f=files+cur->fd[fd];struct inode*n=nodeat(f->node);
     if(f->node==cons){if(cap<10||!valid(addr,10,1))return -34;memcpy((void*)addr,"/dev/cons",10);return 0;}
     if(n->type!=PTY||f->slot||!ptys[n->aux].master)return -25;
-    if(cap<11||!valid(addr,11,1))return -34;
-    char path[]="/dev/pts/0";path[9]='0'+n->aux;memcpy((void*)addr,path,sizeof(path));return 0;
+    return ptyname(n->aux,addr,cap);
 }
 static int ptyctl(int op,uint fd,uint addr,uint arg)
 {
@@ -907,7 +917,8 @@ static int ptyctl(int op,uint fd,uint addr,uint arg)
     if((t.iflag&~7u)||(t.oflag&~3u)||t.cflag||(t.lflag&~63u)||t.ispeed!=115200||t.ospeed!=115200)return -22;
     if(!f->slot){int bg=ptybg(p,22);if(bg)return bg;}
     if(arg&&p->q[0].count&&p->master)return retry();
-    if(arg==2||((p->term.lflag^t.lflag)&TCANON)){p->q[1]=(struct ptyqueue){0,0};p->ready=p->eof=0;}
+    if(arg==2){p->q[1]=(struct ptyqueue){0,0};p->ready=p->eof=0;}
+    else if((p->term.lflag^t.lflag)&TCANON){p->ready=p->q[1].count;p->eof=0;}
     p->term=t;
 
     for(int i=0;i<NP;i++)if(procs[i].tty_read_active){int k=procs[i].tty_read_file;
@@ -960,6 +971,8 @@ static int transfer(struct file *f, int wr, char *d, uint size)
 		int id = n->aux;
 		if(id==6)return wr?displaywrite(d,size):displayread(d,size);
 		if(id==7)return wr?-1:mouseread(d,size);
+		if(id==9)return wr?audiowrite(d,size,f->flags&NONBLOCK):-1;
+		if(id==10)return wr?-1:micread(d,size,f->flags&NONBLOCK);
 		if(id==8){if(!wr||graphics)return -1;for(uint j=0;j<size;j++)vgaconsole(d[j]);return size;}
 		if (id == 5) {
             if(cur->uid)return -1;
@@ -1116,7 +1129,7 @@ void fsstats(struct buf *b)
 static int seekfile(struct file *f, int off, uint whence)
 {
     struct inode *n=nodeat(f->node);
-    if(n->type!=REG) return n->type==FIFO?-29:-1;
+    if(n->type!=REG) return n->type==DIR?-1:-29;
     int base;
     switch(whence) {case 0:base=0;break;case 1:base=f->pos;break;case 2:base=n->size;break;default:return -1;}
     if(off<0 ? 0u-(uint)off>(uint)base : (uint)off>PAGES*PAGE-(uint)base) return -1;
@@ -1289,9 +1302,9 @@ static int pollevents(int fd,int events)
     if (n->type==NET) return MPOLLERR;
     if (n->type==DEV && n->aux==4 && !serial_available) return MPOLLERR;
     if (rd && (events&MPOLLIN)) {
-        if (n->type!=DEV || (n->aux!=0&&n->aux!=3&&n->aux!=4&&n->aux!=7) || (n->aux==0?ttyready():inputready(n->aux))) out|=MPOLLIN;
+        if (n->type!=DEV || (n->aux!=0&&n->aux!=3&&n->aux!=4&&n->aux!=7&&n->aux!=10) || (n->aux==0?ttyready():n->aux==10?micready():inputready(n->aux))) out|=MPOLLIN;
     }
-    if (wr && (events&MPOLLOUT) && n->type!=DIR) out|=MPOLLOUT;
+    if (wr && (events&MPOLLOUT) && n->type!=DIR && (n->type!=DEV||n->aux!=9||audioready())) out|=MPOLLOUT;
     return out;
 }
 static int pollfiles(uint addr,uint count,int timeout)
@@ -1313,11 +1326,11 @@ static int filectl(uint fd,uint cmd,uint value)
     if(fd>=NF||cur->fd[fd]<0)return -9;
     struct file *f=files+cur->fd[fd];
     switch(cmd){
-    case 1:return !!(cur->cloexec&(1u<<fd));
-    case 2:if(value&~1u)return -22;cur->cloexec=(cur->cloexec&~(1u<<fd))|(value<<fd);return 0;
+    case 1:return !!(cur->cloexec&(1ull<<fd));
+    case 2:if(value&~1u)return -22;cur->cloexec=(cur->cloexec&~(1ull<<fd))|((unsigned long long)value<<fd);return 0;
     case 3:return f->flags&(3|APPEND|NONBLOCK);
     case 4:if(value&~(3u|APPEND|NONBLOCK))return -22;f->flags=(f->flags&~(APPEND|NONBLOCK))|(value&(APPEND|NONBLOCK));wakeio();return 0;
-    case 0:case 5:{if(value>=NF)return -22;int n=fdslot(value);if(n<0)return -24;cur->fd[n]=cur->fd[fd];f->refs++;cur->cloexec&=~(1u<<n);if(cmd==5)cur->cloexec|=1u<<n;return n;}
+    case 0:case 5:{if(value>=NF)return -22;int n=fdslot(value);if(n<0)return -24;cur->fd[n]=cur->fd[fd];f->refs++;cur->cloexec&=~(1ull<<n);if(cmd==5)cur->cloexec|=1ull<<n;return n;}
     default:return -22;
     }
 }
@@ -1359,7 +1372,7 @@ static int changeowner(int ino,uint uid,uint gid)
 {
     struct inode *n=nodeat(ino);
     if(n->diskino&&!diskwritable)return -30;
-    if(cur->uid || (n->type!=REG && n->type!=DIR && n->type!=LNK && n->type!=FIFO) || (n->type==DIR && reserved_tree(ino)))return -13;
+    if(cur->uid || (n->type!=REG && n->type!=DIR && n->type!=LNK && n->type!=FIFO && n->type!=DEV) || (n->type==DIR && reserved_tree(ino)))return -13;
     if((uid!=~0u && uid>2147483647u)||(gid!=~0u && gid>2147483647u))return -22;
     if(n->diskino)return diskmeta(ino,n->mode,uid==~0u?n->uid:uid,gid==~0u?n->gid:gid,0);
     if(uid!=~0u)n->uid=uid;
@@ -1451,6 +1464,8 @@ static int fsopat(int op, uint a, uint b, uint c,int base,int base2,uint flags)
  }
  if(n->type==PTY){int ev=ptyevents(f,b==RD?MPOLLIN:MPOLLOUT);return !!(ev&(MPOLLIN|MPOLLOUT|MPOLLHUP|MPOLLERR));}
  if(b==RD&&n->type==DEV&&(n->aux==0||n->aux==3||n->aux==4||n->aux==7))return n->aux==0?ttyready():inputready(n->aux);
+ if(n->type==DEV&&n->aux==9)return b==WR&&audioready();
+ if(n->type==DEV&&n->aux==10)return b==RD&&micready();
  return 1;}
  if(op==ISATTY){
   if(a>=NF||cur->fd[a]<0)return 0;

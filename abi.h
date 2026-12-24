@@ -38,7 +38,7 @@ struct mxat64 { int op,dirfd,dirfd2,reserved; unsigned long path,b,c,flags; };
 
 
 
-enum { MX_IGNCR=1, MX_ICRNL=2, MX_INLCR=4 };
+enum { MX_IGNCR=1, MX_ICRNL=2, MX_INLCR=4, MX_VTKEY=8 };
 enum { MX_OPOST=1, MX_ONLCR=2 };
 enum { MX_ECHONL=16, MX_NOFLSH=32 };
 enum { MX_SIGWINCH=28 };
@@ -77,6 +77,10 @@ struct mxwinsize { ushort rows, cols, xpixels, ypixels; };
 
 #define FB_PALETTE_MAGIC 0x50414c31u
 struct fbpalette { uint magic; uchar rgb[256][3]; };
+
+
+#define INSTALL_FREE 255u
+#define INSTALL_CHECK 256u
 
 
 enum { JOB_REGISTER, JOB_BEGIN, JOB_END, JOB_INTERRUPT, JOB_CLOSE };

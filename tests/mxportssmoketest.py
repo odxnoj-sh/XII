@@ -110,7 +110,7 @@ def main():
         for name in ('md5', 'sha1', 'sha224', 'sha256', 'sha384', 'sha512', 'sha512-224', 'sha512-256'):
             digest = hashlib.new(name.replace('-', '_'), b'one\ntwo\n').hexdigest()
             expect(f'sbase-{name}sum /tmp/sm; echo $?', f'{digest}  /tmp/sm\n0\n')
-        expect('sbase-getconf ARG_MAX; echo $?', '1536\n0\n')
+        expect('sbase-getconf ARG_MAX; echo $?', '32768\n0\n')
         expect('sbase-rev /tmp/sm; echo $?', 'eno\nowt\n0\n')
         contains('sbase-chmod 640 /tmp/missing; echo $?',
                  'stat /tmp/missing', 'No such file', '1\n')

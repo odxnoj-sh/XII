@@ -18,7 +18,7 @@ _start:
 	cmpl $0x36d76289,%eax
 	jne halt
 	mov %ebx,%esi
-	mov $stack_top,%esp
+	mov $boot_cpu+65536,%esp
 	mov $0x80000000,%eax
 	cpuid
 	cmp $0x80000001,%eax
@@ -75,7 +75,7 @@ long_entry:
 	mov %ax,%ds
 	mov %ax,%es
 	mov %ax,%ss
-	mov $stack_top,%esp
+	mov $boot_cpu+65536,%esp
 	xor %ebp,%ebp
 	mov %esi,%edi
 	call amd64_boot
@@ -83,8 +83,44 @@ long_entry:
 	hlt
 	jmp 4b
 
+.global ap_start, ap_flags, ap_end, ap_stack
+.code16
+ap_start:
+	cli
+	cld
+	mov %cs,%ax
+	mov %ax,%ds
+	mov $0x20,%eax
+	mov %eax,%cr4
+	mov $pml4,%eax
+	mov %eax,%cr3
+	mov $0xc0000080,%ecx
+	rdmsr
+	or ap_flags-ap_start,%eax
+	wrmsr
+	lgdtl ap_gdt-ap_start
+	mov $0x80010011,%eax
+	mov %eax,%cr0
+	ljmpl $8,$ap_long
+.balign 4
+ap_flags: .long 0
+ap_gdt:
+.short 55
+.long gdt
+ap_end:
+.code64
+ap_long:
+	mov $16,%ax
+	mov %ax,%ds
+	mov %ax,%es
+	mov %ax,%ss
+	mov ap_stack(%rip),%rsp
+	xor %ebp,%ebp
+	call ap_main
+
 .section .data
 .balign 8
+ap_stack: .quad 0
 .global gdt
 gdt:
 .quad 0,0x00af9a000000ffff,0x00cf92000000ffff
@@ -103,7 +139,4 @@ directories: .skip 16384
 window_pd: .skip 4096
 .global window_pt
 window_pt: .skip 4096
-.balign 16
-.skip 16384
-stack_top:
 .section .note.GNU-stack,"",@progbits

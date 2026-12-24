@@ -1,0 +1,22 @@
+--- a/emacs.c
++++ b/emacs.c
+@@ -1047,7 +1047,7 @@
+ 		}
+ #endif
+ 		if (!cleared)
+-			x_e_putc('\n');
++			shf_puts("\033[H\033[2J", shl_out);
+ 	}
+ 	else if (limit == -1)
+ 		x_e_putc('\n');
+--- a/main.c
++++ b/main.c
+@@ -332,7 +332,7 @@
+ 		/* Set PS1 if it isn't set */
+ 		if (!(vp->flag & ISSET)) {
+ 			/* setstr can't fail here */
+-			setstr(vp, "\\h\\$ ", KSH_RETURN_ERROR);
++			setstr(vp, "\\$ ", KSH_RETURN_ERROR);
+ 		}
+ 	}
+ 

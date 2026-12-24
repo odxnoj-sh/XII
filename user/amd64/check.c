@@ -13,6 +13,7 @@
 #include <grp.h>
 #include "../../libc/include/poll.h"
 #include <signal.h>
+#include <sys/time.h>
 #include <time.h>
 #include <locale.h>
 #include "../../libc/include/mxabi.h"
@@ -36,6 +37,66 @@ static int run_child(int (*test)(void))
 	if (!child) _exit(test());
 	return wait_success(child);
 }
+static long memory(const char *name)
+{
+	char text[512],*at;
+	int fd=open("/kern/memory",O_RDONLY),n=read(fd,text,sizeof(text)-1);
+	close(fd);
+	text[n<0 ? 0 : n]=0;
+	return (at=strstr(text,name)) ? atol(at+strlen(name)) : -1;
+}
+static int fork_share_test(void)
+{
+	enum { SIZE=8<<20 };
+	char *p=malloc(SIZE),c;
+	int gate[2];
+	if (!p || pipe(gate)) return 1;
+	memset(p,1,SIZE);
+	long full=memory("allocated ");
+	pid_t child=fork();
+	if (!child) {
+		close(gate[1]);
+		if (read(gate[0],&c,1)!=1) _exit(2);
+		for (int i=0;i<SIZE;i+=4096) if (p[i]!=1) _exit(3);
+		memset(p,3,SIZE);
+		_exit(0);
+	}
+	if (memory("allocated ")>full+(256<<10)) return 4;
+	memset(p,2,SIZE/2);
+	close(gate[0]);
+	if (write(gate[1],"x",1)!=1 || wait_success(child)) return 5;
+	for (int i=0;i<SIZE;i+=4096) if (p[i]!=(i<SIZE/2 ? 2 : 1)) return 6;
+	return close(gate[1]);
+}
+static int lend_test(void)
+{
+	long size=memory("free ")/10*6;
+	if (size>256<<20) size=256<<20;
+	char *p=malloc(size);
+	volatile int mine=1;
+	if (!p) return 1;
+	memset(p,1,size);
+	int tight=memory("free ")<size;
+	pid_t child=fork();
+	if (!child) _exit(0);
+	if (tight ? child!=-1 || errno!=ENOMEM : wait_success(child)) return 2;
+	long start=sys(MX_SYS_MONOTICKS,0,0,0);
+	child=vfork();
+	if (!child) {
+		mine=2;
+		sys(MX_SYS_SLEEP,10,0,0);
+		execl("/bin/true","true",NULL);
+		_exit(1);
+	}
+	if (wait_success(child) || mine!=1 || sys(MX_SYS_MONOTICKS,0,0,0)-start<10) return 3;
+	child=vfork();
+	if (!child) _exit(7);
+	int status;
+	if (waitpid(child,&status,0)!=child || WEXITSTATUS(status)!=7) return 4;
+	memset(p,2,size);
+	free(p);
+	return 0;
+}
 static int credential_drop_test(void)
 {
 	if (getuid()!=0 || geteuid()!=0 || getgid()!=0 || getegid()!=0 ||
@@ -54,12 +115,182 @@ static int credential_drop_test(void)
 	    setuid(101)!=-1 || errno!=EPERM || setgid(201)!=-1 || errno!=EPERM) return 8;
 	return 0;
 }
+static int failed(const char *what)
+{
+	printf("%s failed errno=%d\n",what,errno);
+	fflush(stdout);
+	return 1;
+}
 static int credential_exec_test(void)
 {
 	if (setegid(200) || seteuid(100)) return 1;
-	char *args[]={"check64","--credential-probe",0},*env[]={0};
-	execve("/bin/check64",args,env);
-	return 2;
+	char *args[]={"check","--credential-probe",0},*env[]={0};
+	execve("/bin/check",args,env);
+	return failed("credential exec");
+}
+static int group_test(void)
+{
+	gid_t set[2]={7,9},got[2]={0};
+	if (getgroups(0,got) || setgroups(2,set) || getgroups(1,got)!=-1 || errno!=EINVAL ||
+	    getgroups(2,got)!=2 || got[0]!=7 || got[1]!=9 || setgroups(17,set)!=-1 || errno!=EINVAL) return failed("groups");
+	if (seteuid(100) || setgroups(0,0)!=-1 || errno!=EPERM) return failed("unprivileged setgroups");
+	return 0;
+}
+static volatile int ticks,misaligned;
+__attribute__((naked)) static void on_tick(int sig)
+{
+	(void)sig;
+	asm volatile("lea 8(%rsp),%rax\n and $15,%eax\n or %eax,misaligned(%rip)\n incl ticks(%rip)\n ret");
+}
+static int timer_test(void)
+{
+	struct itimerval every={{0,10000},{0,10000}},off={{0,0},{0,0}},left;
+	if (signal(SIGALRM,on_tick)==SIG_ERR || setitimer(ITIMER_REAL,&every,0)) return failed("setitimer");
+	long broken=0;
+	while (ticks<10)
+		asm volatile("mov $0x5a5a5a5a,%%rax\n mov %%rax,-8(%%rsp)\n mov %%rax,-128(%%rsp)\n mov $20000,%%ecx\n"
+			"1: dec %%ecx\n jnz 1b\n cmp %%rax,-8(%%rsp)\n je 2f\n incq %0\n 2: cmp %%rax,-128(%%rsp)\n je 3f\n incq %0\n 3:"
+			: "+r"(broken) : : "rax","rcx","cc","memory");
+	for (int i=0;i<4;i++) {
+		unsigned long value=i&1 ? -4096UL : (unsigned long)&every,seen=value;
+		int until=ticks+3;
+		asm volatile("1: cmp %1,%0\n jne 2f\n cmp %3,%2\n jl 1b\n2:":"+a"(seen):"r"(value),"m"(ticks),"r"(until):"cc");
+		if (seen!=value) return failed("signal register");
+	}
+	if (setitimer(ITIMER_REAL,&off,&left) || left.it_interval.tv_usec!=10000 || broken || misaligned) return failed("signal frame");
+	puts("ELF64 interval timer and signal frame PASS");
+	return 0;
+}
+static int fragment_test(void)
+{
+	int a[2],b[2],status;
+	char c;
+	if (pipe(a) || pipe(b)) return failed("fragment pipes");
+	pid_t child=fork();
+	for (int i=0;i<1500;i++) {
+		if (!child && read(a[0],&c,1)!=1) _exit(1);
+		char *p=sbrk(4096);
+		if (p==(void *)-1) return failed("fragment memory");
+		*p=1;
+		if (write(child ? a[1] : b[1],"x",1)!=1 || (child && read(b[0],&c,1)!=1)) return failed("fragment turn");
+	}
+	if (!child) _exit(0);
+	if (waitpid(child,&status,0)!=child || status) return failed("fragment child");
+	puts("ELF64 fragmented memory PASS");
+	return 0;
+}
+static int random_test(void)
+{
+	static unsigned char data[4096],more[4096];
+	unsigned bits=0;
+	int fd=open("/dev/urandom",O_RDWR);
+	if (fd<0 || write(fd,"seed",4)!=4 || read(fd,data,4096)!=4096 || close(fd) ||
+	    (fd=open("/dev/random",O_RDONLY))<0 || read(fd,more,4096)!=4096 || close(fd)) return failed("random devices");
+	for (int i=0;i<4096;i++) bits+=__builtin_popcount(data[i]);
+	if (bits<16000 || bits>16768 || !memcmp(data,more,4096) || getentropy(data,257)!=-1) return failed("random data");
+	puts("ELF64 random devices PASS");
+	return 0;
+}
+static void at_exit(void) { printf("handler "); }
+static int exit_child(void)
+{
+	FILE *f=fopen("/tmp/exit-file","w");
+	int fd=open("/tmp/exit-out",O_WRONLY|O_CREAT|O_TRUNC,0600);
+	if (!f || fd<0 || dup2(fd,1)!=1 || atexit(at_exit)) return 1;
+	fprintf(f,"open");
+	fflush(0);
+	fprintf(f," file");
+	printf("main ");
+	exit(0);
+}
+static int exit_test(void)
+{
+	char text[32]={0},file[32]={0};
+	if (run_child(exit_child)) return failed("exit child");
+	int fd=open("/tmp/exit-out",O_RDONLY),fd2=open("/tmp/exit-file",O_RDONLY);
+	if (read(fd,text,31)<0 || read(fd2,file,31)<0 || close(fd) || close(fd2) ||
+	    unlink("/tmp/exit-out") || unlink("/tmp/exit-file")) return failed("exit files");
+	char *tail=strstr(text,"main handler ");
+	if (!tail || tail[13] || strcmp(file,"open file")) return failed("exit flush");
+	puts("ELF64 exit handlers and stream flush PASS");
+	return 0;
+}
+static int job_test(void)
+{
+	int status,sid=sys(MX_SYS_SETSID,0,0,0),pair[2];
+	if (sid!=getpid() || sys(MX_SYS_GETPGID,0,0,0)!=sid || sys(MX_SYS_SETPGID,0,0,0)!=-EPERM) return failed("setsid");
+	pid_t child=fork();
+	if (!child) for (;;) sys(MX_SYS_SLEEP,100,0,0);
+	if (child<0 || sys(MX_SYS_SETPGID,child,child,0) || sys(MX_SYS_GETPGID,child,0,0)!=child ||
+	    sys(MX_SYS_GETSID,child,0,0)!=sid || sys(MX_SYS_GETPGID,99999,0,0)!=-ESRCH) return failed("setpgid");
+	if (kill(-child,SIGTSTP) || waitpid(child,&status,WUNTRACED)!=child || !WIFSTOPPED(status) ||
+	    WSTOPSIG(status)!=SIGTSTP || waitpid(child,&status,WNOHANG)) return failed("stop");
+	if (kill(child,SIGCONT) || waitpid(-child,&status,WCONTINUED)!=child || !WIFCONTINUED(status)) return failed("continue");
+	if (kill(child,SIGSTOP) || kill(child,SIGKILL) || waitpid(child,&status,0)!=child ||
+	    !WIFSIGNALED(status) || WTERMSIG(status)!=SIGKILL) return failed("kill stopped");
+	if (pipe(pair) || close(pair[0])) return failed("pipe");
+	child=fork();
+	if (!child) { write(pair[1],"x",1); _exit(0); }
+	if (waitpid(child,&status,0)!=child || !WIFSIGNALED(status) || WTERMSIG(status)!=SIGPIPE) return failed("SIGPIPE");
+	child=fork();
+	if (!child) _exit(setuid(100) || kill(getppid(),SIGTERM)!=-1 || errno!=EPERM);
+	if (wait_success(child)) return failed("kill permission");
+	if (alarm(9) || alarm(0)!=9) return failed("alarm");
+	return 0;
+}
+static int priority_test(void)
+{
+	if (sys(MX_SYS_GETPRIO,0,0,0)!=20 || sys(MX_SYS_SETPRIO,0,0,5) || sys(MX_SYS_GETPRIO,0,0,0)!=25 ||
+	    seteuid(100) || sys(MX_SYS_SETPRIO,0,0,1)!=-EACCES || sys(MX_SYS_SETPRIO,0,0,50) ||
+	    sys(MX_SYS_GETPRIO,0,0,0)!=39) return failed("priority");
+	return 0;
+}
+static int fifo_test(void)
+{
+	const char *path="/tmp/.mx-fifo";
+	struct stat st; char byte=0;
+	umask(0);
+	if (sys(MX_SYS_MKFIFO,(long)path,0622,0) || sys(MX_SYS_MKFIFO,(long)path,0622,0)!=-EEXIST ||
+	    stat(path,&st) || !S_ISFIFO(st.st_mode) || (st.st_mode&0777)!=0622) return failed("mkfifo");
+	if (open(path,O_WRONLY|O_NONBLOCK)!=-1 || errno!=ENXIO) return failed("fifo without reader");
+	pid_t child=fork();
+	if (!child) {
+		int fd=open(path,O_WRONLY);
+		_exit(write(fd,"f",1)!=1 || close(fd));
+	}
+	int fd=open(path,O_RDONLY);
+	if (fd<0 || fstat(fd,&st) || !S_ISFIFO(st.st_mode) || read(fd,&byte,1)!=1 || byte!='f' ||
+	    read(fd,&byte,1) || close(fd) || wait_success(child)) return failed("fifo transfer");
+	if ((fd=open(path,O_RDWR))<0 || write(fd,"g",1)!=1 || unlink(path) || read(fd,&byte,1)!=1 || byte!='g' ||
+	    fstat(fd,&st) || st.st_nlink || close(fd)) return failed("unlinked fifo");
+	struct sigaction quick={0};
+	quick.sa_handler=handler;
+	if (sys(MX_SYS_MKFIFO,(long)path,0600,0) || sigaction(SIGUSR1,&quick,0)) return failed("fifo again");
+	child=fork();
+	if (!child) { sys(MX_SYS_SLEEP,3,0,0); _exit(kill(getppid(),SIGUSR1)); }
+	if (open(path,O_RDONLY)!=-1 || errno!=EINTR || wait_success(child) || unlink(path)) return failed("fifo open EINTR");
+	return 0;
+}
+static int chroot_test(void)
+{
+	char cwd[64]; struct stat st;
+	int up=open("/",O_RDONLY|O_DIRECTORY),fd;
+	if (up<0 || mkdir("/tmp/.mx-root",0755) || mkdir("/tmp/.mx-root/in",0755) ||
+	    (fd=open("/tmp/.mx-root/in/item",O_CREAT|O_WRONLY,0600))<0 || close(fd) ||
+	    symlink("/in/item","/tmp/.mx-root/link") || symlink("../../..","/tmp/.mx-root/up")) return failed("chroot setup");
+	pid_t child=fork();
+	if (!child) {
+		if (chdir("/tmp") || sys(MX_SYS_CHROOT,(long)"/tmp/.mx-root/in/item",0,0)!=-ENOTDIR ||
+		    sys(MX_SYS_CHROOT,(long)".mx-root",0,0) || !getcwd(cwd,sizeof(cwd)) || strcmp(cwd,"/")) _exit(failed("chroot"));
+		if (stat("/link",&st) || stat("../../in/item",&st) || stat("/up/in",&st) || stat("/bin",&st)!=-1 ||
+		    stat("/dev/null",&st)!=-1 || stat("/proc",&st)!=-1 || fchdir(up)!=-1) _exit(failed("chroot escape"));
+		if (chdir("in") || chdir("../../..") || !getcwd(cwd,sizeof(cwd)) || strcmp(cwd,"/")) _exit(failed("chroot cwd"));
+		_exit(seteuid(100) || sys(MX_SYS_CHROOT,(long)"/",0,0)!=-EPERM);
+	}
+	if (wait_success(child) || close(up)) return failed("chroot child");
+	if (unlink("/tmp/.mx-root/link") || unlink("/tmp/.mx-root/up") || unlink("/tmp/.mx-root/in/item") ||
+	    rmdir("/tmp/.mx-root/in") || rmdir("/tmp/.mx-root")) return failed("chroot cleanup");
+	return 0;
 }
 static int prepare_owned(const char *path,mode_t mode,uid_t uid,gid_t gid)
 {
@@ -72,7 +303,7 @@ static int prepare_owned(const char *path,mode_t mode,uid_t uid,gid_t gid)
 }
 static int prepare_exec_only(void)
 {
-	int src=open("/bin/check64",O_RDONLY);
+	int src=open("/bin/check",O_RDONLY);
 	int dst=open("/tmp/.mx-exec-only",O_CREAT|O_EXCL|O_WRONLY,0600);
 	if (src<0 || dst<0) return -1;
 	char data[1024]; ssize_t n;
@@ -83,7 +314,7 @@ static int prepare_exec_only(void)
 static int exec_only_test(void)
 {
 	if (setgid(401) || setuid(100)) return 1;
-	char *args[]={"check64","--exec-only-probe",0},*env[]={0};
+	char *args[]={"check","--exec-only-probe",0},*env[]={0};
 	execve("/tmp/.mx-exec-only",args,env);
 	return 2;
 }
@@ -373,38 +604,104 @@ static int nx_supported(void)
 	asm volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(0x80000001),"c"(0));
 	return !!(d&(1u<<20));
 }
+static unsigned deep(unsigned left)
+{
+	volatile unsigned char page[4000];
+	page[left%sizeof(page)]=left;
+	return left ? deep(left-1)+page[left%sizeof(page)] : 0;
+}
+static int stack_test(void)
+{
+	char path[100000];
+	int fd=open("/bin/check",O_RDONLY);
+	if (fd<0 || read(fd,path,64)!=64 || memcmp(path,"\177ELF",4)) return 1;
+	unsigned sum=0;
+	for (unsigned i=0;i<=400;i++) sum+=i&255;
+	return deep(400)!=sum;
+}
+static int overflow_test(void)
+{
+	return deep(100000)==0;
+}
+static int arguments_test(void)
+{
+	static char *argv[2004],text[60001];
+	memset(text,'x',60000);
+	argv[0]="check"; argv[1]="--arguments"; argv[2]=text;
+	for (int i=3;i<2003;i++) argv[i]="7";
+	execv("/bin/check",argv);
+	return 1;
+}
+static int record(int fd,int command,int type,long start,long len)
+{
+	struct flock l={type,SEEK_SET,start,len,0,0};
+	if (fcntl(fd,command,&l)) return errno==EAGAIN ? 100 : -1;
+	return command==F_GETLK ? l.l_type*1000+l.l_start : 0;
+}
+static int record_test(void)
+{
+	int fd=open("/tmp/records",O_CREAT|O_RDWR|O_TRUNC,0600),go[2],status;
+	char c;
+	if (fd<0 || pipe(go) || record(fd,F_SETLK,F_WRLCK,0,100) || record(fd,F_SETLK,F_UNLCK,40,20) ||
+	    record(fd,F_SETLK,F_RDLCK,200,0)) return 1;
+	pid_t child=fork();
+	if (!child) {
+		if (record(fd,F_SETLK,F_WRLCK,39,1)!=100 || record(fd,F_SETLK,F_WRLCK,60,1)!=100 ||
+		    record(fd,F_SETLK,F_WRLCK,40,20) || record(fd,F_SETLK,F_RDLCK,500,1) ||
+		    record(fd,F_SETLK,F_WRLCK,1L<<40,1)!=100 || record(fd,F_GETLK,F_WRLCK,50,100)!=2060 ||
+		    record(fd,F_GETLK,F_WRLCK,100,100)!=3100) _exit(1);
+		if (lseek(fd,0,SEEK_SET) || lockf(fd,F_TEST,1)!=-1 || errno!=EACCES) _exit(2);
+		write(go[1],"x",1);
+		if (record(fd,F_SETLKW,F_WRLCK,0,0)) _exit(3);
+		_exit(record(fd,F_SETLK,F_UNLCK,10,1) || record(fd,F_SETLK,F_UNLCK,30,1) ? 4 : 42);
+	}
+	if (child<0 || read(go[0],&c,1)!=1 || nanosleep(&(struct timespec){0,50000000},0) || waitpid(child,&status,WNOHANG)) return 2;
+	if (close(dup(fd)) || waitpid(child,&status,0)!=child || !WIFEXITED(status) || WEXITSTATUS(status)!=42) return 3;
+	if (record(fd,F_GETLK,F_WRLCK,0,0)!=3000 || record(fd,F_SETLK,F_WRLCK,-1,1)!=-1 || errno!=EINVAL) return 4;
+	return close(fd) || close(go[0]) || close(go[1]) || unlink("/tmp/records");
+}
 int main(int argc, char **argv)
 {
+	if (argc==2003 && !strcmp(argv[1],"--arguments"))
+		return strlen(argv[2])!=60000 || argv[2][59999]!='x' || strcmp(argv[2002],"7") || argv[2003];
 	if (argc==2 && !strcmp(argv[1],"--exec-only-probe"))
 		return getuid()==100 && geteuid()==100 && getgid()==401 && getegid()==401 &&
 			credential(4)==100 && credential(5)==401 ? 0 : 71;
 	if (argc==2 && !strcmp(argv[1],"--credential-probe")) {
 		if (getuid()!=0 || geteuid()!=100 || getgid()!=0 || getegid()!=200 ||
-		    credential(4)!=0 || credential(5)!=0 || setuid(101)!=-1 || errno!=EPERM ||
+		    credential(4)!=100 || credential(5)!=200 || setuid(101)!=-1 || errno!=EPERM ||
 		    setgid(201)!=-1 || errno!=EPERM || setegid(201)!=-1 || errno!=EPERM ||
 		    setgid(0) || getgid()!=0 || getegid()!=0 || geteuid()!=100 ||
 		    setuid(0) || geteuid()!=0) return 70;
 		return 0;
 	}
 	if (argc != 1 || argv[1] || initial != 19 || initialized != 1) return 1;
-	if (strcmp(argv[0],"fault")==0) {
-
-		return *(volatile unsigned char *)0x100000;
-	}
-	if (write(1,(void *)0x100000,1) != -1 || errno != EFAULT || getpid()!=1) return 2;
+	if (write(1,(void *)0x100000,1) != -1 || errno != EFAULT) return 2;
+	pid_t intruder=fork();
+	int fault;
+	if (!intruder) _exit(*(volatile unsigned char *)0x100000);
+	if (intruder<0 || waitpid(intruder,&fault,0)!=intruder || !WIFSIGNALED(fault) || WTERMSIG(fault)!=SIGSEGV) return 2;
 	if (getuid()!=0 || geteuid()!=0 || getgid()!=0 || getegid()!=0 ||
 	    credential(4)!=0 || credential(5)!=0 || credential(6)!=-EINVAL) {
 		puts("credential initialization failed"); return 63;
 	}
-	gid_t groups[1];
-	if (getgroups(1,groups)!=-1 || errno!=ENOSYS) { puts("getgroups must return ENOSYS"); return 66; }
-	if (setgroups(0,0)!=-1 || errno!=ENOSYS) { puts("setgroups must return ENOSYS"); return 66; }
+	if (run_child(fork_share_test)) { puts("fork page sharing failed"); return 65; }
+	if (run_child(lend_test)) { puts("vfork from a large program failed"); return 65; }
 	if (run_child(credential_drop_test)) { puts("credential transition failed"); return 64; }
 	if (run_child(credential_exec_test)) { puts("credential exec failed"); return 64; }
 	if (getuid()!=0 || geteuid()!=0 || getgid()!=0 || getegid()!=0) {
 		puts("child changed parent credentials"); return 64;
 	}
 	puts("ELF64 credentials PASS");
+	if (run_child(stack_test) || run_child(arguments_test)) return 72;
+	intruder=fork();
+	if (!intruder) _exit(overflow_test());
+	if (intruder<0 || waitpid(intruder,&fault,0)!=intruder || !WIFSIGNALED(fault)) return 73;
+	puts("ELF64 stack growth and long arguments PASS");
+	if (run_child(record_test)) return 74;
+	puts("ELF64 record locks PASS");
+	if (run_child(fragment_test) || run_child(random_test) || run_child(exit_test) || run_child(timer_test) || run_child(group_test) || run_child(job_test) || run_child(priority_test)) return 66;
+	puts("ELF64 groups and jobs PASS");
 	if (permission_tests()) { puts("identity permission regression failed"); return 65; }
 	puts("ELF64 permission identities PASS");
 	puts("ELF64 access real/effective PASS");
@@ -440,12 +737,13 @@ int main(int argc, char **argv)
 	} else if (errno!=ENOENT) return 9;
 	int fd=open("/kern/arch",O_RDONLY),status;
 	if (fd<0) return 10;
+	pid_t self=getpid();
 	for (int i=0;i<32;i++) {
 		pid_t child=fork();
 		if (!child) {
 			initial=83;
 			char byte;
-			if (getppid()!=1 || read(fd,&byte,1)!=1 || byte!='x') _exit(2);
+			if (getppid()!=self || read(fd,&byte,1)!=1 || byte!='x') _exit(2);
 			_exit(42);
 		}
 		if (child<0 || waitpid(child,&status,0)!=child || !WIFEXITED(status) ||
@@ -557,6 +855,8 @@ int main(int argc, char **argv)
 	if (sys(MX_SYS_PTYOPEN,(long)pt,(long)ptn,sizeof(ptn))) return 16;
 	if (sys(MX_SYS_TTYNAME,pt[1],(long)tn,sizeof(tn)) || strcmp(tn,ptn) ||
 	    sys(MX_SYS_ISATTY,pt[1],0,0)!=1) return 17;
+	struct stat owner;
+	if (chmod(ptn,0622) || chown(ptn,0,5) || stat(ptn,&owner) || (owner.st_mode&07777)!=0622 || owner.st_gid!=5) return 23;
 	char pb[16];
 	if (sys(MX_SYS_WRITE,pt[0],(long)"abc",3)!=3 || sys(MX_SYS_READ,pt[1],(long)pb,3)!=3 ||
 	    memcmp(pb,"abc",3)) return 18;
@@ -675,6 +975,9 @@ int main(int argc, char **argv)
 	if (unlinkat(dfd,".mx-at-dir",AT_REMOVEDIR)) { puts("ATOP rmdir fail"); return 51; }
 	if (close(dfd)) { puts("ATOP dir close fail"); return 51; }
 	puts("ELF64 ATOP PASS");
+	if (run_child(fifo_test) || run_child(chroot_test)) return 71;
+	puts("ELF64 fifo and chroot PASS");
 	puts("ELF64 libc PASS");
+	puts("XII amd64 USER PASS");
 	return 0;
 }

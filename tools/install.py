@@ -21,11 +21,11 @@ def bitmap(bits, used):
     return data
 
 
-def format_minix(f, start, blocks, packed=None):
+def format_minix(f, start, blocks, packed=None, extra=(), live=False, inodes=768, room=0):
 
 
     entries = {'/': (0o40755, b'')}
-    for name in ('bin', 'etc', 'home', 'usr', 'var', 'tmp', 'xii',
+    for name in (*extra, 'bin', 'etc', 'home', 'usr', 'var', 'tmp', 'xii',
                  'dev', 'kern', 'proc', 'var/log', 'var/run', 'etc/cpkg', 'etc/cpkg/keys', 'var/db', 'var/db/cpkg', 'var/cache', 'var/cache/cpkg', 'usr/share', 'usr/share/misc', 'usr/share/man', 'usr/local', 'usr/local/bin', 'usr/local/lib', 'usr/local/share'):
         entries['/' + name] = (0o41777 if name == 'tmp' else 0o40755, b'')
     entries['/.xii-root'] = (0o100444, b'XII root v1\n')
@@ -38,7 +38,7 @@ def format_minix(f, start, blocks, packed=None):
         size, raw = struct.unpack_from('<I64s', packed, pos)
         name = raw.split(b'\0', 1)[0].decode('ascii')
         pos += 68
-        if name == '/bin/setup-xii':
+        if name == '/bin/setup-xii' and not live:
             pos += size
             continue
         if (not name.startswith('/') or size > len(packed) - pos or
@@ -54,7 +54,6 @@ def format_minix(f, start, blocks, packed=None):
             parent = parent.rsplit('/', 1)[0] or '/'
         if entries[parent][0] & 0o170000 != 0o40000:
             raise ValueError('non-directory parent')
-    inodes = 768
     if len(entries) > inodes:
         raise ValueError('root exceeds inode capacity')
     ids = {name: i for i, name in enumerate(sorted(entries), 1)}
@@ -64,7 +63,7 @@ def format_minix(f, start, blocks, packed=None):
             parent, leaf = name.rsplit('/', 1)
             children[parent or '/'].append((ids[name], leaf.encode(), name))
     imap = (inodes + 1 + 8191) // 8192
-    zmap = (blocks + 8191) // 8192
+    zmap = (max(blocks, room) + 8191) // 8192
     first = 2 + imap + zmap + (inodes * 64 + BS - 1) // BS
     if first >= blocks or first > 65535:
         raise ValueError('invalid MINIX geometry')

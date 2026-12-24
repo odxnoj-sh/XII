@@ -21,8 +21,8 @@ HEADER=r'''
 #undef memset
 #undef memcpy
 #undef memcmp
-void *k_memset(void*d,int c,uint n){return memset(d,c,n);}
-void *k_memcpy(void*d,const void*s,uint n){return memcpy(d,s,n);}
+void *k_memset(void*d,int c,unsigned long n){return memset(d,c,n);}
+void *k_memcpy(void*d,const void*s,unsigned long n){return memcpy(d,s,n);}
 #define memset k_memset
 #define memcpy k_memcpy
 struct proc procs[NP],*cur=procs;uint ticks;
@@ -32,7 +32,8 @@ void release(void*p){assert(p&&live>0);free(p);live--;}
 int eq(const char*a,const char*b){return !strcmp(a,b);}
 int len(const char*s){return strlen(s);}
 void copy(char*d,const char*s,int n){snprintf(d,n,"%s",s);}
-void num(struct buf*b,uint v){(void)b;(void)v;abort();}
+void num(struct buf*b,uint v){b->n+=snprintf(b->p+b->n,b->cap-b->n,"%u",v);}
+void word(struct buf*b,const char*s){b->n+=snprintf(b->p+b->n,b->cap-b->n,"%s",s);}
 void wakeio(void){}
 static int sig_sid,sig_group,sig_no;
 void ttysignal_session(int sid,int group,int sig){sig_sid=sid;sig_group=group;sig_no=sig;}
@@ -45,7 +46,8 @@ int sockdata(int a,int b,char*c,uint d,int e){abort();}
 int netopen(int a){(void)a;abort();}void netclose(int a){(void)a;abort();}
 int info(int a,int b,char*c,int d){(void)a;(void)b;(void)c;(void)d;abort();}
 static int fds[2];static char name[32];static struct mxwinsize ws;static struct mxtermios ta;
-int valid(uint a,uint n,int wr){(void)wr;return (a==(uint)(uintptr_t)fds&&n<=sizeof(fds))||(a==(uint)(uintptr_t)name&&n<=sizeof(name))||(a==(uint)(uintptr_t)&ws&&n<=sizeof(ws))||(a==(uint)(uintptr_t)&ta&&n<=sizeof(ta));}
+int hasaudio,hasmic;int audioopen(void){return -1;}void audioclose(void){}int micopen(void){return -1;}void micclose(void){}
+int valid(unsigned long a,unsigned long n,int wr){(void)wr;return (a==(uint)(uintptr_t)fds&&n<=sizeof(fds))||(a==(uint)(uintptr_t)name&&n<=sizeof(name))||(a==(uint)(uintptr_t)&ws&&n<=sizeof(ws))||(a==(uint)(uintptr_t)&ta&&n<=sizeof(ta));}
 '''
 HARNESS=r'''
 int main(void){
@@ -132,9 +134,9 @@ int main(void){
  ws=(struct mxwinsize){40,100,0,0};sig_no=0;assert(!ptyctl(PTYWIN,cm,waddr,1)&&sig_no==MX_SIGWINCH&&sig_group==20);sig_no=0;assert(!ptyctl(PTYWIN,cm,waddr,1)&&!sig_no);
  shut(cur,cm);shut(cur,cs);assert(!live);
  puts("PTY extended: transforms, drain, NOFLSH, four VMIN/VTIME cases, wrap, nonblock, resize PASS");
- int m[8],s[8];for(int j=0;j<8;j++){assert(!ptyopen(a,b,sizeof(name)));m[j]=fds[0];s[j]=fds[1];}
- assert(ptyopen(a,b,sizeof(name))==-24&&live==16);
- for(int j=0;j<8;j++){shut(cur,s[j]);shut(cur,m[j]);}assert(!live);
+ int m[NF/2],s[NF/2];for(int j=0;j<NF/2;j++){assert(!ptyopen(a,b,sizeof(name)));m[j]=fds[0];s[j]=fds[1];}
+ assert(ptyopen(a,b,sizeof(name))==-24&&live==NF);
+ for(int j=0;j<NF/2;j++){shut(cur,s[j]);shut(cur,m[j]);}assert(!live);
  for(int j=0;j<NF-1;j++)cur->fd[j]=0;
  assert(ptyopen(a,b,sizeof(name))==-24&&!live&&!ptys[0].node);
  puts("PTY: 1000 lifetime cycles, ring wrap, duplex, nonblocking, HUP, allocation/fd exhaustion PASS");
@@ -196,7 +198,7 @@ def main():
  with tempfile.TemporaryDirectory() as t:
   d=Path(t);s=(ROOT/'kernel/fs.c').read_text()
   code=s[s.index('#define NN'):s.index('extern uchar _binary_build_root_start')]+s[s.index('int contents('):s.index('void rootfds(')]
-  code+=s[s.index('#define TCANON'):s.index('static uchar ttybuf')]+s[s.index('static int ptypeer('):s.index('static int transfer(')]
+  code+=s[s.index('#define TQ 256'):s.index('static uchar ttybuf')]+s[s.index('static int ptypeer('):s.index('static int transfer(')]
   p=d/'h.c';p.write_text(HEADER+code+HARNESS);subprocess.run(['cc','-O2','-no-pie','-Wno-int-to-pointer-cast','-I',str(ROOT),str(p),'-o',str(d/'h')],check=True);subprocess.run([str(d/'h')],check=True)
   if '--kernel-only' in __import__('sys').argv:return
   kcc,crt,lib=build(d);p=d/'t.c';p.write_text(SRC);invoke(kcc,'-c','-I',ROOT/'libc/include',p,'-o',d/'t.o');invoke(kcc,'--link',d/'t.o',crt,lib,'-o',d/'t.elf');c=CPU((d/'t.elf').read_bytes());k=Model(c);res=c.run(limit=10000000,syscall=k.call);assert res==(42,b''),res;print('KCC VFS, stdio and PTY wrappers: 12 checks PASS (syscall model)')

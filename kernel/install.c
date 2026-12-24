@@ -4,10 +4,10 @@
 #define KERNEL_START 0x100000u
 #define KERNEL_LBA 5u
 #define ROOT_MIN 8192u
-#define ROOT_MAX 131072u
+#define ROOT_MAX 4194304u
 #define BOOT_MAGIC "XIIBOOT1"
 
-extern uchar image_end[];
+extern uchar data_start[], image_end[], pristine[];
 extern uchar bend[];
 extern uchar _binary_build_mbr_bin_start[];
 extern uchar _binary_build_mbr_bin_end[];
@@ -15,18 +15,7 @@ extern uchar _binary_build_installboot_bin_start[];
 extern uchar _binary_build_installboot_bin_end[];
 
 static uint installbase;
-static uchar installbuf[1024];
 static uchar installbootbuf[2048];
-
-static void put32(uchar *p,uint v)
-{
-	p[0]=v;p[1]=v>>8;p[2]=v>>16;p[3]=v>>24;
-}
-
-static void put16(uchar *p,uint v)
-{
-	p[0]=v;p[1]=v>>8;
-}
 
 static int installsector(uint lba,void *dst)
 {
@@ -61,190 +50,6 @@ static int writezeros(uint lba,uint n)
 	return 0;
 }
 
-static int addentry(struct minixfs *fs,struct minixino *dir,uint id,const char *name)
-{
-	uchar ent[64];
-	uint n=len(name);
-	if(!n||n>60)return -22;
-	memset(ent,0,sizeof(ent));
-	put32(ent,id);
-	memcpy(ent+4,name,n);
-	return minixwrite(fs,dir,dir->size,ent,64);
-}
-
-static void setinode(struct minixino *ino,uint mode,uint links,const struct vfsmeta *m)
-{
-	memset(ino,0,sizeof(*ino));
-	ino->mode=mode;
-	ino->links=links;
-	if(m){
-		ino->uid=m->uid;ino->gid=m->gid;
-		ino->atime=m->atime;ino->mtime=m->mtime;ino->ctime=m->ctime;
-	}
-}
-
-static int writefile(struct minixfs *fs,uint id,struct minixino *ino,int node,uint size)
-{
-	uint off=0;
-	while(off<size){
-		uint n=size-off;
-		if(n>sizeof(installbuf))n=sizeof(installbuf);
-		if(contents(node,off,installbuf,n)!=(int)n)return -5;
-		int r=minixwrite(fs,ino,off,installbuf,n);
-		if(r<0)return r;
-		off+=n;
-	}
-	return minixsave(fs,id,ino);
-}
-
-static int writebytes(struct minixfs *fs,uint id,struct minixino *ino,const char *data,uint size)
-{
-	int r=minixwrite(fs,ino,0,data,size);
-	if(r<0)return r;
-	return minixsave(fs,id,ino);
-}
-
-static int makedir(struct minixfs *fs,struct minixino *parent,uint parentid,const char *name,const struct vfsmeta *m,int empty,int *subdirs)
-{
-	uint id;
-	struct minixino ino;
-	setinode(&ino,0040000u|(m->mode&07777),2,m);
-	int r=minixallocino(fs,&ino,&id);
-	if(r<0)return r;
-	r=addentry(fs,parent,id,name);
-	if(r<0)return r;
-	r=addentry(fs,&ino,id,".");
-	if(r<0)return r;
-	r=addentry(fs,&ino,parentid,"..");
-	if(r<0)return r;
-	if(!empty)return -22;
-	ino.links=2;
-	r=minixsave(fs,id,&ino);
-	if(r<0)return r;
-	if(subdirs)(*subdirs)++;
-	return 0;
-}
-
-static int builddir(struct minixfs *fs,struct minixino *dir,uint id,uint parent,int vfsnode,int isroot,int isbin,int skip)
-{
-	struct vfsmeta self;
-	if(vfsmeta(vfsnode,&self)<0)return -5;
-	int r=addentry(fs,dir,id,".");
-	if(r<0)return r;
-	r=addentry(fs,dir,parent,"..");
-	if(r<0)return r;
-	int subdirs=0;
-	if(isroot){
-		r=makedir(fs,dir,id,"xii",&self,1,&subdirs);
-		if(r<0)return r;
-	}
-	if(!skip){
-		for(int i=0;;i++){
-			char name[61];
-			int child;
-			r=vfsdir(vfsnode,i,name,&child);
-			if(r<0)return r;
-			if(!r)break;
-			struct vfsmeta m;
-			if(vfsmeta(child,&m)<0)return -5;
-			if(isbin&&eq(name,"setup-xii"))continue;
-			if(m.type==DIR){
-				struct minixino sub;
-				uint sid;
-				setinode(&sub,0040000u|(m.mode&07777),2,&m);
-				r=minixallocino(fs,&sub,&sid);
-				if(r<0)return r;
-				r=addentry(fs,dir,sid,name);
-				if(r<0)return r;
-				int childskip=isroot&&(eq(name,"dev")||eq(name,"kern")||eq(name,"proc"));
-				int childbin=isroot&&eq(name,"bin");
-				r=builddir(fs,&sub,sid,id,child,0,childbin,childskip);
-				if(r<0)return r;
-				subdirs++;
-			} else if(m.type==REG){
-				struct minixino file;
-				uint fid;
-				setinode(&file,0100000u|(m.mode&07777),1,&m);
-				r=minixallocino(fs,&file,&fid);
-				if(r<0)return r;
-				r=addentry(fs,dir,fid,name);
-				if(r<0)return r;
-				r=writefile(fs,fid,&file,child,m.size);
-				if(r<0)return r;
-			}
-		}
-	}
-	if(isroot){
-		struct vfsmeta marker=self;
-		struct minixino ino;
-		uint mid;
-		setinode(&ino,0100000u|0444,1,&marker);
-		r=minixallocino(fs,&ino,&mid);
-		if(r<0)return r;
-		r=addentry(fs,dir,mid,".xii-root");
-		if(r<0)return r;
-		r=writebytes(fs,mid,&ino,"XII root v1\n",12);
-		if(r<0)return r;
-	}
-	dir->links=2+subdirs;
-	return minixsave(fs,id,dir);
-}
-
-static int formatmap(uint block,uint count,uint bits)
-{
-	for(uint lba=block*2,bit=0;lba<(block+count)*2;lba++){
-		memset(installbuf,0,512);
-		for(uint i=0;i<4096;i++,bit++)
-			if(!bit||bit>bits)installbuf[i>>3]|=1u<<(i&7);
-		if(installwrite(lba,installbuf)<0)return -5;
-	}
-	return 0;
-}
-
-static int formatroot(uint blocks)
-{
-	struct minixfs fs;
-	memset(&fs,0,sizeof(fs));
-	fs.sectors=blocks*2;
-	fs.inodes=blocks/32<1024?1024:blocks/32;
-	fs.imap=(fs.inodes+8192)/8192;
-	fs.zmap=(blocks+8191)/8192;
-	fs.itable=2+fs.imap+fs.zmap;
-	fs.first=fs.itable+fs.inodes/16;
-	fs.maxsize=0x7fffffffu;
-	fs.zones=blocks;
-	fs.sector=installsector;
-	fs.write=installwrite;
-	uchar super[512];
-	memset(super,0,sizeof(super));
-	put32(super,fs.inodes);
-	put16(super+6,fs.imap);
-	put16(super+8,fs.zmap);
-	put16(super+10,fs.first);
-	put16(super+12,0);
-	put32(super+16,fs.maxsize);
-	put32(super+20,blocks);
-	put16(super+24,0x4d5a);
-	put16(super+28,1024);
-	if(installwrite(2,super)<0)return -5;
-	if(installwrite(3,super)<0)return -5;
-	if(formatmap(2,fs.imap,fs.inodes)<0||formatmap(2+fs.imap,fs.zmap,blocks-fs.first)<0)return -5;
-	if(writezeros(installbase+fs.itable*2,(fs.first-fs.itable)*2)<0)return -5;
-	struct vfsmeta rootmeta;
-	if(vfsmeta(1,&rootmeta)<0)return -5;
-	uint id;
-	struct minixino root;
-	setinode(&root,0040000u|(rootmeta.mode&07777),2,&rootmeta);
-	int r=minixallocino(&fs,&root,&id);
-	if(r<0)return r;
-	if(id!=1)return -5;
-	r=builddir(&fs,&root,id,id,1,1,0,0);
-	if(r<0)return r;
-	r=minixsave(&fs,id,&root);
-	if(r<0)return r;
-	return 0;
-}
-
 static int patchboot(uint kblocks,uint required)
 {
 	uint n=(uint)(_binary_build_installboot_bin_end-_binary_build_installboot_bin_start);
@@ -260,23 +65,32 @@ static int patchboot(uint kblocks,uint required)
 	return writesectors(1,installbootbuf,sizeof(installbootbuf));
 }
 
-int installrun(void)
+static int installdisk(uint target,uint mib)
 {
-	uint capacity=storagecapacity();
+	uint capacity=storageselect(target&~INSTALL_CHECK);
 	uint klen=(uint)(image_end-(uchar *)KERNEL_START);
 	uint ksecs=(klen+511)/512;
 	uint kblocks=(klen+2047)/2048;
 	uint rootlba=(KERNEL_LBA+kblocks*4+JOURNAL_SECTORS+2047)&~2047u;
-	if(!capacity||kblocks>8192||rootlba<2048)return -5;
+	if(!capacity)return -19;
+	if(kblocks>8192||rootlba<2048)return -5;
 	if(capacity<rootlba+ROOT_MIN*2)return -28;
 	uint blocks=(capacity-rootlba)/2;
 	if(blocks>ROOT_MAX)blocks=ROOT_MAX;
+	if(mib&&(mib>blocks/1024||mib*1024<ROOT_MIN))return -28;
+	if(mib)blocks=mib*1024;
+	if(target&INSTALL_CHECK)return blocks/1024;
 	uint required=(uint)bend;
 	if(required<0x100000u||required>0x10000000u)return -5;
+	storageclaim(target);
+	storageselect(target);
 	installbase=rootlba;
-	int r=formatroot(blocks);
+	int r=formatroot(blocks,installsector,installwrite);
 	if(r<0)return r;
-	r=writesectors(KERNEL_LBA,(const void *)KERNEL_START,klen);
+	uint text=(uint)(data_start-(uchar *)KERNEL_START);
+	r=writesectors(KERNEL_LBA,(const void *)KERNEL_START,text);
+	if(r<0)return r;
+	r=writesectors(KERNEL_LBA+text/512,pristine,klen-text);
 	if(r<0)return r;
 	uint kend=KERNEL_LBA+kblocks*4;
 	uint ksec=KERNEL_LBA+ksecs;
@@ -300,4 +114,12 @@ int installrun(void)
 	put32(mbr+458,blocks*2);
 	if(writesectors(0,mbr,sizeof(mbr))<0)return -5;
 	return storageflush();
+}
+int installrun(uint target,uint part,uint mib)
+{
+	if(storageroot())return -16;
+	if(part)return -22;
+	int r=installdisk(target,mib);
+	storagerestore();
+	return r;
 }

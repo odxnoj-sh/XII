@@ -10,25 +10,28 @@ APEX = r'''
 #define main apex_main
 #include "user/apex.c"
 #undef main
-int eq(const char*a,const char*b){while(*a&&*a==*b){a++;b++;}return *a==*b;}
-int len(const char*s){int n=0;while(s[n])n++;return n;}
-int put(int f,const char*s){(void)f;(void)s;return 0;}
-void number(int f,uint v){(void)f;(void)v;}
-void *sbrk(int n){(void)n;return (void*)-1;}
-char **env;
-int sys(int n,uint a,uint b,uint c){(void)a;(void)b;if(n==WRITE)return (int)c;return 0;}
-static void reset(void){
- rows=24;cols=80;sized=0;active=-1;nwins=0;quit=0;redraw=0;
- snarf_len=0;searchbuf[0]=0;notice=0;
- seldrag=0;selwin=-1;seltag=0;selmoved=0;
- for(int i=0;i<NWIN;i++){wins[i].used=0;pane_y[i]=pane_h[i]=0;}
+#include <stdlib.h>
+static char *disk;static int disksize,diskat;
+long sys(int n,syscall_arg a,syscall_arg b,syscall_arg c){
+ if(n==WRITE)return c;
+ if(n==OPEN)return 5;
+ if(n==STAT){if(disk)((struct stat*)b)->type=REG;return 0;}
+ if(n==READ&&a==5){int k=disksize-diskat;if(k>(int)c)k=c;memcpy((char*)b,disk+diskat,k);diskat+=k;return k;}
+ return 0;
 }
-static char *row(struct win*q,int r){return q->rows[r];}
+static void reset(void){
+ for(int i=0;i<NWIN;i++)closewin(i);
+ insize(24,80);sized=0;active=-1;nwins=0;quit=0;redraw=0;
+ snarf_len=0;if(searchbuf)searchbuf[0]=0;notice=0;
+ seldrag=0;selwin=-1;seltag=0;selmoved=0;
+ for(int i=0;i<NWIN;i++){pane_y[i]=pane_h[i]=0;}
+}
+static char *row(struct win*q,int r){return q->rows[r].s;}
 static void start_file(const char*name){
  int i=allocwin(W_FILE);struct win*q=wins+i;
  copystr(q->name,sizeof(q->name),name);
  dirname_of(name,q->dir,sizeof(q->dir));
- buildtag(q);q->nrows=1;q->length[0]=0;
+ buildtag(q);
 }
 static void tabs_test(void){
  reset();
@@ -48,23 +51,23 @@ static void edit_test(void){
  reset();start_file("/tmp/t");
  struct win*q=wins;
  assert(edit_insert(q,0,0,"abc\ndef",7));
- assert(q->nrows==2&&q->length[0]==3&&q->length[1]==3);
+ assert(q->nrows==2&&q->rows[0].n==3&&q->rows[1].n==3);
  assert(!memcmp(row(q,0),"abc",3)&&!memcmp(row(q,1),"def",3));
- hist_clear(q);q->modified=0;setpos(q,0,0);
+ q->undon=q->opn=0;q->modified=0;setpos(q,0,0);
  q->hassel=1;q->sr=0;q->sc=1;q->er=1;q->ec=2;
  cut_selection(q);
  assert(snarf_len==5&&!memcmp(snarf,"bc\nde",5));
- assert(q->nrows==1&&q->length[0]==2&&!memcmp(row(q,0),"af",2));
+ assert(q->nrows==1&&q->rows[0].n==2&&!memcmp(row(q,0),"af",2));
  paste_clipboard(q);
  assert(q->nrows==2&&!memcmp(row(q,0),"abc",3)&&!memcmp(row(q,1),"def",3));
- hist_clear(q);q->modified=0;setpos(q,0,0);
+ q->undon=q->opn=0;q->modified=0;setpos(q,0,0);
  assert(edit_insert(q,0,0,"X",1));
  do_undo(q);
- assert(q->nrows==2&&q->length[0]==3&&q->length[1]==3&&!memcmp(row(q,0),"abc",3));
+ assert(q->nrows==2&&q->rows[0].n==3&&q->rows[1].n==3&&!memcmp(row(q,0),"abc",3));
  do_redo(q);
- assert(q->nrows==2&&q->length[0]==4&&!memcmp(row(q,0),"Xabc",4));
+ assert(q->nrows==2&&q->rows[0].n==4&&!memcmp(row(q,0),"Xabc",4));
  do_undo(q);
- assert(q->nrows==2&&q->length[0]==3&&!memcmp(row(q,0),"abc",3));
+ assert(q->nrows==2&&q->rows[0].n==3&&!memcmp(row(q,0),"abc",3));
  puts("buffer insert, cut, paste, undo and redo: PASS");
 }
 static void snarf_test(void){
@@ -150,7 +153,7 @@ static void help_test(void){
  assert(nwins==before+1);
  struct win*q=wins+1;
  assert(q->used&&q->kind==W_OUT);
- assert(q->length[0]>0&&!memcmp(q->rows[0],"apex keys",9));
+ assert(q->rows[0].n>0&&!memcmp(q->rows[0].s,"apex keys",9));
  puts("help pane opens with the key reference: PASS");
 }
 static void render_test(void){
@@ -159,9 +162,9 @@ static void render_test(void){
  assert(edit_insert(q,0,0,"a\tb",3));
  setpos(q,0,0);
  layout();render();
- assert(screen[1][0].cp=='a'&&!screen[1][0].skip);
- for(int x=1;x<8;x++)assert(screen[1][x].cp==' '&&!screen[1][x].skip);
- assert(screen[1][8].cp=='b'&&!screen[1][8].skip);
+ assert(screen[1*cols+0].cp=='a'&&!screen[1*cols+0].skip);
+ for(int x=1;x<8;x++)assert(screen[1*cols+x].cp==' '&&!screen[1*cols+x].skip);
+ assert(screen[1*cols+8].cp=='b'&&!screen[1*cols+8].skip);
  puts("render places tab stops as separate cells: PASS");
 }
 static void output_test(void){
@@ -169,12 +172,97 @@ static void output_test(void){
  int i=allocwin(W_OUT);struct win*q=wins+i;
  out_append(q,"hello\nworld",11);
  assert(q->nrows==2);
- assert(q->length[0]==5&&!memcmp(row(q,0),"hello",5));
- assert(q->length[1]==5&&!memcmp(row(q,1),"world",5));
+ assert(q->rows[0].n==5&&!memcmp(row(q,0),"hello",5));
+ assert(q->rows[1].n==5&&!memcmp(row(q,1),"world",5));
  puts("output window text append: PASS");
 }
+static int flat(struct win*q,char*d){
+ int n=0;
+ for(int r=0;r<q->nrows;r++){if(r)d[n++]='\n';memcpy(d+n,q->rows[r].s,q->rows[r].n);n+=q->rows[r].n;}
+ return n;
+}
+static void place_(const char*d,int at,int*row,int*col){*row=*col=0;for(int i=0;i<at;i++)if(d[i]=='\n'){++*row;*col=0;}else ++*col;}
+static void model_test(void){
+ enum{CAP=1<<20,STEPS=6000};
+ static char now[CAP],got[CAP];static struct{char*s;int n;}past[STEPS+1];
+ int n=0,at=0,top=0;
+ reset();start_file("/tmp/t");
+ struct win*q=wins;srand(12);
+ past[0].s=strdup("");past[0].n=0;
+ for(int i=0;i<STEPS;i++){
+  int what=rand()%10,row,col;
+  if(what<2&&at){do_undo(q);at--;}
+  else if(what<4&&at<top){do_redo(q);at++;}
+  else{
+   if(what<7||!n){
+    char add_[200];int m=1+rand()%(rand()%20?6:199),w=rand()%(n+1);
+    for(int k=0;k<m;k++)add_[k]=rand()%5?'a'+rand()%26:'\n';
+    place_(now,w,&row,&col);assert(edit_insert(q,row,col,add_,m));
+    memmove(now+w+m,now+w,n-w);memcpy(now+w,add_,m);n+=m;
+   }else{
+    int w=rand()%n,m=1+rand()%(rand()%20?8:300);if(m>n-w)m=n-w;
+    place_(now,w,&row,&col);assert(remove_range(q,row,col,m));
+    assert(!memcmp(selbuf,now+w,m));
+    memmove(now+w,now+w+m,n-w-m);n-=m;
+   }
+   while(top>at)free(past[top--].s);
+   top=++at;past[at].s=malloc(n+1);memcpy(past[at].s,now,n);past[at].n=n;
+  }
+  n=past[at].n;memcpy(now,past[at].s,n);
+  if(i%7==0||what<4){assert(flat(q,got)==n&&!memcmp(got,now,n));}
+  for(int r=0;i%50==0&&r<q->nrows;r++)if(q->rows[r].cells>=0)assert(q->rows[r].cells==row_cells(q->rows[r].s,q->rows[r].n));
+  if(i%50==0)visualrows(q);
+ }
+ while(at){do_undo(q);at--;}
+ assert(q->nrows==1&&!q->rows[0].n);
+ while(top)free(past[top--].s);
+ free(past[0].s);
+ puts("6000 random edits, undo and redo against a plain string: PASS");
+}
+static void big_test(void){
+ reset();
+ enum{LINES_=100000};
+ disk=malloc(LINES_*60+300000);disksize=diskat=0;
+ for(int i=0;i<LINES_;i++)disksize+=sprintf(disk+disksize,"line %d of a file with many lines\n",i);
+ memset(disk+disksize,'w',250000);disksize+=250000;
+ assert(openarg("/tmp/big")==0);
+ struct win*q=wins;
+ assert(q->nrows==LINES_+1&&q->rows[LINES_].n==250000&&!memcmp(q->rows[70000].s,"line 70000 of",13));
+ static char back[1<<23];assert(flat(q,back)==disksize&&!memcmp(back,disk,disksize));
+ setpos(q,99999,0);assert(edit_insert(q,99999,0,"new\n",4));do_look(q,"line 99999 ",11);assert(q->sr==100000);
+ q->hassel=1;q->sr=10;q->sc=0;q->er=90010;q->ec=0;cut_selection(q);
+ assert(q->nrows==10002&&snarf_len>3000000);paste_clipboard(q);assert(q->nrows==100002);
+ do_undo(q);do_undo(q);do_undo(q);assert(flat(q,back)==disksize&&!memcmp(back,disk,disksize));
+ for(int i=0;i<200;i++)inkey(KEY_DOWN);
+ render();free(disk);disk=0;
+ puts("100000 lines, a 250000 byte line and a 3 MB clipboard: PASS");
+}
+static void runaway_test(void){
+ reset();
+ int i=allocwin(W_OUT);struct win*q=wins+i;char b[64];
+ for(int k=0;k<120000;k++)out_append(q,b,sprintf(b,"number %d\n",k));
+ assert(q->nrows<=OUTROWS&&q->nrows>=OUTROWS/2);
+ assert(!memcmp(q->rows[q->nrows-2].s,"number 119999",13)&&!memcmp(q->rows[q->nrows-20000].s,"number 100001",13));
+ int kept=q->nrows;for(int k=0;k<OUTWIDTH*2+5;k++)out_append(q,"z",1);
+ assert(q->nrows==kept+2&&q->rows[q->nrows-1].n==5);
+ reset();rows=25;
+ int n=0;while(allocwin(W_FILE)>=0)n++;
+ assert(n==12&&!strcmp(notice,"no room for another window"));
+ puts("endless output is trimmed, windows are limited by the screen: PASS");
+}
+static void layout_test(void){
+ for(int height=3;height<60;height++){
+  reset();insize(height,80);
+  while(allocwin(W_FILE)>=0);
+  layout();
+  int y=0,low=height,high=0;
+  for(int i=0;i<nwins;i++){assert(pane_y[i]==y);y+=pane_h[i];if(pane_h[i]<low)low=pane_h[i];if(pane_h[i]>high)high=pane_h[i];}
+  assert(y==height-1&&low>=2&&high<=low+1);
+ }
+ puts("panes share every screen height evenly: PASS");
+}
 int main(void){
- tabs_test();edit_test();snarf_test();look_test();tagclick_test();bodymouse_test();rename_test();help_test();render_test();output_test();
+ tabs_test();layout_test();model_test();big_test();runaway_test();edit_test();snarf_test();look_test();tagclick_test();bodymouse_test();rename_test();help_test();render_test();output_test();
  return 0;
 }
 '''
@@ -184,7 +272,7 @@ if __name__ == '__main__':
         src = tmp / 'apex.c'
         src.write_text(APEX)
         exe = tmp / 'apextest'
-        subprocess.run(['gcc', '-O2', '-fno-builtin', '-ffunction-sections', '-fdata-sections',
-                        '-Wno-pointer-to-int-cast', '-Wno-int-to-pointer-cast', '-I' + str(ROOT), str(src),
+        subprocess.run(['gcc', '-g', '-O2', '-w', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-DXII_AMD64', '-fno-builtin', '-ffunction-sections', '-fdata-sections',
+                        '-Wno-pointer-to-int-cast', '-Wno-int-to-pointer-cast', '-I' + str(ROOT), str(src), str(ROOT / 'user/rt.c'),
                         '-Wl,--gc-sections', '-o', str(exe)], check=True)
-        subprocess.run([str(exe)], check=True)
+        subprocess.run([str(exe)], check=True, env={'ASAN_OPTIONS': 'detect_leaks=0'})

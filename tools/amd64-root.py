@@ -5,17 +5,18 @@ import struct
 import sys
 from install import format_minix
 
-dest, program, *apps = map(Path, sys.argv[1:])
-payload = program.read_bytes()
-files = {'/bin/check64': payload,
-         '/usr/share/misc/mascot-default': Path('root/usr/share/misc/mascot-default').read_bytes(), '/etc/version': b'XII 0.1 x86_64\n',
-         '/etc/wm.conf': Path('root/etc/wm.conf').read_bytes(),
-         '/usr/share/gallant-license': Path('root/usr/share/gallant-license').read_bytes()}
+dest, *apps = map(Path, sys.argv[1:])
+root = Path('root')
+files = {'/'+str(path.relative_to(root)): path.read_bytes()
+         for path in sorted(root.rglob('*'))
+         if path.is_file() and not path.is_relative_to(root/'bin') and not path.is_relative_to(root/'usr/lib')
+         and not path.is_relative_to(root/'usr/include')}
+files['/etc/version'] = b'XII 0.1 x86_64\n'
+for path in Path('user/amd64/man').iterdir():
+    files['/usr/share/man/'+path.name] = path.read_bytes()
 for app in apps:
     name = 'init' if app.stem=='supervisor' else app.stem
     files['/bin/'+name] = app.read_bytes()
-    manual=Path('root/usr/share/man') / name
-    if manual.is_file(): files['/usr/share/man/'+name]=manual.read_bytes()
 base=Path('build/amd64')
 for path in (base/'sysroot/include').rglob('*.h'):
     files['/usr/include/'+str(path.relative_to(base/'sysroot/include'))]=path.read_bytes()
@@ -23,14 +24,22 @@ for path in (base/'kcc-source/include').glob('*.h'):
     files['/usr/lib/kcc/include/'+path.name]=path.read_bytes()
 for name in ('crt0.o','libc.a','libgcc.a'):
     files['/usr/lib/'+name]=(base/'sdk'/name).read_bytes()
+files['/boot/kernel-amd64.elf']=Path('dist/kernel-amd64.elf').read_bytes()
+for name in ('mbr.img','bios.img','efi.img'):
+    files['/boot/'+name]=(base/name).read_bytes()
+files['/boot/grubenv']=b'# GRUB Environment Block\ngfxpayload=auto\n'
+for path in (base/'firmware').glob('*[!p]'):
+    files['/usr/share/firmware/'+path.name]=path.read_bytes()
 files['/usr/share/kcc/COPYING']=Path('ports/tinycc/COPYING').read_bytes()
-for name in ("poll.h","termios.h"):
-    files["/usr/include/"+name]=(Path("libc/include") / name).read_bytes()
 packed = b''.join(struct.pack('<I64s',len(data),name.encode())+data for name,data in files.items())
 temp = dest.with_suffix('.new')
 with temp.open('w+b') as out:
-    out.truncate(16*1024*1024)
-    format_minix(out,0,16384,packed)
+    blocks = 32*1024-520
+    out.truncate(32*1024*1024)
+    format_minix(out,0,blocks,packed,('net',),True,4096,1<<21)
     out.seek(0)
-    out.write(b"XII-AMD64FS1\0\0\0\0"+bytes(1))
+    out.write(struct.pack('<16sII',b'XII-AMD64FS1',0,blocks*2))
+    out.seek(0)
+    used = len(out.read().rstrip(b'\0'))
 os.replace(temp,dest)
+dest.with_name('live.minix').write_bytes(dest.read_bytes()[:used+4095&-4096])

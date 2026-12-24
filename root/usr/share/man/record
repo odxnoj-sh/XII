@@ -1,0 +1,10 @@
+record [-t seconds] file.wav
+Record the microphone, or the line input when there is no microphone, to a
+16-bit stereo WAV file at 48000 Hz. Without -t it records until Ctrl-C; the
+file stays valid.
+
+Sound needs an Intel HD Audio controller. In QEMU add
+	-audiodev pa,id=a -device intel-hda -device hda-duplex,audiodev=a
+Programs read the same samples from /dev/mic. One program can open it at a
+time, only root by default. A reader that falls about a quarter of a second
+behind loses the oldest samples.

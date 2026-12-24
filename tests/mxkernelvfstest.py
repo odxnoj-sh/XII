@@ -16,20 +16,18 @@ SRC=r'''
 #undef memset
 #undef memcpy
 #undef memcmp
-void *k_memset(void*d,int c,uint n){return memset(d,c,n);}
-void *k_memcpy(void*d,const void*s,uint n){return memcpy(d,s,n);}
-int k_memcmp(const void*a,const void*b,uint n){return memcmp(a,b,n);}
+void *k_memset(void*d,int c,size_t n){return memset(d,c,n);}
+void *k_memcpy(void*d,const void*s,size_t n){return memcpy(d,s,n);}
+int k_memcmp(const void*a,const void*b,size_t n){return memcmp(a,b,n);}
 #define memset k_memset
 #define memcpy k_memcpy
 #define memcmp k_memcmp
 #include "kernel/fs.c"
+#include "kernel/text.c"
 struct proc procs[NP],*cur=procs;uint ticks;int serial_available,graphics;
 static int live,allow=-1;
 uint *page(void){if(!allow)return 0;if(allow>0)allow--;void*p=calloc(1,8192);assert(p);live++;return p;}
 void release(void*p){assert(p&&live>0);free(p);live--;}
-int eq(const char*a,const char*b){return !strcmp(a,b);}int len(const char*s){return strlen(s);}
-void copy(char*d,const char*s,int n){snprintf(d,n,"%s",s);}
-void num(struct buf*b,uint v){char t[16];snprintf(t,sizeof(t),"%u",v);for(int i=0;t[i]&&b->n<b->cap;i++)b->p[b->n++]=t[i];}
 void wakeio(void){}void ttysignal_session(int a,int b,int c){}void ttysignal(int a,int b){}void pipesignal(void){}
 int retry(void){return -99;}int displayopen(void){abort();}void displayclose(void){abort();}void kbdraw(int on){(void)on;}
 int displaywrite(char*a,uint n){abort();}int displayread(char*a,uint n){abort();}int mouseread(void*a,uint n){abort();}
@@ -42,8 +40,17 @@ int info(int a,int b,char*c,int d){abort();}int control(const char*a,int b){abor
 int input(int d){return -1;}int inputready(int d){return 0;}void console(int a,int b){abort();}void vgaconsole(int a){abort();}
 static char paths[3][PATH],buf[PAGE];static struct mxat request;static struct mxstatx st;
 #define U(p) ((uint)(uintptr_t)(p))
-int valid(uint a,uint n,int wr){return (a>=U(paths)&&a<=U(paths)+sizeof(paths)&&n<=U(paths)+sizeof(paths)-a)||(a>=U(buf)&&a<=U(buf)+sizeof(buf)&&n<=U(buf)+sizeof(buf)-a)||(a==U(&request)&&n<=sizeof(request))||(a==U(&st)&&n<=sizeof(st));}
-int ustr(uint a,char*d,int cap){for(int i=0;i<cap;i++){if(!valid(a+i,1,0))return -1;d[i]=*(char*)(uintptr_t)(a+i);if(!d[i])return 0;}return -1;}
+int valid(unsigned long a,unsigned long n,int wr){return (a>=U(paths)&&a<=U(paths)+sizeof(paths)&&n<=U(paths)+sizeof(paths)-a)||(a>=U(buf)&&a<=U(buf)+sizeof(buf)&&n<=U(buf)+sizeof(buf)-a)||(a==U(&request)&&n<=sizeof(request))||(a==U(&st)&&n<=sizeof(st));}
+int hasaudio,hasmic;
+int audioopen(void){return -1;}
+void audioclose(void){}
+int audioready(void){return 0;}
+int audiowrite(const uchar*b,uint n,int nowait){(void)b;(void)n;(void)nowait;return -1;}
+int micopen(void){return -1;}
+void micclose(void){}
+int micready(void){return 0;}
+int micread(uchar*b,uint n,int nowait){(void)b;(void)n;(void)nowait;return -1;}
+int ustr(unsigned long a,char*d,int cap){for(int i=0;i<cap;i++){if(!valid(a+i,1,0))return -1;d[i]=*(char*)(uintptr_t)(a+i);if(!d[i])return 0;}return -1;}
 static uchar disk[65536];static uint pos,end;static int saving;
 int storageio(void*p,uint n){if(n>sizeof(disk)-pos||(!saving&&n>end-pos))return -1;if(saving){memcpy(disk+pos,p,n);pos+=n;end=pos;}else{memcpy(p,disk+pos,n);pos+=n;}return 0;}
 int storagefinished(void){return pos==end;}
@@ -210,6 +217,6 @@ int main(void){
 '''
 if __name__=='__main__':
  with tempfile.TemporaryDirectory() as t:
-  p=Path(t)/'vfs.c';p.write_text(SRC.replace('#include "kernel/fs.c"',(ROOT/"kernel/fs.c").read_text().split("\n",1)[1]));exe=Path(t)/'vfs'
+  p=Path(t)/'vfs.c';p.write_text(SRC.replace('#include "kernel/fs.c"',(ROOT/"kernel/fs.c").read_text().split("\n",1)[1]).replace('#include "kernel/text.c"',(ROOT/'kernel/text.c').read_text().split('\n',1)[1]));exe=Path(t)/'vfs'
   subprocess.run(['cc','-O2','-no-pie','-fno-builtin','-ffunction-sections','-fdata-sections','-Wno-int-to-pointer-cast','-I',str(ROOT),str(p),'-Wl,--gc-sections','-o',str(exe)],check=True)
   subprocess.run([str(exe)],check=True)

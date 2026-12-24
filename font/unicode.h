@@ -30,10 +30,17 @@ static inline const struct mxuglyph *mxu_entry(const unsigned char *atlas, unsig
 }
 static inline const struct mxuglyph *mx_unicode_find(const unsigned char *atlas, unsigned cp)
 {
-	unsigned n = mxu_count(atlas);
-	for (unsigned i = 0; i < n; i++)
-		if (mxu_entry(atlas, i)->cp == cp)
-			return mxu_entry(atlas, i);
+	unsigned lo = 0, hi = mxu_count(atlas);
+	while (lo < hi) {
+		unsigned i = (lo + hi) / 2;
+		const struct mxuglyph *g = mxu_entry(atlas, i);
+		if (g->cp == cp)
+			return g;
+		if (g->cp < cp)
+			lo = i + 1;
+		else
+			hi = i;
+	}
 	return 0;
 }
 

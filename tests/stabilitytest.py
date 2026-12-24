@@ -15,8 +15,8 @@ header = r'''#define _GNU_SOURCE
 #include "kernel/k.h"
 #undef memset
 #undef memcpy
-void *k_memset(void *d,int c,uint n){uchar *p=d;for(uint i=0;i<n;i++)p[i]=c;return d;}
-void *k_memcpy(void *d,const void *s,uint n){uchar *p=d;const uchar *q=s;for(uint i=0;i<n;i++)p[i]=q[i];return d;}
+void *k_memset(void *d,int c,size_t n){uchar *p=d;for(uint i=0;i<n;i++)p[i]=c;return d;}
+void *k_memcpy(void *d,const void *s,size_t n){uchar *p=d;const uchar *q=s;for(uint i=0;i<n;i++)p[i]=q[i];return d;}
 void panic(const char*s){fprintf(stderr,"unexpected panic: %s\n",s);abort();}
 struct proc process,*cur=&process;
 '''
@@ -26,12 +26,14 @@ memcode = header + r'''
 #define memcpy k_memcpy
 #define FRAMES 16384
 static uchar avail[FRAMES/8],busy[FRAMES/8];
-static uint freehint,*pt,*testpd;
+static uint freehint,promised,*pt,*testpd;
 uint used,limit,usable;
+#define SHARES (PAGE/sizeof(ushort))
+static ushort *shares[FRAMES/SHARES];
 ''' + mem[mem.index('static int bit('):mem.index('struct region {')] + mem[mem.index('static uint findfree('):mem.index('void activate(')] + mem[mem.index('static uint *userslot('):mem.index('int space(')] + mem[mem.index('int map(struct proc'):mem.index('static void invalidate(')] + r'''
 static uint invalidations;
 static void invalidate(uint va){assert(va>=BASE && va<TOP && !(va%PAGE));invalidations++;}
-''' + mem[mem.index('static void unmap('):] + r'''
+''' + mem[mem.index('int share('):] + r'''
 int main(void){
  const uint first=8192, frames=32;
  assert(mmap((void*)((first-2)*PAGE),(frames+2)*PAGE,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0)!=(void*)-1);

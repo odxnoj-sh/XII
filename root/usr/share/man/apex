@@ -16,6 +16,9 @@ New creates an empty file in the active directory. Cut removes the
 selection, Paste inserts the snarf buffer, Snarf copies it, Put writes the
 file, Look searches the selection, tag selection, word, previous search or
 snarf buffer, and Del closes the pane. Closing the last pane exits apex.
+Files, lines, the snarf buffer and the undo history can have any size that
+fits in memory. There is room for a pane per two rows of the screen. An output
+pane keeps at least the last 25000 lines.
 Keys: arrows move, Home/End jump, Backspace/Delete remove, Ctrl-K, Ctrl-U
 and Ctrl-W kill text, Ctrl-C snarfs, Ctrl-X cuts, Ctrl-V pastes, Ctrl-S
 puts, Ctrl-Z undoes, Ctrl-Y redoes, Ctrl-R renames the file, Ctrl-G opens

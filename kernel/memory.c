@@ -1,9 +1,12 @@
 #include "k.h"
 #define FRAMES (BASE / PAGE)
 static uchar avail[FRAMES / 8], busy[FRAMES / 8];
+#define SHARES (PAGE / sizeof(ushort))
+static ushort *shares[FRAMES / SHARES];
 static uint pd[1024] __attribute__((aligned(4096)));
 uint memtotal, usable, used, limit;
 static uint freehint;
+static int promised;
 extern char bend[], readonly_end[];
 static int bit(uchar *b, uint i)
 {
@@ -137,7 +140,7 @@ static uint findfree(uint start, uint end)
 
 uint *page(void)
 {
-    if (used >= usable)
+    if ((int)(usable - used) <= promised)
         return 0;
     uint i = findfree(freehint, limit);
     if (i == limit)
@@ -148,12 +151,28 @@ uint *page(void)
     return memset((void *)(i * PAGE), 0, PAGE);
 }
 
+static ushort *shared(uint frame, int create)
+{
+    ushort **table = shares + frame / SHARES;
+    if (!*table && create && (*table = (ushort *)page())) {
+        used--;
+        usable--;
+    }
+    return *table ? *table + frame % SHARES : 0;
+}
+
 void release(void *p)
 {
     uint i = (uint)p / PAGE;
     if (((uint)p & (PAGE - 1)) || i >= limit || !bit(avail, i) ||
         !bit(busy, i) || !used)
         panic("bad frame release");
+    ushort *count = shared(i, 0);
+    if (count && *count) {
+        --*count;
+        promised--;
+        return;
+    }
     set(busy, i, 0);
     used--;
     if (i < freehint)
@@ -219,6 +238,8 @@ void drop(struct proc *p)
     }
     release(p->pd);
     p->pt = p->pd = 0;
+    promised += p->lent;
+    p->lent = 0;
 }
 
 int map(struct proc *p, uint addr, int wr)
@@ -234,19 +255,61 @@ int map(struct proc *p, uint addr, int wr)
     return 0;
 }
 
-int valid(uint a, uint n, int wr)
+static void invalidate(uint va)
+{
+	asm volatile ("invlpg (%0)"::"r"(va):"memory");
+}
+
+int share(struct proc *to, struct proc *from, int lend)
+{
+    for (uint i = 0; i < USER_PAGES; i++) {
+        uint *src = userslot(from, i, 0);
+        if (!src) { i |= 1023; continue; }
+        if (!*src) continue;
+        ushort *count = shared(*src / PAGE, 1);
+        uint *dst = count && *count < 65535 ? userslot(to, i, 1) : 0;
+        if (!dst || (!lend && (int)(usable - used) <= promised)) return -1;
+        if (*src & 2) *src = (*src & ~2u) | SHARED;
+        *dst = *src;
+        ++*count;
+        if (lend) to->lent++;
+        else promised++;
+    }
+    return 0;
+}
+
+int ownpage(uint va)
+{
+    uint *slot = va < BASE || va >= TOP ? 0 : userslot(cur, (va - BASE) / PAGE, 0);
+    if (!slot || !(*slot & SHARED)) return 0;
+    uint old = *slot & ~4095u;
+    void *frame = (void *)old;
+    if (*shared(old / PAGE, 0)) {
+        promised--;
+        frame = page();
+        promised++;
+        if (!frame) return 0;
+        memcpy(frame, (void *)old, PAGE);
+        release((void *)old);
+    }
+    *slot = (uint)frame | (*slot & 4095u & ~SHARED) | 2;
+    invalidate(va);
+    return 1;
+}
+
+int valid(unsigned long a, unsigned long n, int wr)
 {
     if (!n) return 1;
     if (!cur || !cur->pd || a < BASE || a >= TOP || n > TOP - a) return 0;
     for (uint i = (a-BASE)/PAGE; i <= (a+n-1-BASE)/PAGE; i++) {
         uint v = userpte(cur,i);
-        if ((v & 5) != 5 || (wr && !(v & 2))) return 0;
+        if ((v & 5) != 5 || (wr && !(v & 2) && !ownpage(BASE + i * PAGE))) return 0;
     }
     return 1;
 }
 
 
-int ustr(uint a, char *d, int cap)
+int ustr(unsigned long a, char *d, int cap)
 {
 	for (int i = 0; i < cap; i++) {
 		if (!valid(a + i, 1, 0))
@@ -256,10 +319,6 @@ int ustr(uint a, char *d, int cap)
 			return 0;
 	}
 	return -1;
-}
-static void invalidate(uint va)
-{
-	asm volatile ("invlpg (%0)"::"r"(va):"memory");
 }
 
 static void unmap(struct proc *p, uint va)
@@ -295,6 +354,8 @@ int grow(int delta)
 	uint hi = (end + PAGE - 1) & ~(PAGE - 1);
 	if (end > old) {
 		uint va = lo;
+		if (old < lo && !valid(old, 1, 1))
+			return -1;
 		for (; va < hi; va += PAGE) {
 			if (map(cur, va, 1) < 0) {
 				while (va > lo) {
