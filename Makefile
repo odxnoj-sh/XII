@@ -151,7 +151,7 @@ size: all
 	python3 tools/size.py
 test: all amd64-test
 	python3 tests/test.py
-SOURCEFILES=$(wildcard kernel/amd64/* kernel/* user/amd64/* user/* tools/*.py tools/*.sh tests/*.py tests/README.md font/* screenshots/*.png) $(shell find root -type f) Makefile abi.h netabi.h .gitignore README.md ROADMAP.md KERNEL-CAPACITY $(shell find libc -type f)
+SOURCEFILES=$(wildcard kernel/amd64/* kernel/* user/amd64/* user/* tools/*.py tools/*.sh tests/*.py tests/README.md font/* screenshots/*.png) $(shell find root -type f) Makefile abi.h netabi.h .gitignore LICENSE README.md ROADMAP.md KERNEL-CAPACITY $(shell find libc -type f)
 SOURCEFILES += $(shell find libc ports vendor port user/amd64/include -type f)
 
 all: dist/xii-source.tar.gz

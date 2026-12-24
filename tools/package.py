@@ -1,6 +1,6 @@
 import gzip,io,os,tarfile
 from pathlib import Path
-files=[Path(name) for name in ('Makefile','.gitignore','README.md','ROADMAP.md','KERNEL-CAPACITY','abi.h','netabi.h')]
+files=[Path(name) for name in ('Makefile','.gitignore','LICENSE','README.md','ROADMAP.md','KERNEL-CAPACITY','abi.h','netabi.h')]
 for directory,patterns in {'kernel/amd64':['*.S','*.c','*.h','*.ld','*.cfg'],'kernel':['*.S','*.c','*.h','*.ld'],'user/amd64':['*.S','*.c','*.ld'],'user/amd64/man':['*'],'user':['*.S','*.c','*.h','*.ld'],'font':['NOTICE','sony-fixed.hex','sony-fixed-bold-16.bdf','sony-fixed-unicode.txt','BUNIX-NOTICE','bunix.hex','unicode.hex','unicode.h','vt.h','gallant-12x22.hex','gallant.hex'],'tools':['*.py','*.sh'],'tests':['*.py','README.md']}.items():
     for pattern in patterns:files.extend(Path(directory).glob(pattern))
 files.extend(p for p in Path('root').rglob('*') if p.is_file() and p.as_posix() not in ('root/usr/share/fonts/terminal.mxf','root/usr/share/fonts/fixedsys.mxf','root/usr/share/custom-wallpaper.ppm','root/usr/share/rice-wallpaper.ppm','root/usr/share/misc/mascot'))

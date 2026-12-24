@@ -306,6 +306,18 @@ make test
 `make hosttest` runs the host-side checks. See [tests/README.md](tests/README.md)
 for the rest.
 
+## License
+
+XII is under the [MIT + NO CLAUDE license](LICENSE) (MITNC-1.0): do what you
+want with it and keep the notice, unless you are Anthropic. That makes it
+source-available, not open source by the official definition.
+
+These parts are under plain [MIT](libc/LICENSE), because they get linked into
+programs with other licenses: `libc/` and its copies in `root/usr`, what was
+written for XII in `ports/`, `abi.h`, `netabi.h`, and `crt.S`, `runtime.c`,
+`posix.c`, `link.ld` and `include/` in `user/amd64`. Code from other projects
+keeps its own license.
+
 ## Credits
 
 XII uses sbase, Picolibc, TinyCC, miniz, lwIP, BearSSL, oksh, dr_libs,
