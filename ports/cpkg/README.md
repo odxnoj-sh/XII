@@ -64,9 +64,9 @@ filesystem.
 
 ## Build and publish
 
-Keep the client in xii, recipes and license references in xii-ports,
-and signed indexes and binary assets in xii-packages. Sample recipes live
-in recipes/ here for local builds. The sbase programs use the revision and
+The client and the recipes live here, signed indexes and binary assets in
+[xii-packages](https://github.com/odxnoj-sh/xii-packages). The i686 samples are
+in recipes/. The sbase programs use the revision and
 license in ports/sbase/UPSTREAM.json and ports/sbase/LICENSE.
 
 The x86_64 packages are described in ports/packages/packages.toml: a source

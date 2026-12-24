@@ -131,9 +131,16 @@ the other. Posting on 4chan needs a captcha script, so that part doesn't work.
 
 ## Packages
 
-`cpkg` installs signed packages over HTTPS. The repository goes in
-`/etc/cpkg/repos.conf`; [ports/cpkg/README.md](ports/cpkg/README.md) has the
-format and explains how to build and publish one.
+`cpkg` installs signed packages over HTTPS from
+[xii-packages](https://github.com/odxnoj-sh/xii-packages):
+
+    cpkg update
+    cpkg search doom
+    cpkg install doom
+
+Other repositories go in `/etc/cpkg/repos.conf`;
+[ports/cpkg/README.md](ports/cpkg/README.md) has the format and explains how to
+build and publish one.
 
 [ports/packages/packages.toml](ports/packages/packages.toml) describes 121
 packages for x86_64, built from pinned upstream sources:
