@@ -108,11 +108,11 @@ static void choosemenu(int x,int y,int b,int item){
 }
 static void menu_test(void){
  reset();openwindow(0,10,10,200,150);openwindow(1,300,200,200,150);
- openmenu();assert(menucount==5&&!strcmp(menu[0].text,"New")&&!strcmp(menu[4].text,"Hide"));closemenu();
+ openmenu();assert(menucount==7&&!strcmp(menu[0].text,"New")&&!strcmp(menu[6].text,"Lives"));closemenu();
  choosemenu(600,20,2,OP_HIDE);assert(state==S_PICK&&focus==1);
  click(50,50,2);assert(windows[0].hidden&&!windows[1].hidden&&focus==1&&state==S_IDLE);
- openmenu();assert(menucount==6&&!strcmp(menu[5].text,"sh 1"));closemenu();
- choosemenu(600,20,2,5);assert(!windows[0].hidden&&focus==0);
+ openmenu();assert(menucount==8&&!strcmp(menu[7].text,"sh 1"));closemenu();
+ choosemenu(600,20,2,7);assert(!windows[0].hidden&&focus==0);
  choosemenu(600,20,2,OP_DELETE);
  at(350,250,2);at(600,20,2);at(600,20,0);assert(windows[1].pid&&state==S_IDLE);
  choosemenu(600,20,2,OP_DELETE);click(350,250,2);assert(!windows[1].pid&&count==1);
@@ -433,7 +433,7 @@ if __name__=='__main__':
                 .replace('@GALLANT@',','.join(map(str,gallant))))
         src=tmp/'wm.c';src.write_text(code)
         exe=tmp/'wmtest'
-        subprocess.run(['gcc','-O2','-fsanitize=address,undefined','-DXII_AMD64','-fno-builtin','-ffunction-sections','-fdata-sections',
+        subprocess.run(['gcc','-O2','-fsanitize=address,undefined','-DXII_AMD64','-I'+str(ROOT/'tests/host'),'-fno-builtin','-ffunction-sections','-fdata-sections',
                         '-Wno-pointer-to-int-cast','-Wno-int-to-pointer-cast','-I'+str(ROOT),str(src),str(ROOT/'user/rt.c'),
                         '-Wl,--gc-sections','-o',str(exe)],check=True)
         subprocess.run([str(exe)],check=True)

@@ -1,7 +1,8 @@
 #include "platform.h"
 #include "../k.h"
 
-static uchar buffer[4096] __attribute__((aligned(4096)));
+#define IDE_BURST 64
+static uchar *buffer;
 
 static int ide_read(uint unit, uint64_t lba, void *dst, uint n)
 {
@@ -30,10 +31,10 @@ static int ide_flush(uint unit)
 void ide_probe(void)
 {
 	static int probed;
-	if (probed++)
+	if (probed++ || !(buffer = alloc_block(IDE_BURST * 512)))
 		return;
 	for (uint i = 0; i < 4; i++) {
-		struct disk found = {"ide", ataprobe(i), ide_read, ide_write, ide_flush, i, ""};
+		struct disk found = {"ide", ataprobe(i), ide_read, ide_write, ide_flush, i, "", IDE_BURST};
 		if (!found.sectors)
 			continue;
 		put("IDE sectors=");

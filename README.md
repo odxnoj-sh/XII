@@ -12,6 +12,16 @@ yes. i changed the logo and the name for the 4th time.
 | ![boot](screenshots/boot-amd64.png) | ![boot](screenshots/boot-i686.png) |
 | ![fetch](screenshots/fetch-amd64.png) | ![fetch](screenshots/fetch-i686.png) |
 
+## What is different
+
+A running program is its memory, its registers and its open files. The kernel
+has 12 system calls and everything else is text in files, see `man calls`.
+
+So a program can be copied while it runs. `copycat pid file` saves it, and
+running the file goes on from that moment, after a reboot too. `wm` does this
+by itself: `Super+C` saves a window, `Super+Z` brings the last one back, and
+after a power cut your windows open again where they were. This is x86_64 only.
+
 ## Window manager
 
 | x86_64 | i686 |
@@ -72,6 +82,7 @@ bind.super+q = close
 - `color.background`, `color.text`, `color.active`, `color.border`,
   `color.frame` - `#RRGGBB`
 - `scrollback` - lines a window keeps, `10000` by default
+- `autosave` - seconds between saves of a window in use, `30` by default, or `off`
 - `startup` - absolute path of a program to run in the first window
 - `autostart` - `yes` starts `wm` at boot
 - `login` - `yes` asks for a name and password at boot, on the screen of `wm`
@@ -120,23 +131,29 @@ the other. Posting on 4chan needs a captcha script, so that part doesn't work.
 
     cpkg update
     cpkg search doom
-    cpkg install doom
+    cpkg install doom git vim
 
 Other repositories go in `/etc/cpkg/repos.conf`;
 [ports/cpkg/README.md](ports/cpkg/README.md) has the format and explains how to
 build and publish one.
 
-[ports/packages/packages.toml](ports/packages/packages.toml) describes 121
+[ports/packages/packages.toml](ports/packages/packages.toml) describes 172
 packages for x86_64, built from pinned upstream sources:
 
 - games: `tetris`, `vitetris`, `nethack`, `doom` with sound, music and the
   Freedoom data, `zork1` to `zork3`, `adventure`, `pacman`, `ninvaders`,
-  `moon-buggy`, `twenty48`, `nudoku`, `backgammon`, `trek`, `mines`, ...
-- languages and tools: `lua`, `mujs`, `ksh`, `awk`, `forth`, `scheme`,
-  `gmake`, `patch`, `diff`, `sqlite3`, `jq`
-- editors and terminal: `vi`, `nano`, `kilo`, `less`, `dvtm`, `hexedit`
-- files: `xz`, `zstd`, `bzip2`, `lz4`, `zip`, `unzip`, `ncdu`, `tree`
-- network: `ssh`, `sshd`, `scp`, `ssh-keygen`, `darkhttpd`
+  `moon-buggy`, `twenty48`, `nudoku`, `backgammon`, `trek`, `mines`, `rogue`,
+  `brogue`, `gnugo`, `frotz`, ...
+- languages and tools: `git`, `python` (MicroPython), `lua`, `janet`, `mujs`,
+  `bash`, `ksh`, `awk`, `forth`, `scheme`, `gmake`, `m4`, `flex`, `yacc`,
+  `nasm`, `patch`, `diff`, `ctags`, `cscope`, `sqlite3`, `jq`
+- editors and terminal: `vim`, `vi`, `nano`, `mg`, `kilo`, `less`, `dvtm`,
+  `hexedit`
+- files: `rsync`, `xz`, `zstd`, `bzip2`, `lz4`, `zip`, `unzip`, `ncdu`, `tree`
+- network: `curl`, `ssh`, `sshd`, `scp`, `ssh-keygen`, `darkhttpd`, `sfeed`
+
+`git clone https://...` works, submodules and other parts of git that are shell
+or Perl scripts are not included.
 
 `python3 tools/packages.py` builds them and `python3 tests/packagestest.py`
 installs, runs and removes them in a guest.
@@ -231,6 +248,9 @@ versions, a blank i686 `/home` disk `dist/xii.img` and `dist/xii-source.tar.gz`.
 
 ## Run
 
+The ISO and the disk image of the last release are on the
+[releases page](https://github.com/odxnoj-sh/XII/releases).
+
 `make run` boots x86_64 with a 1 GiB disk in `local/xii64.img`, networking and
 sound (`make run AUDIO=none` without). Without make:
 
@@ -305,7 +325,8 @@ keeps its own license.
 ## Credits
 
 XII uses sbase, Picolibc, TinyCC, miniz, lwIP, BearSSL, oksh, dr_libs,
-stb_vorbis and OpenBSD's network drivers. The files in `vendor/openbsd` carry
+stb_vorbis and OpenBSD's network drivers, and boots with GRUB (GPL-3.0). The
+licenses are in `/usr/share` of the system. The files in `vendor/openbsd` carry
 their own notices, and the Intel wireless firmware ships with its licence in
 `/usr/share/firmware`. Font and third-party notices are in [font/NOTICE](font/NOTICE), [ports/](ports) and
 [vendor/lwip/COPYING](vendor/lwip/COPYING). Keep them if you redistribute

@@ -1,7 +1,9 @@
 #include <arpa/inet.h>
 #include <mxabi.h>
+#include <netinet/tcp.h>
 #include <xii.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -134,4 +136,34 @@ int getnameinfo(const struct sockaddr *addr,socklen_t size,char *host,socklen_t 
     if(host&&hostsize&&!inet_ntop(AF_INET,&in->sin_addr,host,hostsize))return EAI_OVERFLOW;
     if(service&&servicesize&&(socklen_t)snprintf(service,servicesize,"%u",ntohs(in->sin_port))>=servicesize)return EAI_OVERFLOW;
     return 0;
+}
+int h_errno;
+struct hostent *gethostbyname(const char *name)
+{
+    static struct in_addr found[8];static char *list[9],*none,full[NI_MAXHOST];
+    static struct hostent host={full,&none,AF_INET,sizeof(struct in_addr),list};
+    struct addrinfo hint={0},*all,*a;int n=0;
+    hint.ai_family=AF_INET;hint.ai_socktype=SOCK_STREAM;
+    if(strlen(name)>=sizeof(full)||getaddrinfo(name,0,&hint,&all)){h_errno=HOST_NOT_FOUND;return 0;}
+    for(a=all;a&&n<8;a=a->ai_next){found[n]=((struct sockaddr_in *)a->ai_addr)->sin_addr;list[n]=(char *)(found+n);n++;}
+    list[n]=0;strcpy(full,name);freeaddrinfo(all);
+    return &host;
+}
+int socketpair(int family,int type,int proto,int *pair)
+{
+    struct sockaddr_in at={0},from={0},to={0};socklen_t n=sizeof(at);int door,now=1;
+    if(family!=AF_UNIX||(type&~(SOCK_NONBLOCK|SOCK_CLOEXEC))!=SOCK_STREAM||proto){errno=EPROTONOSUPPORT;return -1;}
+    at.sin_family=AF_INET;at.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+    if((door=socket(AF_INET,SOCK_STREAM,0))<0)return -1;
+    pair[0]=pair[1]=-1;
+    if(!bind(door,(struct sockaddr *)&at,n)&&!listen(door,1)&&!getsockname(door,(struct sockaddr *)&at,&n)&&
+       (pair[0]=socket(AF_INET,SOCK_STREAM|(type&SOCK_CLOEXEC),0))>=0&&!connect(pair[0],(struct sockaddr *)&at,n)&&
+       (pair[1]=accept(door,(struct sockaddr *)&from,&n))>=0&&!getsockname(pair[0],(struct sockaddr *)&to,&n)&&
+       from.sin_port==to.sin_port&&from.sin_addr.s_addr==to.sin_addr.s_addr&&
+       !setsockopt(pair[0],IPPROTO_TCP,TCP_NODELAY,&now,sizeof(now))&&!setsockopt(pair[1],IPPROTO_TCP,TCP_NODELAY,&now,sizeof(now))&&
+       (!(type&SOCK_CLOEXEC)||!fcntl(pair[1],F_SETFD,FD_CLOEXEC))&&
+       (!(type&SOCK_NONBLOCK)||(!fcntl(pair[0],F_SETFL,O_NONBLOCK)&&!fcntl(pair[1],F_SETFL,O_NONBLOCK)))){close(door);return 0;}
+    int saved=errno;
+    close(door);if(pair[0]>=0)close(pair[0]);if(pair[1]>=0)close(pair[1]);
+    errno=saved?saved:ECONNABORTED;return -1;
 }

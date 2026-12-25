@@ -156,7 +156,7 @@ def main():
     g = Guest()
     try:
         assert g.wait_prompt(60), g.buf[-1000:]
-        assert b'XII 0.1' in g.buf
+        assert b'XII 0.2' in g.buf
         g.send(b'fetch\n')
         w, h, img = g.screendump()
         arch_band = None

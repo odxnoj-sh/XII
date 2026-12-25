@@ -8,7 +8,7 @@ if not shutil.which("qemu-system-i386"):
     raise SystemExit("QEMU unavailable: guest acceptance tests NOT RUN")
 iso=Path('dist/xii.iso')
 results=[]
-GREETING="XII 0.1\nType help for available commands.\n"
+GREETING="XII 0.2\nType help for available commands.\n"
 def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 class Guest:
@@ -167,7 +167,7 @@ def fetch():
         row=full[row_idx];label=labels[row_idx-1]
         assert row.startswith(" "+line),row
         assert row[1+len(line):row.index(label)]==' '*(label_col-1-cells(line)),row
-    includes('\n'.join(full),'XII 0.1','root@xii','i686','/bin/sh')
+    includes('\n'.join(full),'XII 0.2','root@xii','i686','/bin/sh')
     with tempfile.TemporaryDirectory() as t,Guest(t,cpu='qemu64,model-id=AMD Ryzen 7 PRO 3700U w/ Radeon Vega Mobile Gfx') as vm:
         vm.prompt();includes(vm.cmd('fetch -n'),'cpu:    AMD Ryzen 7 PRO 3700U\n')
     vertical=g.cmd('fetch -v').splitlines()

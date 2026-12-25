@@ -90,7 +90,8 @@ def run(system, save=None):
     print(f"{system}: login screen, its look, sessions, leftover processes and text login: PASS")
 
 
-names = [a for a in sys.argv[1:] if a in SYSTEMS] or list(SYSTEMS)
-where = [a for a in sys.argv[1:] if a not in SYSTEMS]
-with ThreadPoolExecutor() as pool:
-    list(pool.map(lambda name: run(name, *where), names))
+if __name__ == "__main__":
+    names = [a for a in sys.argv[1:] if a in SYSTEMS] or list(SYSTEMS)
+    where = [a for a in sys.argv[1:] if a not in SYSTEMS]
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(lambda name: run(name, *where), names))

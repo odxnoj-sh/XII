@@ -16,13 +16,16 @@ user. Without login it leaves a shell, and leaving that starts wm again. If wm
 cannot start, a text login or a shell takes its place.
 
 Each window runs a shell. Click a window to select it and bring it forward.
-The right button opens the menu: New, Resize, Move, Delete, Hide and the
-hidden windows. Hold, move to an item and release, or click and click again.
+The right button opens the menu: New, Resize, Move, Delete, Hide, Save, Lives
+and the hidden windows. Hold, move to an item and release, or click and click
+again.
   New       sweep a rectangle with the right button for the new window
   Resize    click a window, then sweep its new rectangle
   Move      press on a window and drag it
   Delete    click the window to close
   Hide      click the window to hide; its program keeps running
+  Save      click the window to save it with its running programs
+  Lives     lists the saved windows, newest first; pick one to bring it back
 Esc or another button cancels. The left button drags a title bar to move and
 a border or corner to resize; the right button drags a border to move.
 
@@ -31,9 +34,22 @@ copies, paste inserts, send snarfs and pastes with a newline, scroll or
 noscroll sets whether output waits for the reader. In the scroll bar the
 left button goes back, the right one forward and the middle one jumps.
 Super+Enter new, Super+Q delete, Super+M hide, Super+J/K next and previous,
-Super+arrows or H/L/U/S move, with Shift resize, Super+R rereads the config,
+Super+arrows or H/L/U/S move, with Shift resize, Super+C saves the window,
+Super+Z brings back the newest saved one, Super+R rereads the config,
 Super+Shift+Q quits. Page Up/Down and the wheel scroll. Ctrl-C interrupts
 the foreground command unless the program asked for raw keys.
+
+A saved window holds its text, its programs, their memory and open files, and
+goes on where it was. The last nine are kept. Closing a window saves it first.
+Every 30 seconds a window in use is saved as well: if a program in it ends or
+crashes, that copy becomes the newest saved one, and after a power cut all open
+windows come back when wm starts. autosave = SECONDS changes the time and
+autosave = off stops it. Bringing back a window that is still open saves it as
+it is now and puts it back to the saved state, so doing it twice changes
+nothing. Network connections do not come back.
+The copies are in .lives in the home directory, on x86_64 only. They hold
+everything the programs had in memory, passwords too, and only their owner and
+root can read them. Remove the directory to forget them.
 
 The terminal reads UTF-8 and CSI H f J K A B C D G d. SGR 1, 4, 7 and 22, 24,
 27 control bold, underline and reverse. CSI 18 t reports rows and columns,
@@ -46,9 +62,10 @@ Configuration: /etc/wm.conf, then .wmrc in the home directory, of any size.
 One key = value per line; # starts a comment and a later line wins. Keys:
 resolution, scale, wallpaper, wallpaper.scale, color.background, color.text,
 color.active, color.border, color.frame, font.ui, font.terminal,
-font.terminal.scale, scrollback, startup, autostart, login and bind.super+KEY
+font.terminal.scale, scrollback, autosave, startup, autostart, login and
+bind.super+KEY
 or bind.super+shift+KEY = ACTION. KEY is a letter, digit, enter or an arrow.
-Actions: terminal, close, hide, menu, focus-next, focus-prev,
+Actions: terminal, close, hide, save, wake, menu, focus-next, focus-prev,
 move-up/down/left/right, resize-up/down/left/right, reload, quit, none, which
 removes the binding, and launch:/absolute/path.
 Super+R applies a changed config at once, resolution, fonts and wallpaper

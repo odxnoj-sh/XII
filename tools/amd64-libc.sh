@@ -30,20 +30,27 @@ fi
 if ! grep -q '^number(' "$src/libc/time/strptime_l.c"; then
     patch -d "$src" -p1 <ports/picolibc/strptime.patch
 fi
+if ! grep -q FD_CLOEXEC "$src/libc/stdio/popen.c"; then
+    patch -d "$src" -p1 <ports/picolibc/streams.patch
+fi
+if ! grep -q 'saved = errno' "$src/libc/posix/getpwnam_r.c"; then
+    patch -d "$src" -p1 <ports/picolibc/accounts.patch
+fi
+sed -i 's/^#define BUFSIZ 512$/#define BUFSIZ 4096/' "$src/libc/include/stdio.h"
 cmake -S "$src" -B "$root/picolibc" \
     -DCMAKE_TOOLCHAIN_FILE="$PWD/ports/picolibc/amd64.cmake" \
-    -DCMAKE_C_FLAGS="-ffile-prefix-map=$PWD=." \
+    -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_C_FLAGS="-ffile-prefix-map=$PWD=. -D__FAST_BUFIO -U__OPTIMIZE_SIZE__" \
     -DCMAKE_ASM_FLAGS="-ffile-prefix-map=$PWD=." \
     -DCMAKE_INSTALL_PREFIX="$root/sysroot" -D__MB_CAPABLE=ON \
-    -D__IO_LONG_LONG=ON -D__IO_WCHAR=ON -D__SINGLE_THREAD=ON
+    -D__IO_LONG_LONG=ON -D__IO_WCHAR=ON -D__SINGLE_THREAD=ON -D__PREFER_SIZE_OVER_SPEED=OFF
 cmake --build "$root/picolibc" --parallel "${JOBS:-6}"
 cmake --install "$root/picolibc"
 sed -i "s/^#define FD_SETSIZE 64$/#define FD_SETSIZE 256/" "$root/sysroot/include/sys/_select.h"
-for name in poll.h termios.h dirent.h glob.h netdb.h pty.h syslog.h xii.h mxabi.h sys/ioctl.h sys/sysmacros.h sys/utsname.h sys/socket.h netinet/in.h netinet/tcp.h arpa/inet.h; do
+for name in poll.h termios.h utime.h dirent.h glob.h netdb.h pty.h syslog.h xii.h mxabi.h sys/ioctl.h sys/sysmacros.h sys/utsname.h sys/socket.h netinet/in.h netinet/tcp.h arpa/inet.h; do
     mkdir -p "$root/sysroot/include/$(dirname "$name")"
     cp "libc/include/$name" "$root/sysroot/include/$name"
 done
-cp -R user/amd64/include/. "$root/sysroot/include/"
+cp -R calls.h user/amd64/include/. "$root/sysroot/include/"
 wait_header=$root/sysroot/include/sys/_wait.h
 if ! grep -q WCOREDUMP "$wait_header"; then
     sed -i 's/^#define WCONTINUED.*/&\n#define WIFCONTINUED(w) ((w) == 0xffff)\n#define WCOREDUMP(w) 0/' "$wait_header"

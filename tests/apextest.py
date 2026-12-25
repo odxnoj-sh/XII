@@ -272,7 +272,7 @@ if __name__ == '__main__':
         src = tmp / 'apex.c'
         src.write_text(APEX)
         exe = tmp / 'apextest'
-        subprocess.run(['gcc', '-g', '-O2', '-w', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-DXII_AMD64', '-fno-builtin', '-ffunction-sections', '-fdata-sections',
+        subprocess.run(['gcc', '-g', '-O2', '-w', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-DXII_AMD64', '-I' + str(ROOT / 'tests/host'), '-fno-builtin', '-ffunction-sections', '-fdata-sections',
                         '-Wno-pointer-to-int-cast', '-Wno-int-to-pointer-cast', '-I' + str(ROOT), str(src), str(ROOT / 'user/rt.c'),
                         '-Wl,--gc-sections', '-o', str(exe)], check=True)
         subprocess.run([str(exe)], check=True, env={'ASAN_OPTIONS': 'detect_leaks=0'})

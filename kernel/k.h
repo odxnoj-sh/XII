@@ -1,4 +1,10 @@
 #include "abi.h"
+#ifdef __x86_64__
+#include "../calls.h"
+#define NCALLS CALLS
+#else
+#define NCALLS NSYS
+#endif
 #define PAGE 4096u
 #define BASE 0x40000000u
 #define TOP (BASE+0x04000000u)
@@ -54,7 +60,7 @@ struct proc {
 	uint stack[1536] __attribute__((aligned(16)));
 };
 extern struct proc procs[NP], *cur;
-extern uint ticks, irqs[16], calls[NSYS], switches, memtotal, usable, used, limit;
+extern uint ticks, irqs[16], calls[NCALLS], switches, memtotal, usable, used, limit;
 extern uint uptime_seconds;
 extern char cpu[16], cpumodel[49];
 void cpubrand(char *);
@@ -136,7 +142,7 @@ void event(int, uint, uint, uint, uint);
 int info(int, int, char *, int);
 int control(const char *, int);
 enum { TENTER, TRETURN, TFORK, TEXEC, TEXIT, TSWITCH, TFAULT, TIRQ };
-extern const char *sysnames[NSYS];
+extern const char *sysnames[NCALLS];
 struct buf {
 	char *p;
 	int n, cap;
@@ -205,6 +211,11 @@ void netirq(uint);
 const char *netdriver(void);
 int hwentropy(uint,uint);
 int socketcall(uint,uint,unsigned long);
+int sockopen(int);
+int sockaccept(int,int);
+int sockset(int,int,uint,uint,int);
+void sockinfo(int,struct buf *);
+void netaddress(struct buf *,const void *);
 int sockattach(int,int);
 int sockslot(uint,int *);
 void sockclose(int);

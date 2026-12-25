@@ -5,6 +5,7 @@
 #define WINDOW (1ULL << 32)
 #define CAPACITY 512
 #define LOW (1ULL<<30)
+#define DIRECT 0x400000
 struct span { uint64_t lo, hi; };
 struct pool { struct span ranges[CAPACITY]; size_t count; };
 static struct pool available, reserved;
@@ -217,7 +218,8 @@ uint64_t alloc_table(void)
 			free_pages.count--;
 		}
 	}
-	for (size_t i=0;i<512;i++) ((uint64_t *)addr)[i]=0;
+	void *at=(void *)addr; size_t words=512;
+	asm volatile("rep stosq" : "+D"(at),"+c"(words) : "a"(0) : "memory");
 	return addr;
 }
 
@@ -279,6 +281,7 @@ uint64_t alloc_page(void)
 void *physical_window(uint64_t physical, int device)
 {
 	if (physical >= phys_limit) return NULL;
+	if (!device && physical >= DIRECT && physical < LOW) return (void *)physical;
 	window_pt[0] = (physical&-PAGE) | 3 | (device ? 0x18 : 0);
 	asm volatile("invlpg (%0)" :: "r"(WINDOW) : "memory");
 	return (void *)(WINDOW+(physical & (PAGE-1)));

@@ -4,12 +4,13 @@
 #include <cpuid.h>
 
 char hostname[65]="xii";
+static int installable;
 static char vendor[13],model[49],loader[48];
 int efi;
-uint irqs[16],calls[NSYS],switches,schedules;
+uint irqs[16],calls[NCALLS],switches,schedules;
 static const char *const names[]={
-	"arch","boot","cpu","devices","files","frames","heap","hostname","identity","interrupts","limits",
-	"memory","network","partitions","pci","power","rtc","scheduler","storage","syscalls","trace","tracectl",
+	"arch","boot","cpu","devices","files","frames","heap","hostname","identity","install","interrupts","limits",
+	"memory","network","nextpid","partitions","pci","power","rtc","scheduler","storage","syscalls","trace","tracectl",
 	"tracesummary","uptime","version",0
 };
 const char *info_name(unsigned i)
@@ -45,7 +46,7 @@ int info_text(const char *name,char *out,size_t cap)
 {
 	struct buf buf={out,0,cap-1},*b=&buf;
 	uint32_t seconds;
-	if (eq(name,"version")) word(b,"XII 0.1\n");
+	if (eq(name,"version")) word(b,"XII 0.2\n");
 	else if (eq(name,"arch")) word(b,"x86_64\n");
 	else if (eq(name,"hostname")) { word(b,hostname); word(b,"\n"); }
 	else if (eq(name,"cpu")) {
@@ -103,11 +104,13 @@ int info_text(const char *name,char *out,size_t cap)
 	} else if (eq(name,"interrupts")) {
 		for (int i=0;i<16;i++) { word(b,"irq"); num(b,i); field(b,"",irqs[i]); }
 	} else if (eq(name,"syscalls")) {
-		for (int i=1;i<NSYS;i++) field(b,sysnames[i],calls[i]);
+		for (int i=1;i<NCALLS;i++) field(b,sysnames[i],calls[i]);
 	} else if (eq(name,"pci")) {
 		for (unsigned i=0;i<pcicount;i++) { char s[PCI_LINE]; pciline(pcidevs+i,s); word(b,s); }
 		if (pciomitted) field(b,"omitted",pciomitted);
 	} else if (eq(name,"network")) netinfo(b);
+	else if (eq(name,"install")) { num(b,installable); word(b,"\n"); }
+	else if (eq(name,"nextpid")) { num(b,task_nextpid(0)); word(b,"\n"); }
 	else if (eq(name,"trace")) traceinfo(b);
 	else if (eq(name,"tracectl")) tracetarget(b);
 	else if (eq(name,"tracesummary")) tracesummary(b);
@@ -118,7 +121,8 @@ int info_text(const char *name,char *out,size_t cap)
 }
 int info_writable(const char *name)
 {
-	return eq(name,"power") || eq(name,"rtc") || eq(name,"tracectl");
+	if (eq(name,"hostname")) return 2;
+	return eq(name,"power") || eq(name,"rtc") || eq(name,"tracectl") || eq(name,"nextpid") || eq(name,"install");
 }
 static void rtc_write(uint32_t seconds)
 {
@@ -136,22 +140,57 @@ static void rtc_write(uint32_t seconds)
 	}
 	out(0x70,11); out(0x71,mode&~128);
 }
-static long clock_write(const char *s,size_t n)
+static int64_t number(const char *s,size_t n)
 {
-	uint64_t seconds=0;
+	int64_t value=0;
 	if (n && s[n-1]=='\n') n--;
 	for (size_t i=0;i<n;i++) {
-		if (s[i]<'0' || s[i]>'9' || n>10) return -22;
-		seconds=seconds*10+s[i]-'0';
+		if (s[i]<'0' || s[i]>'9' || n>10) return -1;
+		value=value*10+s[i]-'0';
 	}
+	return value;
+}
+static long clock_write(const char *s,size_t n)
+{
+	int64_t seconds=number(s,n);
 	if (seconds<946684800 || seconds>0xffffffff) return -22;
 	rtc_write(seconds);
 	task_setclock(seconds);
 	return 0;
 }
+static long hostname_write(const char *s,size_t n)
+{
+	size_t len=n && s[n-1]=='\n' ? n-1 : n;
+	if (!len || len>64) return -22;
+	for (size_t i=0;i<len;i++) if (s[i]<33 || s[i]>126) return -22;
+	memcpy(hostname,s,len); hostname[len]=0;
+	return n;
+}
+static long install_write(const char *s,size_t n)
+{
+	int check=n>6 && !memcmp(s,"check ",6),word=0,rc;
+	uint value[3]={0};
+	for (size_t i=check ? 6 : 0;i<n && s[i]!='\n';i++) {
+		if (s[i]==' ') { if (++word==3) return -22; }
+		else if (s[i]<'0' || s[i]>'9' || value[word]>=100000000) return -22;
+		else value[word]=value[word]*10+s[i]-'0';
+	}
+	if (word!=2 || value[0]>=INSTALL_CHECK) return -22;
+	if ((rc=installrun(value[0]|(check ? INSTALL_CHECK : 0),value[1],value[2]))<0) return rc;
+	installable=rc;
+	return n;
+}
 long info_write(const char *name,const char *s,size_t n)
 {
+	if (eq(name,"hostname")) return hostname_write(s,n);
+	if (eq(name,"install")) return install_write(s,n);
 	if (eq(name,"tracectl")) return control(s,n);
+	if (eq(name,"nextpid")) {
+		int64_t pid=number(s,n);
+		if (pid<1 || pid>=1<<30) return -22;
+		task_nextpid(pid);
+		return n;
+	}
 	if (eq(name,"rtc")) { long rc=clock_write(s,n); return rc ? rc : (long)n; }
 #ifdef XII_PANIC_TEST
 	if (n==5 && !memcmp(s,"panic",5)) fail("manual kernel panic requested");

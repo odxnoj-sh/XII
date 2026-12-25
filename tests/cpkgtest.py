@@ -105,6 +105,7 @@ int main(int argc,char **argv){
         command(sdk+'/kcc','-I','libc/include','-c',d/'fill.c','-o',d/'fill.o')
         command(sdk+'/kcc','--link',d/'fill.o',sdk+'/start.o',sdk+'/libc.mxa','-o',d/'fill')
         additions['/bin/testfill']=(d/'fill').read_bytes()
+        for name in ('cpkg','httpsget'):additions['/bin/'+name]=(Path(sdk)/name).read_bytes()
         additions['/home/test-reserved']=bytes(6*1024*1024)
         for i in range(430):additions[f'/home/reserved/i{i}']=b''
         pack=(ROOT/'build/root').read_bytes();at=0

@@ -1,5 +1,11 @@
 #include "k.h"
-const char *sysnames[NSYS] = { "", "read", "write", "open", "close", "fork", "exec", "wait", "exit", "getpid", "pipe", "dup", "chdir", "getcwd", "stat", "mkdir", "unlink", "link", "readdir", "sleep", "kill", "chmod", "rmdir", "sbrk", "isatty", "ready", "rename", "jobctl", "lseek", "monoticks", "fstat", "readdirx", "dirrewind", "getppid", "waitx", "getpgid", "getsid", "setpgid", "setsid", "sigsend", "umask", "openmode", "mkdirmode", "getfl", "flock", "sigaction", "sigmask", "sigpending", "sigreturn", "alarm", "poll", "getcred", "setcred", "statx", "fstatx", "chown", "accessx", "ttyget", "ttyset", "ttygetpgrp", "ttysetpgrp", "sigactionx", "getgroups", "setgroups", "seteid", "fctl", "ftruncate", "fchmod", "ptyopen", "ttyname", "ptywin", "symlink", "readlink", "lstatx", "atop", "getprio", "setprio", "cputime", "utimens", "futimens", "chroot", "mkfifo", "hostname", "socketcall", "getentropy", "install" };
+const char *sysnames[NCALLS] = {
+#ifdef __x86_64__
+	CALL_NAMES
+#else
+	"", "read", "write", "open", "close", "fork", "exec", "wait", "exit", "getpid", "pipe", "dup", "chdir", "getcwd", "stat", "mkdir", "unlink", "link", "readdir", "sleep", "kill", "chmod", "rmdir", "sbrk", "isatty", "ready", "rename", "jobctl", "lseek", "monoticks", "fstat", "readdirx", "dirrewind", "getppid", "waitx", "getpgid", "getsid", "setpgid", "setsid", "sigsend", "umask", "openmode", "mkdirmode", "getfl", "flock", "sigaction", "sigmask", "sigpending", "sigreturn", "alarm", "poll", "getcred", "setcred", "statx", "fstatx", "chown", "accessx", "ttyget", "ttyset", "ttygetpgrp", "ttysetpgrp", "sigactionx", "getgroups", "setgroups", "seteid", "fctl", "ftruncate", "fchmod", "ptyopen", "ttyname", "ptywin", "symlink", "readlink", "lstatx", "atop", "getprio", "setprio", "cputime", "utimens", "futimens", "chroot", "mkfifo", "hostname", "socketcall", "getentropy", "install"
+#endif
+};
 struct record {
 	uint seq, tick, pid, type, a, b, c, d;
 };
@@ -26,12 +32,12 @@ void traceend(int pid)
 static const char *events[] =
     { "syscall_enter", "syscall_exit", "fork", "exec", "exit", "context_switch", "page_fault",
 "irq" };
-static uint summary[NSYS];
+static uint summary[NCALLS];
 void event(int type, uint a, uint b, uint c, uint d)
 {
 	if (!target || !curpid() || (target != (uint)curpid() && target != 0xffffffff))
 		return;
-	if(type==TENTER&&a<NSYS)summary[a]++;
+	if(type==TENTER&&a<NCALLS)summary[a]++;
 	ring[head] = (struct record) { seq + 1, ticks, curpid(), type, a, b, c, d };
 	head = (head + 1) % 80;
 	seq++;
@@ -91,7 +97,7 @@ void traceinfo(struct buf *out)
 		word(b, " ");
 		word(b, events[r->type]);
 		word(b, " ");
-		if (r->type <= TRETURN && r->a < NSYS)
+		if (r->type <= TRETURN && r->a < NCALLS)
 			word(b, sysnames[r->a]);
 		else
 			num(b, r->a);
@@ -120,7 +126,7 @@ void traceinfo(struct buf *out)
 
 void tracesummary(struct buf *b)
 {
-	for (int i = 1; i < NSYS; i++)
+	for (int i = 1; i < NCALLS; i++)
 		if (summary[i])
 			field(b, sysnames[i], summary[i]);
 }

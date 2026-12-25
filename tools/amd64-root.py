@@ -1,6 +1,7 @@
 """Create the development root using the existing MINIX V3 installer format."""
 from pathlib import Path
 import os
+import re
 import struct
 import sys
 from install import format_minix
@@ -11,7 +12,7 @@ files = {'/'+str(path.relative_to(root)): path.read_bytes()
          for path in sorted(root.rglob('*'))
          if path.is_file() and not path.is_relative_to(root/'bin') and not path.is_relative_to(root/'usr/lib')
          and not path.is_relative_to(root/'usr/include')}
-files['/etc/version'] = b'XII 0.1 x86_64\n'
+files['/etc/version'] = b'XII 0.2 x86_64\n'
 for path in Path('user/amd64/man').iterdir():
     files['/usr/share/man/'+path.name] = path.read_bytes()
 for app in apps:
@@ -31,6 +32,14 @@ files['/boot/grubenv']=b'# GRUB Environment Block\ngfxpayload=auto\n'
 for path in (base/'firmware').glob('*[!p]'):
     files['/usr/share/firmware/'+path.name]=path.read_bytes()
 files['/usr/share/kcc/COPYING']=Path('ports/tinycc/COPYING').read_bytes()
+for name,path in (('xii','LICENSE'),('lwip','vendor/lwip/COPYING'),('oksh',base/'oksh/LEGAL'),('grub','ports/grub/COPYING')):
+    files[f'/usr/share/{name}-license']=Path(path).read_bytes()
+notices={}
+for path in sorted(Path('vendor/openbsd').rglob('*.[ch]')):
+    for notice in re.findall(r'/\*.*?\*/',path.read_text(errors='replace'),re.S):
+        if 'Copyright' in notice:
+            notices.setdefault(notice,path.name)
+files['/usr/share/openbsd-license']='\n\n'.join(f'{name}:\n{notice}' for notice,name in notices.items()).encode()
 packed = b''.join(struct.pack('<I64s',len(data),name.encode())+data for name,data in files.items())
 temp = dest.with_suffix('.new')
 with temp.open('w+b') as out:

@@ -42,10 +42,8 @@ int uname(struct utsname *u)
     if(!u){errno=EINVAL;return -1;}
     memset(u,0,sizeof(*u));
     copyfield(u->sysname,sizeof(u->sysname),"/kern/version","XII");
-
-    for(char *p=u->sysname;*p;p++)if(*p==' '){*p=0;break;}
+    for(char *p=u->sysname;*p;p++)if(*p==' '){*p=0;snprintf(u->release,sizeof(u->release),"%s",p+1);break;}
     if(gethostname(u->nodename,sizeof(u->nodename))<0)return -1;
-    snprintf(u->release,sizeof(u->release),"0.1");
     snprintf(u->version,sizeof(u->version),"XII ABI 84");
     copyfield(u->machine,sizeof(u->machine),"/kern/arch","i686");
     return 0;

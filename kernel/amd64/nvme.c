@@ -24,7 +24,8 @@ struct queue {
 #define DRIVES 4
 static struct drive {
 	struct queue admin,io;
-	uint8_t buffer[4096] __attribute__((aligned(4096)));
+	uint64_t list[BURST/8] __attribute__((aligned(BURST)));
+	uint8_t *buffer;
 	uint64_t base,sectors;
 	uint32_t doorbell,nsid;
 } drives[DRIVES];
@@ -65,11 +66,16 @@ static int submit(struct drive *d,struct queue *q,struct sqe cmd)
 	}
 	return 0;
 }
+static int move(struct drive *d,uint8_t op,uint64_t lba,unsigned n)
+{
+	uint64_t at=(uintptr_t)d->buffer,rest=n<=8 ? 0 : n<=16 ? at+4096 : (uintptr_t)(d->list+1);
+	return submit(d,&d->io,(struct sqe){.opcode=op,.nsid=d->nsid,.prp1=at,.prp2=rest,
+		.cdw={(uint32_t)lba,(uint32_t)(lba>>32),n-1}});
+}
 static int nvme_read(unsigned unit,uint64_t lba,void *dst,unsigned n)
 {
 	struct drive *d=drives+unit;
-	if (lba>=d->sectors || n>d->sectors-lba || !submit(d,&d->io,(struct sqe){.opcode=2,.nsid=d->nsid,.prp1=(uintptr_t)d->buffer,
-		.cdw={(uint32_t)lba,(uint32_t)(lba>>32),n-1}})) {
+	if (lba>=d->sectors || n>d->sectors-lba || !move(d,2,lba,n)) {
 		d->sectors=0;
 		return -1;
 	}
@@ -81,8 +87,7 @@ static int nvme_write(unsigned unit,uint64_t lba,const void *src,unsigned n)
 	struct drive *d=drives+unit;
 	if (lba>=d->sectors || n>d->sectors-lba) return -1;
 	__builtin_memcpy(d->buffer,src,n*512);
-	if (!submit(d,&d->io,(struct sqe){.opcode=1,.nsid=d->nsid,.prp1=(uintptr_t)d->buffer,
-	    .cdw={(uint32_t)lba,(uint32_t)(lba>>32),n-1}})) { d->sectors=0; return -1; }
+	if (!move(d,1,lba,n)) { d->sectors=0; return -1; }
 	return 0;
 }
 static int nvme_flush(unsigned unit)
@@ -96,6 +101,8 @@ void nvme_probe(const struct pcidev *dev)
 {
 	if (count==DRIVES) return;
 	struct drive *d=drives+count;
+	if (!d->buffer && !(d->buffer=alloc_block(BURST*512))) return;
+	for (unsigned i=0;i<BURST/8;i++) d->list[i]=(uintptr_t)d->buffer+i*4096;
 	uint8_t *id=d->buffer;
 	uint32_t lo=pciread(dev,16);
 	if ((lo&7)!=4) return;
@@ -122,9 +129,10 @@ void nvme_probe(const struct pcidev *dev)
 	if (!submit(d,&d->admin,(struct sqe){.opcode=9,.cdw={7,0}}) ||
 	    !submit(d,&d->admin,(struct sqe){.opcode=5,.prp1=(uintptr_t)d->io.cq,.cdw={((DEPTH-1)<<16)|1,1}}) ||
 	    !submit(d,&d->admin,(struct sqe){.opcode=1,.prp1=(uintptr_t)d->io.sq,.cdw={((DEPTH-1)<<16)|1,0x10001}})) return;
-	struct disk found={"nvme",0,nvme_read,nvme_write,nvme_flush,d-drives,""};
+	struct disk found={"nvme",0,nvme_read,nvme_write,nvme_flush,d-drives,"",BURST};
 	if (!submit(d,&d->admin,(struct sqe){.opcode=6,.prp1=(uintptr_t)id,.cdw={1}})) return;
 	__builtin_memcpy(found.model,id+24,40);
+	if (id[77] && id[77]<4) found.burst=8u<<id[77];
 	if (!submit(d,&d->admin,(struct sqe){.opcode=6,.prp1=(uintptr_t)id,.cdw={2}})) return;
 	__builtin_memcpy(&d->nsid,id,4);
 	if (!d->nsid || !submit(d,&d->admin,(struct sqe){.opcode=6,.nsid=d->nsid,.prp1=(uintptr_t)id})) return;

@@ -1,4 +1,5 @@
 httpsget [-i] [-n] [-C ca.der ...] [-a IPv4] [-R 0..5] https://name[:port]/path
+httpsget [-C ca.der ...] [-a IPv4] [-R 0..5] -k
 Write an HTTP/1.x response body to stdout over TLS 1.2. The chain, the host
 name and the validity period are checked against /etc/ca.der and the RTC,
 which must hold UTC. There is no option to skip the checks.
@@ -9,6 +10,14 @@ tools/ca.py. Repeat -C to use other DER files instead of it.
 responses as they are. -a gives the address instead of asking DNS; the name
 is still checked. -R sets the redirect limit, 5 by default. A URL of -
 is read from standard input. HTTPS-to-HTTP redirects are rejected.
+-k stays running for a program that fetches many pages, such as web and cpkg.
+Each request is a URL line, header lines and an empty line on standard input,
+then a body if there is a Content-Length line.
+Connections stay open between requests, to two servers at a time. The answer
+is a row of blocks: a 32-bit length and that many bytes. Length 0 ends an
+answer, a negative length comes before an error message of that size. With -R 1
+or more it follows redirects and sends bodies alone, else it sends the headers
+too and leaves redirects to the program.
 Suites: ECDHE with an RSA or ECDSA signature and AES-128-GCM, AES-256-GCM or
 ChaCha20-Poly1305. A CPU with RDRAND is required (QEMU -cpu max).
 IP-literal certificates, revocation checks and TLS 1.3 are unsupported.

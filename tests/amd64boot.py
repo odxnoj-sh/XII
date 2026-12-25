@@ -11,7 +11,7 @@ import subprocess
 import time
 import unicodedata
 
-def check_display(directory):
+def displayed(directory):
     with socket.socket(socket.AF_UNIX) as sock:
         sock.connect(str(directory/'qmp'))
         with sock.makefile('rwb',buffering=0) as stream:
@@ -35,7 +35,7 @@ def check_display(directory):
                     pixel=((top+y)*w+i*12+x)*3
                     if img[pixel:pixel+3]!=bytes([170 if row&(0x8000>>x) else 0])*3: return False
         return True
-    assert any(drawn(top) for top in range(0,h-21,22))
+    return any(drawn(top) for top in range(0,h-21,22))
 
 def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, disk_image=None, reboot=False):
     cmd = ["qemu-system-x86_64", "-accel", os.environ.get("MX_ACCEL", "tcg"), "-cpu", cpu, "-m", str(memory),
@@ -92,27 +92,30 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                         checking=True
                     if not sent and b'XII amd64 USER PASS\n' in output and output.endswith(b'# '):
                         if hardware:
-                            check_display(hardware)
-                        if os.environ.get('MX_TEST_KCC'):
-                            lines += (b"cd /tmp; rm -f demo64.o libdemo.a demo64; echo '#include <stdio.h>' > demo64.c\n"
-                                             b"echo '#include <math.h>' >> demo64.c\n"
-                                             b"echo 'static _Thread_local int x=6; static void __attribute__((constructor)) init(void){x++;}' >> demo64.c\n"
-                                             b"echo 'int main(void){ volatile double d=0.5; printf(\"native=%d\\n\",x+(int)(sin(d)*100)); return 42; }' >> demo64.c\n"
-                                             b"kcc -c demo64.c -o demo64.o; kcc --archive demo64.o -o libdemo.a; kcc --link libdemo.a -lm -o demo64; ./demo64; echo native-status=$?\n"
-                                             b"echo 'enum kind{BIAS=37}; struct pair{int value;int *ptr;}; int global=3;' > full-lib.c\n"
-                                             b"echo 'static const int table[]={1,2};' >> full-lib.c\n"
-                                             b"echo 'static int recur(int n){return n?n+recur(n-1):0;}' >> full-lib.c\n"
-                                             b"echo 'int bump(int n){return n+5;}' >> full-lib.c\n"
-                                             b"echo 'int apply(int (*fn)(int),int n){return fn(n);}' >> full-lib.c\n"
-                                             b"echo 'int calculate(int n){return BIAS+global+table[1]+n*n+recur(2);}' >> full-lib.c\n"
-                                             b"echo 'struct pair{int value;int *ptr;};' > full-main.c\n"
-                                             b"echo 'extern int calculate(int),apply(int (*)(int),int),bump(int);' >> full-main.c\n"
-                                             b"echo 'int main(void){' >> full-main.c\n"
-                                             b"echo 'int nums[2]={2,4};struct pair p={0,&nums[1]};' >> full-main.c\n"
-                                             b"echo 'volatile double d=0.5;float f=2.0f;' >> full-main.c\n"
-                                             b"echo 'return calculate(*p.ptr)==61&&apply(bump,37)==42&&(int)(d*4+f*20)==42?42:9;}' >> full-main.c\n"
-                                             b"kcc -c full-lib.c -o full-lib.o; kcc -c full-main.c -o full-main.o; kcc --archive full-lib.o -o libfull.a; kcc --link full-main.o libfull.a -lm -o full-native; ./full-native; echo full-status=$?\n"
-                                             b"echo 'int main(void){return @;}' > bad.c; kcc bad.c -o bad; echo diagnostic-status=$?\n")
+                            tries=20
+                            while not displayed(hardware):
+                                tries-=1
+                                assert tries,'no text on the display'
+                                time.sleep(.1)
+                        lines += (b"cd /tmp; rm -f demo64.o libdemo.a demo64; echo '#include <stdio.h>' > demo64.c\n"
+                                         b"echo '#include <math.h>' >> demo64.c\n"
+                                         b"echo 'static _Thread_local int x=6; static void __attribute__((constructor)) init(void){x++;}' >> demo64.c\n"
+                                         b"echo 'int main(void){ volatile double d=0.5; printf(\"native=%d\\\\n\",x+(int)(sin(d)*100)); return 42; }' >> demo64.c\n"
+                                         b"kcc -c demo64.c -o demo64.o; kcc --archive demo64.o -o libdemo.a; kcc --link libdemo.a -lm -o demo64; ./demo64; echo native-status=$?\n"
+                                         b"echo 'enum kind{BIAS=37}; struct pair{int value;int *ptr;}; int global=3;' > full-lib.c\n"
+                                         b"echo 'static const int table[]={1,2};' >> full-lib.c\n"
+                                         b"echo 'static int recur(int n){return n?n+recur(n-1):0;}' >> full-lib.c\n"
+                                         b"echo 'int bump(int n){return n+5;}' >> full-lib.c\n"
+                                         b"echo 'int apply(int (*fn)(int),int n){return fn(n);}' >> full-lib.c\n"
+                                         b"echo 'int calculate(int n){return BIAS+global+table[1]+n*n+recur(2);}' >> full-lib.c\n"
+                                         b"echo 'struct pair{int value;int *ptr;};' > full-main.c\n"
+                                         b"echo 'extern int calculate(int),apply(int (*)(int),int),bump(int);' >> full-main.c\n"
+                                         b"echo 'int main(void){' >> full-main.c\n"
+                                         b"echo 'int nums[2]={2,4};struct pair p={0,&nums[1]};' >> full-main.c\n"
+                                         b"echo 'volatile double d=0.5;float f=2.0f;' >> full-main.c\n"
+                                         b"echo 'return calculate(*p.ptr)==61&&apply(bump,37)==42&&(int)(d*4+f*20)==42?42:9;}' >> full-main.c\n"
+                                         b"kcc -c full-lib.c -o full-lib.o; kcc -c full-main.c -o full-main.o; kcc --archive full-lib.o -o libfull.a; kcc --link full-main.o libfull.a -lm -o full-native; ./full-native; echo full-status=$?\n"
+                                         b"echo 'int main(void){return @;}' > bad.c; kcc bad.c -o bad; echo diagnostic-status=$?\n")
                         if installed=='nvme' and reboot:
                             lines += (b"cd /tmp; echo 'int main(void){return 42;}' > demo.c\nkcc-i686 -c demo.c -o demo.o; echo compiler-status=$?\n")
                         if not reboot: lines += (b'echo durable > /home/probe; sync\n')
@@ -169,7 +172,7 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                         assert b'1\n2\n1\nfile\n# ' in output, output[-1800:]
                         assert b'uname -m\nx86_64\n# ' in output
                         assert b'echo native-pipe | cat\nnative-pipe\n# ' in output
-                        assert b'XII 0.1 x86_64' in output
+                        assert b'XII 0.2 x86_64' in output
                         assert b"ELF64 libc PASS\n" in output and b"ELF64 preemption fork wait PASS\n" in output
                         assert b"ELF64 ATOP PASS\n" in output
                         assert b"ELF64 timestamps PASS\n" in output
@@ -192,10 +195,9 @@ def boot(memory, cpu="qemu64", firmware=None, hardware=None, installed=None, dis
                         assert frame % 4096 == 0
                         assert memory < 4096 or frame >= 2**32
                         assert memory*256*0.85 - 8192 < pages <= memory*256
-                        if os.environ.get('MX_TEST_KCC'):
-                            assert b'native=54\nnative-status=42\n' in output, output[-2500:]
-                            assert b'full-status=42\n' in output, output[-2500:]
-                            assert b'diagnostic-status=1\n' in output and b'error:' in output, output[-2500:]
+                        assert b'native=54\nnative-status=42\n' in output, output[-2500:]
+                        assert b'full-status=42\n' in output, output[-2500:]
+                        assert b'diagnostic-status=1\n' in output and b'error:' in output, output[-2500:]
                         if installed=='nvme' and reboot: assert b'compiler-status=0\n# ' in output
                         if installed:
                             assert b'ELF64 disk root PASS' in output and b'GPT MINIX V3 root lba=' in output

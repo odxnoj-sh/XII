@@ -10,6 +10,7 @@ struct minixfs {
     uint sectors, inodes, zones, first, imap, zmap, itable, maxsize, hint[2];
     int (*sector)(uint, void *);
     int (*write)(uint, const void *);
+    const uchar *(*peek)(uint);
 };
 struct minixino {
     uint mode, links, uid, gid, size, atime, mtime, ctime, zone[10];
@@ -25,6 +26,7 @@ int minixallocino(struct minixfs *, const struct minixino *, uint *);
 int minixdropino(struct minixfs *, uint, struct minixino *);
 
 
+int minixfind(struct minixfs *, const struct minixino *, const char *, uint, uint *, uint *, uint *);
 int minixdiradd(struct minixfs *, struct minixino *, const char *, uint);
 int minixdirdel(struct minixfs *, struct minixino *, const char *, uint);
 enum { MARK_CLEAN, MARK_DIRTY, MARK_KEEP };

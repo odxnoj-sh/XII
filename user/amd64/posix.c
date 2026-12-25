@@ -20,6 +20,7 @@
 #include <sys/resource.h>
 #include <sys/select.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/time.h>
 #include <sys/times.h>
 #include <sys/uio.h>
@@ -28,20 +29,46 @@
 #include <mxabi.h>
 #include <xii.h>
 
-long sys(int,unsigned long,unsigned long,unsigned long);
-#define call(n,a,b,c) mx_result(sys(n,(unsigned long)(a),(unsigned long)(b),(unsigned long)(c)))
+#define call(name,a,b,c) mx_result(x_##name((long)(a),(long)(b),(long)(c)))
 
-int gethostname(char *name,size_t size) { return call(MX_SYS_HOSTNAME,name,size,0); }
-int sethostname(const char *name,size_t size) { return call(MX_SYS_HOSTNAME,name,size,1); }
+int gethostname(char *name,size_t size) { return call(HOSTNAME,name,size,0); }
+int sethostname(const char *name,size_t size) { return call(HOSTNAME,name,size,1); }
+static char *find(const char *file,const char *name,char text[1024])
+{
+	int fd=open(file,O_RDONLY),n=fd<0 ? 0 : read(fd,text,1023);
+	if (fd>=0) close(fd);
+	text[n>0 ? n : 0]=0;
+	char *at=strstr(text,name);
+	return at ? at+strlen(name) : NULL;
+}
 int uname(struct utsname *u)
 {
-	*u=(struct utsname){.sysname="XII",.release="0.1",.version="XII ABI 84",.machine="x86_64"};
+	char text[1024],*release=find("/kern/version","XII ",text);
+	*u=(struct utsname){.sysname="XII",.version="12 calls",.machine="x86_64"};
+	if (release) strlcpy(u->release,strsep(&release,"\n"),sizeof(u->release));
 	return gethostname(u->nodename,sizeof(u->nodename));
+}
+static int mark(int fd,int flags)
+{
+	return (flags&O_CLOEXEC && fcntl(fd,F_SETFD,FD_CLOEXEC)) || (flags&O_NONBLOCK && fcntl(fd,F_SETFL,O_NONBLOCK)) ? -1 : 0;
+}
+int pipe2(int fds[2],int flags)
+{
+	if (flags&~(O_CLOEXEC|O_NONBLOCK)) { errno=EINVAL; return -1; }
+	if (pipe(fds)) return -1;
+	if (!mark(fds[0],flags) && !mark(fds[1],flags)) return 0;
+	close(fds[0]); close(fds[1]);
+	return -1;
+}
+int dup3(int fd,int to,int flags)
+{
+	if (fd==to || flags&~O_CLOEXEC) { errno=EINVAL; return -1; }
+	return dup2(fd,to)<0 || mark(to,flags) ? -1 : to;
 }
 static uint64_t cpu_ticks(int children)
 {
 	struct mx_cpu_time t;
-	if (call(MX_SYS_CPUTIME,&t,0,0)<0) return 0;
+	if (call(CPUTIME,&t,0,0)<0) return 0;
 	return children ? (uint64_t)t.child_hi<<32|t.child_lo : (uint64_t)t.self_hi<<32|t.self_lo;
 }
 clock_t times(struct tms *t)
@@ -82,10 +109,11 @@ int setrlimit(int what,const struct rlimit *limit)
 }
 int getpriority(int which,id_t who)
 {
-	int n=call(MX_SYS_GETPRIO,which,who,0);
+	int n=call(GETPRIO,which,who,0);
 	return n<0 ? n : n-20;
 }
-int setpriority(int which,id_t who,int value) { return call(MX_SYS_SETPRIO,which,who,value); }
+int setpriority(int which,id_t who,int value) { return call(SETPRIO,which,who,value); }
+int sched_yield(void) { return usleep(1); }
 int nice(int change)
 {
 	errno=0;
@@ -93,15 +121,27 @@ int nice(int change)
 	if ((now==-1 && errno) || setpriority(PRIO_PROCESS,0,now+change)) return -1;
 	return getpriority(PRIO_PROCESS,0);
 }
+static long fact(const char *file,const char *name)
+{
+	char text[1024],*at=find(file,name,text);
+	return at ? atol(at) : -1;
+}
 static long processors(void)
 {
-	char text[512],*at;
-	int fd=open("/kern/cpu",O_RDONLY),n=fd<0 ? 0 : read(fd,text,sizeof(text)-1);
-	if (fd>=0) close(fd);
-	text[n>0 ? n : 0]=0;
-	at=strstr(text,"\nonline ");
-	return at ? atoi(at+8) : 1;
+	long n=fact("/kern/cpu","\nonline ");
+	return n<0 ? 1 : n;
 }
+int statvfs(const char *restrict path,struct statvfs *restrict out)
+{
+	long total=fact("/kern/files","\ncapacity_kib ");
+	if (access(path,F_OK)) return -1;
+	if (total<0) { errno=ENOSYS; return -1; }
+	*out=(struct statvfs){.f_bsize=1024,.f_frsize=1024,.f_blocks=total,.f_files=fact("/kern/files","\ninodes "),.f_namemax=60};
+	out->f_bfree=out->f_bavail=fact("/kern/files","\nfree_kib ");
+	out->f_ffree=out->f_favail=fact("/kern/files","\nfree_inodes ");
+	return 0;
+}
+int fstatvfs(int fd,struct statvfs *out) { struct stat st; return fstat(fd,&st) ? -1 : statvfs("/",out); }
 long sysconf(int name)
 {
 	switch (name) {
@@ -117,7 +157,6 @@ long sysconf(int name)
 	default: errno=EINVAL; return -1;
 	}
 }
-int getpagesize(void) { return 4096; }
 long fpathconf(int fd,int name)
 {
 	(void)fd;
@@ -131,12 +170,12 @@ long fpathconf(int fd,int name)
 }
 long pathconf(const char *path,int name) { return access(path,F_OK) ? -1 : fpathconf(-1,name); }
 
-pid_t getpgid(pid_t pid) { return call(MX_SYS_GETPGID,pid,0,0); }
+pid_t getpgid(pid_t pid) { return call(GETPGID,pid,0,0); }
 pid_t getpgrp(void) { return getpgid(0); }
-int setpgid(pid_t pid,pid_t group) { return call(MX_SYS_SETPGID,pid,group,0); }
-pid_t getsid(pid_t pid) { return call(MX_SYS_GETSID,pid,0,0); }
-pid_t setsid(void) { return call(MX_SYS_SETSID,0,0,0); }
-int chroot(const char *path) { return call(MX_SYS_CHROOT,path,0,0); }
+int setpgid(pid_t pid,pid_t group) { return call(SETPGID,pid,group,0); }
+pid_t getsid(pid_t pid) { return call(GETSID,pid,0,0); }
+pid_t setsid(void) { return call(SETSID,0,0,0); }
+int chroot(const char *path) { return call(CHROOT,path,0,0); }
 int initgroups(const char *name,gid_t primary)
 {
 	gid_t ids[16];
@@ -182,7 +221,7 @@ int clearenv(void)
 	return 0;
 }
 
-static int hold(const sigset_t *mask) { return call(MX_SYS_SIGMASK,3,mask,0); }
+static int hold(const sigset_t *mask) { return call(SIGMASK,3,&(uint32_t){*mask>>1},0); }
 int sigsuspend(const sigset_t *mask) { return hold(mask) ? -1 : poll(NULL,0,-1); }
 int pause(void) { return poll(NULL,0,-1); }
 int usleep(useconds_t us) { return nanosleep(&(struct timespec){us/1000000,us%1000000*1000L},NULL); }
@@ -198,7 +237,7 @@ int clock_getres(clockid_t id,struct timespec *res)
 {
 	struct timespec now;
 	if (clock_gettime(id,&now)) return -1;
-	if (res) *res=(struct timespec){.tv_nsec=10000000};
+	if (res) *res=(struct timespec){.tv_nsec=1};
 	return 0;
 }
 int utimes(const char *path,const struct timeval t[2])
@@ -217,7 +256,7 @@ int utime(const char *path,const struct utimbuf *t)
 	return utimensat(AT_FDCWD,path,(struct timespec[2]){{.tv_sec=t->actime},{.tv_sec=t->modtime}},0);
 }
 
-int mkfifo(const char *path,mode_t mode) { return call(MX_SYS_MKFIFO,path,mode&0777,0); }
+int mkfifo(const char *path,mode_t mode) { return call(MKFIFO,path,mode&0777,0); }
 int mknod(const char *path,mode_t mode,dev_t dev)
 {
 	if (!S_ISFIFO(mode) || dev) { errno=EINVAL; return -1; }

@@ -26,7 +26,7 @@ static int phase, launches, waits, resets, groups, exits, envok, banners;
 static uint ticks;
 static struct mxtermios original;
 static int mockopen(const char *s){
- if(!strcmp(s,"/proc"))return -1;
+ if(!strcmp(s,"/proc")||!strcmp(s,"/etc/passwd")||!strcmp(s,"/home/.lives"))return -1;
  if(!strcmp(s,"/etc/wm.conf")){offset=0;if(phase==2&&step==sizeof(steps)/sizeof(*steps))longjmp(stop,3);return phase==2?8:-1;}
  assert(!strcmp(s,"/etc/hostname"));return 9;}
 static int mockread(int fd,char *b,int n){
@@ -38,7 +38,7 @@ long sys(int op,syscall_arg a,syscall_arg b,syscall_arg c){
  case READ:return mockread(a,(char*)b,c);
  case CLOSE:assert(a==8||a==9);return 0;
  case STAT:assert(!strcmp((char*)a,"/etc/rc"));return -2;
- case WRITE:assert(a==1&&strstr((char*)b,"XII 0.1"));banners++;return c;
+ case WRITE:assert(a==1&&strstr((char*)b,"XII 0.2"));banners++;return c;
  case TTYGET: assert(!a);memcpy((void*)b,&original,sizeof original);return 0;
  case GETPID:return 1;
  case HOSTNAME:assert(!memcmp((char*)a,"box",3)&&b==3&&c==1);return 0;
@@ -79,4 +79,4 @@ int main(int ac,char **av){(void)ac;(void)av;original.lflag=7;original.cc[0]=3;
 '''
 with tempfile.TemporaryDirectory() as t:
  p=Path(t)/'init.c';p.write_text(HARNESS.replace('@INIT@',(ROOT/'user/init.c').read_text().replace('#include "u.h"','')))
- e=p.with_suffix('');subprocess.run(['cc','-DXII_AMD64','-fno-builtin','-Wno-int-to-pointer-cast','-I',str(ROOT),'-I',str(ROOT/'user'),str(p),str(ROOT/'user/rt.c'),'-o',str(e)],check=True);subprocess.run([str(e)],check=True)
+ e=p.with_suffix('');subprocess.run(['cc','-DXII_AMD64','-I'+str(ROOT/'tests/host'),'-fno-builtin','-Wno-int-to-pointer-cast','-I',str(ROOT),'-I',str(ROOT/'user'),str(p),str(ROOT/'user/rt.c'),'-o',str(e)],check=True);subprocess.run([str(e)],check=True)

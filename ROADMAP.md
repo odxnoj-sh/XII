@@ -38,16 +38,30 @@ No JavaScript, now or later.
 - [done] `apex` and `ed` open files of any size
 - [done] The i686 shell takes lines, words and variables of any size
 - [done] The network comes up by itself on i686 too
+- [done] `cpkg` downloads six packages at a time and takes several names
+- [done] `git`, `curl`, `vim`, `bash`, `rsync` and Python are packages
 
 ## 6. USB disks
 
 - [done] USB sticks and disks on xHCI, as an install target too
 
+## 7. A program is memory, registers and open files
+
+- [done] `copycat` saves a running program and wakes it again
+- [done] `wm` saves windows, keeps the last nine and brings closed ones back
+- [done] Windows come back by themselves after a power cut
+- [done] 12 system calls, everything else is files
+- [done] Locks, named pipes, deleted files and terminals are saved too
+- [done] The whole desktop goes into one file and comes back
+- [done] `autosave` sets how often `wm` saves windows, or turns it off
+- [done] Sleeps and the clock are exact to less than a millisecond
+- [done] Disks move 64 KiB at a time and read ahead
+
 ## Later
 
-- i686 kernel tables that grow, like on x86_64
-- Loops, background jobs and `NAME=value` without `export` in the i686 shell
-- USB 3 hubs, and USB on i686
+New work is x86_64 only. The i686 version stays as it is.
+
+- USB 3 hubs
 - Keyboard layouts and typing letters outside ASCII
 - IPv6
 - `mount` for more than one disk

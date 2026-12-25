@@ -34,7 +34,6 @@ struct mxtime { uint lo, hi, ns; };
 #define MX_AT_EMPTY 16u
 struct mxat { int op,dirfd,dirfd2; uint path,b,c,flags; };
 
-struct mxat64 { int op,dirfd,dirfd2,reserved; unsigned long path,b,c,flags; };
 
 
 

@@ -21,15 +21,19 @@
 
 #define CA_FILES 8
 #define CA_BYTES 1048576
-static br_ssl_client_context client;
-static br_x509_minimal_context verifier;
+#define PEERS 2
 static br_x509_decoder_context decoder;
 static br_x509_trust_anchor *anchors;
 static size_t anchor_count;
-static unsigned char dn[1024],iobuf[BR_SSL_BUFSIZE_BIDI];
+static unsigned char dn[1024];
 static size_t dn_len;
-static int dn_error,include,anystatus,serving,persistent,heard;
-static struct { int fd,plain,at,end; char host[256],port[8]; br_sslio_context io; unsigned char buf[8192]; } peer={-1};
+static int dn_error,include,anystatus,serving,persistent,heard,discard;
+static struct peer {
+    int fd,plain,at,end,ready;unsigned used;
+    char host[256],port[8];
+    br_ssl_client_context client;br_x509_minimal_context verifier;br_sslio_context io;
+    unsigned char buf[8192],iobuf[BR_SSL_BUFSIZE_BIDI];
+} peers[PEERS]={{-1},{-1}},*peer=peers;
 static char problem[256];
 static char response_header[16384],response_line[8192];
 static char extra[16384],*payload;
@@ -125,6 +129,7 @@ static int emit(const void *data,int n)
 {
     static struct { int n; char data[8192]; } frame;
     const char *p=data;
+    if(discard)return 0;
     if(!serving)return write_all(1,p,n);
     for(;n;p+=frame.n,n-=frame.n){
         frame.n=n<(int)sizeof(frame.data)?n:(int)sizeof(frame.data);
@@ -138,24 +143,24 @@ static int request(const char *authority,const char *path)
     static char text[sizeof(current_path)+sizeof(current_authority)+sizeof(extra)+128];
     int n=snprintf(text,sizeof(text),"%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: httpsget/0.1\r\n%s%s\r\n",
         payload_len<0?"GET":"POST",path,authority,serving?ENCODING:"Connection: close\r\n",extra);
-    if(peer.plain)return write_all(peer.fd,text,n)<0||(payload_len>0&&write_all(peer.fd,payload,payload_len)<0)?-1:0;
-    if(br_sslio_write_all(&peer.io,text,n)||(payload_len>0&&br_sslio_write_all(&peer.io,payload,payload_len)))return -1;
-    return br_sslio_flush(&peer.io);
+    if(peer->plain)return write_all(peer->fd,text,n)<0||(payload_len>0&&write_all(peer->fd,payload,payload_len)<0)?-1:0;
+    if(br_sslio_write_all(&peer->io,text,n)||(payload_len>0&&br_sslio_write_all(&peer->io,payload,payload_len)))return -1;
+    return br_sslio_flush(&peer->io);
 }
 static int take(char *out,int n)
 {
-    if(peer.at==peer.end){
-        int r=peer.plain?rd(&peer.fd,peer.buf,sizeof(peer.buf)):br_sslio_read(&peer.io,peer.buf,sizeof(peer.buf));
+    if(peer->at==peer->end){
+        int r=peer->plain?rd(&peer->fd,peer->buf,sizeof(peer->buf)):br_sslio_read(&peer->io,peer->buf,sizeof(peer->buf));
         if(r<=0)return -1;
-        peer.at=0;peer.end=r;heard=1;
+        peer->at=0;peer->end=r;heard=1;
     }
-    if(n>peer.end-peer.at)n=peer.end-peer.at;
-    memcpy(out,peer.buf+peer.at,n);peer.at+=n;return n;
+    if(n>peer->end-peer->at)n=peer->end-peer->at;
+    memcpy(out,peer->buf+peer->at,n);peer->at+=n;return n;
 }
 static int ended(void)
 {
-    if(peer.plain)return !transport_error;
-    return br_ssl_engine_current_state(&client.eng)==BR_SSL_CLOSED&&br_ssl_engine_last_error(&client.eng)==BR_ERR_OK;
+    if(peer->plain)return !transport_error;
+    return br_ssl_engine_current_state(&peer->client.eng)==BR_SSL_CLOSED&&br_ssl_engine_last_error(&peer->client.eng)==BR_ERR_OK;
 }
 #ifdef __x86_64__
 static tinfl_decompressor inflater;
@@ -267,7 +272,12 @@ static int response(char *location,size_t loccap)
         *end=0;p=end+2;
     }
     if(chunked&&length>=0){complain("conflicting body framing");return -1;}
-    if(!anystatus&&(status==301||status==302||status==303||status==307||status==308))return *location?1:-1;
+    if(!anystatus&&(status==301||status==302||status==303||status==307||status==308)){
+        discard=1;
+        persistent=reusable&&(chunked||length>=0)&&!body(length,chunked);
+        discard=0;
+        return *location?1:-1;
+    }
     if(!anystatus&&(status<200||status>=300)){complain("HTTP status %d",status);return -status;}
     if(status!=204&&status!=304){
         if(body(length,chunked)<0)return -1;
@@ -315,50 +325,53 @@ static int dial(const struct addrinfo *peer)
 }
 static void hangup(void)
 {
-    if(peer.fd>=0)close(peer.fd);
-    peer.fd=-1;persistent=0;
+    if(peer->fd>=0)close(peer->fd);
+    peer->fd=-1;persistent=0;
 }
 static int secure(const char *host,int resume)
 {
-    static int ready;
-    if(!ready){
-        br_ssl_client_init_full(&client,&verifier,anchors,anchor_count);
-        br_ssl_engine_set_versions(&client.eng,BR_TLS12,BR_TLS12);
+    if(!peer->ready){
+        br_ssl_client_init_full(&peer->client,&peer->verifier,anchors,anchor_count);
+        br_ssl_engine_set_versions(&peer->client.eng,BR_TLS12,BR_TLS12);
         static const uint16_t suites[]={
             BR_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,BR_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
             BR_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,BR_TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
             BR_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,BR_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
         };
-        br_ssl_engine_set_suites(&client.eng,suites,sizeof(suites)/sizeof(suites[0]));
+        br_ssl_engine_set_suites(&peer->client.eng,suites,sizeof(suites)/sizeof(suites[0]));
         unsigned char seed[32];if(getentropy(seed,sizeof(seed)))return -1;
-        br_ssl_engine_inject_entropy(&client.eng,seed,sizeof(seed));memset(seed,0,sizeof(seed));
-        br_ssl_engine_set_buffer(&client.eng,iobuf,sizeof(iobuf),1);
-        ready=1;
+        br_ssl_engine_inject_entropy(&peer->client.eng,seed,sizeof(seed));memset(seed,0,sizeof(seed));
+        br_ssl_engine_set_buffer(&peer->client.eng,peer->iobuf,sizeof(peer->iobuf),1);
+        peer->ready=1;
     }
     time_t now=time(0);if(now<0)return -1;
-    br_x509_minimal_set_time(&verifier,719528+(uint32_t)(now/86400),(uint32_t)(now%86400));
-    if(!br_ssl_client_reset(&client,host,resume)){complain("TLS initialization failed");return -1;}
+    br_x509_minimal_set_time(&peer->verifier,719528+(uint32_t)(now/86400),(uint32_t)(now%86400));
+    if(!br_ssl_client_reset(&peer->client,host,resume)){complain("TLS initialization failed");return -1;}
     return 0;
 }
 static int reach(int plain,const char *address)
 {
-    int same=!strcmp(current_host,peer.host)&&!strcmp(current_port,peer.port)&&plain==peer.plain;
-    if(peer.fd>=0&&same)return 1;
+    static unsigned clock;
+    int same=0;
+    for(struct peer *p=peers;p<peers+PEERS&&!same;p++)
+        if(!strcmp(current_host,p->host)&&!strcmp(current_port,p->port)&&plain==p->plain){peer=p;same=1;}
+    if(!same)for(struct peer *p=peers;p<peers+PEERS;p++)if(p->used<peer->used)peer=p;
+    peer->used=++clock;
+    if(peer->fd>=0&&same&&payload_len<0)return 1;
     hangup();
     struct in_addr ip;if(address&&inet_pton(AF_INET,address,&ip)!=1)return -1;
     if(!plain&&secure(current_host,same)<0)return -1;
-    strcpy(peer.host,current_host);strcpy(peer.port,current_port);
-    peer.plain=plain;peer.at=peer.end=0;
+    strcpy(peer->host,current_host);strcpy(peer->port,current_port);
+    peer->plain=plain;peer->at=peer->end=0;
     struct addrinfo hints={0},*res=0;hints.ai_socktype=SOCK_STREAM;
     if(getaddrinfo(address?address:current_host,current_port,&hints,&res)){complain("DNS lookup failed");return -1;}
-    peer.fd=dial(res);freeaddrinfo(res);
-    if(peer.fd<0){complain("connection failed");return -1;}
-    if(!plain)br_sslio_init(&peer.io,&client.eng,rd,&peer.fd,wr,&peer.fd);
+    peer->fd=dial(res);freeaddrinfo(res);
+    if(peer->fd<0){complain("connection failed");return -1;}
+    if(!plain)br_sslio_init(&peer->io,&peer->client.eng,rd,&peer->fd,wr,&peer->fd);
     return 0;
 }
 static int exchange(int plain,const char *address)
 {
-    if(payload_len>=0)hangup();
     for(int again=0;;again=1){
         int reused=reach(plain,address);
         if(reused<0)return -1;
@@ -366,12 +379,12 @@ static int exchange(int plain,const char *address)
 #ifdef __x86_64__
         packed=window_at=head_at=head_flags=head_skip=tail_at=0;tail[0]=tail[1]=length_out=0;sum=MZ_CRC32_INIT;tinfl_init(&inflater);
 #endif
-        int handshake=reused||plain?0:br_sslio_flush(&peer.io);
+        int handshake=reused||plain?0:br_sslio_flush(&peer->io);
         int r=handshake?handshake:request(current_authority,current_path);
         if(!r)r=response(current_location,sizeof(current_location));
         if(r<0&&reused&&!heard&&!again){hangup();continue;}
-        int tls=plain?0:br_ssl_engine_last_error(&client.eng);
-        if(!persistent||r)hangup();
+        int tls=plain?0:br_ssl_engine_last_error(&peer->client.eng);
+        if(!persistent||r<0)hangup();
         if(r<0&&r>-400){
             if(tls==BR_ERR_X509_NOT_TRUSTED)complain("certificate chain is not trusted");
             else if(tls==BR_ERR_X509_BAD_SERVER_NAME)complain("certificate hostname mismatch");
@@ -425,14 +438,14 @@ static int details(void)
     while(got<payload_len&&(n=read(0,payload+got,payload_len-got))>0)got+=n;
     return got==payload_len?0:-1;
 }
-static int serve(void)
+static int serve(const char *address,int limit)
 {
     int r;
-    serving=include=anystatus=1;
+    serving=1;include=anystatus=!limit;
     while((r=line(next_url,sizeof(next_url)))>=0){
         if(details()<0)return 1;
         problem[0]=0;
-        int end=fetch(next_url,0,0)?-1:0;
+        int end=fetch(next_url,address,limit)?-1:0;
         if(end&&!*problem)complain("request failed");
         if(end)end=-(int)strlen(problem);
         if(write_all(1,&end,sizeof(end))<0||(end&&write_all(1,problem,-end)<0))return 1;
@@ -441,7 +454,7 @@ static int serve(void)
 }
 int main(int argc,char **argv)
 {
-    const char *ca[CA_FILES]={"/etc/ca.der"},*address=0;int ca_count=1,explicit_ca=0,i=1,limit=5;
+    const char *ca[CA_FILES]={"/etc/ca.der"},*address=0;int ca_count=1,explicit_ca=0,i=1,limit=-1;
     while(i<argc-1){
         if(!strcmp(argv[i],"-C")&&i+1<argc){if(!explicit_ca){ca_count=0;explicit_ca=1;}if(ca_count==CA_FILES){fprintf(stderr,"httpsget: too many CA files\n");return 2;}ca[ca_count++]=argv[i+1];i+=2;}
         else if(!strcmp(argv[i],"-a")&&i+1<argc){address=argv[i+1];i+=2;}
@@ -458,7 +471,7 @@ int main(int argc,char **argv)
     }
     for(int j=0;j<ca_count;j++)if(trust(ca[j])<0){fprintf(stderr,"httpsget: cannot load CA certificate: %s\n",ca[j]);return 1;}
     const char *url=argv[i];
-    if(!strcmp(url,"-k"))return serve();
+    if(!strcmp(url,"-k"))return serve(address,limit<0?0:limit);
     if(!strcmp(url,"-")){
         int used=0;
         while(used<(int)sizeof(next_url)-1){
@@ -470,7 +483,7 @@ int main(int argc,char **argv)
         if(used==(int)sizeof(next_url)-1||!used)return 1;
         next_url[used]=0;url=next_url;
     }
-    int r=fetch(url,address,limit);
+    int r=fetch(url,address,limit<0?5:limit);
     if(*problem)fprintf(stderr,"httpsget: %s\n",problem);
     return r?1:0;
 }

@@ -90,19 +90,39 @@ void cpu_start(uint32_t id,uint64_t page,volatile int *started)
 		for (int n=0;n<1000 && !*started;n++) delay(i ? 100 : 1);
 	}
 }
+static uint32_t alarm_rate;
+uint64_t tick_cycles;
+uint64_t cycles(void)
+{
+	uint32_t a,d;
+	asm volatile("rdtsc":"=a"(a),"=d"(d));
+	return (uint64_t)d<<32|a;
+}
 void timer_cpu(void)
 {
 	apic_write(0xf0,0x1ff);
 	apic_write(0x80,0);
+	if (alarm_rate) { apic_write(0x3e0,3); apic_write(0x320,35); }
+}
+static uint32_t local_rate(void)
+{
+	apic_write(0x3e0,3);
+	apic_write(0x320,1u<<16);
+	uint64_t start=cycles();
+	apic_write(0x380,~0u);
+	delay(10000);
+	uint32_t count=~0u-apic_read(0x390);
+	tick_cycles=cycles()-start;
+	return count;
+}
+void timer_alarm(uint64_t ns)
+{
+	if (alarm_rate) apic_write(0x380,ns*alarm_rate/10000000+1);
 }
 static int local_timer(void)
 {
 	if (!pm_timer) return 0;
-	apic_write(0x3e0,3);
-	apic_write(0x320,1u<<16);
-	apic_write(0x380,~0u);
-	delay(10000);
-	uint32_t count=~0u-apic_read(0x390);
+	uint32_t count=local_rate();
 	apic_write(0x320,32|1u<<17);
 	apic_write(0x380,count);
 	put("timer local\n");
@@ -144,7 +164,11 @@ int timer_start(void)
 		io_write(io,index,route|(1u<<16)); io_write(io,index+1,cpu_apic()<<24);
 		out(0x43,0x34); out(0x40,11932&255); out(0x40,11932>>8);
 		io_write(io,index,route);
-		if (timer_works()) return 1;
+		if (timer_works()) {
+			if (pm_timer) alarm_rate=local_rate();
+			timer_cpu();
+			return 1;
+		}
 		io_write(io,index,route|(1u<<16));
 	}
 	return local_timer();

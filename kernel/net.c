@@ -342,7 +342,7 @@ void netclose(int slot)
 	}
 }
 
-static void addr(struct buf *b, const ip_addr_t *ip)
+void netaddress(struct buf *b, const void *ip)
 {
 	char s[16];
 	word(b, ip4addr_ntoa_r(ip, s, sizeof(s)));
@@ -608,13 +608,13 @@ int netio(int id, int slot, int wr, char *d, uint n, int *pos)
 		        state==DHCP_STATE_RENEWING?"\nlease renewing":
 		        state==DHCP_STATE_REBINDING?"\nlease rebinding":"\nlease unbound");
 	} else if (id == NIP) {
-		addr(&b, &nic.ip_addr);
+		netaddress(&b, &nic.ip_addr);
 		word(&b, " ");
-		addr(&b, &nic.netmask);
+		netaddress(&b, &nic.netmask);
 	} else if (id == NROUTE)
-		addr(&b, &nic.gw);
+		netaddress(&b, &nic.gw);
 	else if (id == NDNS)
-		addr(&b, dns_getserver(0));
+		netaddress(&b, dns_getserver(0));
 	else if (id >= NTCP && id <= NICMP)
 		num(&b, slot);
 	else if(f==NSTATE&&c->kind==NICMP&&c->ttl){field(&b,"ttl",c->ttl);field(&b,"rtt_ticks",c->rtt);}
@@ -623,7 +623,7 @@ int netio(int id, int slot, int wr, char *d, uint n, int *pos)
 		     c->state < 0 ? "error" : c->state == 0 ? "idle" : c->state ==
 		     1 ? "connecting" : c->eof ? "peer-closed" : "connected");
 	else if (f == NLOCAL || f == NREMOTE) {
-		addr(&b, f == NLOCAL ? &nic.ip_addr : &c->peer);
+		netaddress(&b, f == NLOCAL ? &nic.ip_addr : &c->peer);
 		word(&b, "!");
 		num(&b,
 		    f == NREMOTE ? c->port : c->t ? c->t->local_port : c->u ? c->u->local_port : 0);

@@ -25,8 +25,11 @@ void copy(char *d, const char *s, int n)
 
 void word(struct buf *b, const char *s)
 {
-	while (*s && b->n < b->cap)
-		b->p[b->n++] = *s++;
+	char *p = b->p;
+	uint n = b->n, cap = b->cap;
+	while (*s && n < cap)
+		p[n++] = *s++;
+	b->n = n;
 }
 
 void num(struct buf *b, uint v)

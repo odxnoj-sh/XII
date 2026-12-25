@@ -26,7 +26,7 @@ const uint8_t linux_fs[16];
 static int rd(unsigned unit,uint64_t lba,void *p,unsigned n)
 {
 	(void)unit;
-	assert(lba+n<=NS && n<=8);
+	assert(lba+n<=NS && n<=BURST);
 	__builtin_memcpy(p,media[lba],n*512);
 	for (unsigned i=0;i<nqueued;i++) if (where[i]>=lba && where[i]<lba+n)
 		__builtin_memcpy((uint8_t *)p+(where[i]-lba)*512,queued[i],512);
@@ -35,7 +35,7 @@ static int rd(unsigned unit,uint64_t lba,void *p,unsigned n)
 static int wr(unsigned unit,uint64_t lba,const void *p,unsigned n)
 {
 	(void)unit;
-	assert(lba+n<=NS && n<=8);
+	assert(lba+n<=NS && n<=BURST);
 	for (unsigned i=0;i<n;i++) {
 		if (ops>=cut) return -1;
 		ops++;
@@ -78,7 +78,7 @@ static int same(uint8_t (*state)[512]) { return !__builtin_memcmp(media+2,state+
 int main(void)
 {
 	unsigned cuts=0;
-	drive=(struct disk){"test",NS,rd,wr,fl,0,""};
+	drive=(struct disk){"test",NS,rd,wr,fl,0,"",BURST};
 	mounted=(struct minixfs){.sectors=NS,.sector=mounted_sector};
 	for (int round=0;round<12;round++) {
 		static uint8_t base[NS][512],goal[NS][512];

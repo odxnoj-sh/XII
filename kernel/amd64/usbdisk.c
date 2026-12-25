@@ -14,7 +14,7 @@ static struct unit {
 	uint64_t sectors,at;
 	char model[41];
 } units[UNITS];
-static uint8_t data[4096] __attribute__((aligned(4096)));
+static uint8_t *data;
 static uint8_t sense[18] __attribute__((aligned(64)));
 static union { struct wrapper command; struct result result; } wire __attribute__((aligned(64)));
 static uint32_t tag;
@@ -103,12 +103,13 @@ static void open(struct unit *u)
 	}
 	if (block!=512) { put("USB disk without 512-byte blocks ignored\n"); u->state=GONE; return; }
 	u->state=READY;
-	struct disk found={"usb",u->sectors,usbdisk_read,usbdisk_write,usbdisk_flush,u->id,""};
+	struct disk found={"usb",u->sectors,usbdisk_read,usbdisk_write,usbdisk_flush,u->id,"",BURST};
 	__builtin_memcpy(found.model,u->model,sizeof(found.model));
 	probe_partitions(&found);
 }
 void usbdisk_add(unsigned dev,unsigned luns)
 {
+	if (!data && !(data=alloc_block(BURST*512))) return;
 	for (unsigned lun=0;lun<luns && lun<LUNS;lun++) {
 		struct unit *u=units;
 		while (u<units+UNITS && u->state!=GONE) u++;

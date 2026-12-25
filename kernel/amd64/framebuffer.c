@@ -177,6 +177,16 @@ static int fb_mode(uint32_t w,uint32_t h)
 	wash();
 	return 0;
 }
+void fb_device_save(struct fbstate *s)
+{
+	s->w=fb_w; s->h=fb_h;
+	__builtin_memcpy(s->palette,palette,sizeof(palette));
+}
+void fb_device_restore(const struct fbstate *s)
+{
+	fb_mode(s->w,s->h);
+	__builtin_memcpy(palette,s->palette,sizeof(palette));
+}
 static int fb_rect(uint64_t src,struct fbrect r)
 {
 	static uchar in[LINE];

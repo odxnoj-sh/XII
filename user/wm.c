@@ -20,6 +20,7 @@ extern uchar _binary_build_gallant_start[];
 #define TBAR (FRAME+TITLE+U(1))
 #define EDGE FRAME
 #define KEYQ 1024
+#define SETTLE_TICKS 200
 #define PATHMAX 192
 #define BLACK 0
 #define DARK 1
@@ -56,6 +57,8 @@ struct window {
 	struct vtpen pen;
 	struct vt vt;
 	int mousemode,rawmode,sizereport,sizepending;
+	int traffic,seenfg,settling,savedfg,savedcpu;
+	uint saveat;
 	char keys[KEYQ];
 	int depth,span,room,changed;
 	uint *lines,attr;
@@ -73,23 +76,23 @@ static int fwdwin=-1,fwdbuttons;
 static int dirty=1,running=1,failed;
 static int state;
 enum { S_IDLE,S_MENU,S_TEXTMENU,S_NEW,S_PICK,S_RESIZEBAND,S_MOVEDRAG,S_RESIZEDRAG,S_SELECT,S_SCROLL,S_LOGIN };
-enum { OP_NEW,OP_RESIZE,OP_MOVE,OP_DELETE,OP_HIDE };
+enum { OP_NEW,OP_RESIZE,OP_MOVE,OP_DELETE,OP_HIDE,OP_SAVE,OP_LIVES };
 static int menux,menuy,menuw,menuh,menurow,menucount,menuhover;
 static struct item {char text[24];int window;} *menu;
 static struct rect opstart,rubber;
 static int opwin,opx,opy,opedges,rubberon,rubberstarted,pickop,dragbutton;
 static char *snarf;
 static int snarflen,snarfcap;
-enum {BA_NONE,BA_TERM,BA_CLOSE,BA_HIDE,BA_NEXT,BA_PREV,BA_MENU,BA_UP,BA_DOWN,BA_LEFT,BA_RIGHT,BA_RUP,BA_RDOWN,BA_RLEFT,BA_RRIGHT,BA_LAUNCH,BA_RELOAD,BA_QUIT};
+enum {BA_NONE,BA_TERM,BA_CLOSE,BA_HIDE,BA_NEXT,BA_PREV,BA_MENU,BA_UP,BA_DOWN,BA_LEFT,BA_RIGHT,BA_RUP,BA_RDOWN,BA_RLEFT,BA_RRIGHT,BA_LAUNCH,BA_RELOAD,BA_QUIT,BA_SAVE,BA_WAKE};
 struct settings {
-	int w,h,scale,termscale,termfont,uifont,wallpaper,plain,wallmode,scrollback;
+	int w,h,scale,termscale,termfont,uifont,wallpaper,plain,wallmode,scrollback,autosave;
 	const char *wallpath,*startup;
 	struct fbpalette palette;
 	struct binding {uchar action;const char *program;} bind[256];
 	char *text[2];
 };
 static const struct settings defaults={
-	.termfont=AUTO,.uifont=AUTO,.wallpaper=-1,.scrollback=10000,
+	.termfont=AUTO,.uifont=AUTO,.wallpaper=-1,.scrollback=10000,.autosave=30,
 	.palette={FB_PALETTE_MAGIC,{
 		[DARK]={85,85,85},[FACE]={170,170,170},[LIGHT]={255,255,255},[WHITE]={255,255,255},[8]={0,0,0},{36,36,36},{48,60,72},{16,28,56},
 		{16,56,56},{24,48,32},{64,24,36},{100,88,68}
@@ -99,6 +102,7 @@ static const struct settings defaults={
 	.bind={
 		[KEY_WM_BIND_BASE+36]={BA_TERM,0},[BIND('r')]={BA_RELOAD,0},[BIND('q')]={BA_CLOSE,0},[BIND('m')]={BA_HIDE,0},
 		[BIND('j')]={BA_NEXT,0},[BIND('k')]={BA_PREV,0},[SHIFTED('q')]={BA_QUIT,0},
+		[BIND('c')]={BA_SAVE,0},[BIND('z')]={BA_WAKE,0},
 		[BIND('h')]={BA_LEFT,0},[BIND('l')]={BA_RIGHT,0},[BIND('u')]={BA_UP,0},[BIND('s')]={BA_DOWN,0},
 		[SHIFTED('h')]={BA_RLEFT,0},[SHIFTED('l')]={BA_RRIGHT,0},[SHIFTED('u')]={BA_RUP,0},[SHIFTED('s')]={BA_RDOWN,0},
 	}
@@ -664,9 +668,9 @@ static void menuopen(int next){
 	state=next;dirty=1;
 }
 static void openmenu(void){
-	static const char *const ops[]={"New","Resize","Move","Delete","Hide"};
+	static const char *const ops[]={"New","Resize","Move","Delete","Hide","Save","Lives"};
 	menucount=0;
-	for(int i=0;i<5;i++)menuadd(ops[i],-1);
+	for(int i=0;i<7;i++)menuadd(ops[i],-1);
 	for(int z=count-1;z>=0&&(menucount+1)*U(ui.ch+4)+U(2)<=H;z--){
 		int i=order[z];if(!windows[i].hidden||windows[i].pid<=0)continue;
 		char label[24];title(label,i);menuadd(label,i);
@@ -807,7 +811,7 @@ static int makeroom(void){
 	void *w=realloc(windows,n*sizeof(*windows));if(w)windows=w;
 	void *o=realloc(order,n*sizeof(*order));if(o)order=o;
 	void *f=realloc(polled,(n+2)*sizeof(*polled));if(f)polled=f;
-	void *m=realloc(menu,(n+5)*sizeof(*menu));if(m)menu=m;
+	void *m=realloc(menu,(n+7)*sizeof(*menu));if(m)menu=m;
 	if(!w||!o||!f||!m)return -1;
 	for(;capacity<n;capacity++)windows[capacity]=(struct window){.tty=-1};
 	return 0;
@@ -842,33 +846,49 @@ static void discard(struct window*q){
 	free(q->lines);free(q->cells);free(q->images);
 	*q=(struct window){.tty=-1};
 }
-static int newterm(struct rect r,const char *program){
-	int i=0,tty[2],p;
+static uint ticks(void){return (uint)S(MONOTICKS,0,0,0);}
+static struct window *slot(void){
+	int i=0;
 	while(i<capacity&&windows[i].pid>0)i++;
-	if(i==capacity&&makeroom()<0)return failterm("wm: no memory for a window");
-	struct window*q=windows+i;*q=(struct window){.tty=-1,.paste=-1};
-	if(storage(q)<0){discard(q);return failterm("wm: no memory for a window");}
-	if(S(PTYOPEN,tty,0,0)<0){discard(q);return failterm("wm: no terminal for a window");}
-	p=vfork();
+	if(i==capacity&&makeroom()<0){failterm("wm: no memory for a window");return 0;}
+	windows[i]=(struct window){.tty=-1,.paste=-1,.saveat=ticks()+100*conf.autosave};
+	return windows+i;
+}
+static int start(struct window *q,const char *file,char **args){
+	int tty[2];
+	if(S(PTYOPEN,tty,0,0)<0)return failterm("wm: no terminal for a window");
+	int p=vfork();
 	if(!p){
 		if(S(SETSID,0,0,0)<0||S(PTYWIN,tty[1],0,2)<0||dup(tty[1],0)<0||dup(tty[1],1)<0||dup(tty[1],2)<0)exit(126);
 		closerest();
 		if(S(JOBCTL,JOB_REGISTER,0,0)<0)exit(126);
-		char*args[]={program?(char*)program:"sh",program?0:"-i",0};
-		exec(program?program:"/bin/sh",args,env);
+		exec(file,args,env);
 		put(2,"wm: exec failed\n");exit(127);
 	}
 	close(tty[1]);
-	if(p<0){close(tty[0]);discard(q);return failterm("wm: no process for a window");}
+	if(p<0){close(tty[0]);return failterm("wm: no process for a window");}
+	q->pid=p;q->tty=tty[0];
+	return 0;
+}
+static void place(struct window *q,struct rect r){
 	r=fitrect(r);
-	q->pid=p;q->tty=tty[0];q->x=r.x;q->y=r.y;q->w=r.w;q->h=r.h;
+	q->x=r.x;q->y=r.y;q->w=r.w;q->h=r.h;
+	send_size(q);
+	order[count++]=q-windows;
+	selectwin(q-windows);
+	notice=0;
+}
+static int newterm(struct rect r,const char *program){
+	char *args[]={program?(char*)program:"sh",program?0:"-i",0};
+	struct window *q=slot();
+	if(!q)return -1;
+	if(storage(q)<0){discard(q);return failterm("wm: no memory for a window");}
+	if(start(q,program?program:"/bin/sh",args)<0){discard(q);return -1;}
 	const char *base=program?program:"sh";
 	for(const char *c=base;*c;c++)if(*c=='/')base=c+1;
 	copystr(q->name,sizeof(q->name),base);
-	send_size(q);
-	order[count++]=i;
-	selectwin(i);
-	notice=0;return 0;
+	place(q,r);
+	return 0;
 }
 static void cascaderect(struct rect*r){
 	static int cascade;
@@ -1115,11 +1135,163 @@ static void flush(struct window*q){
 		if(sent<=0){q->khead=q->ktail;break;}q->khead=(q->khead+sent)%KEYQ;
 	}
 }
+#define LIVES 9
+#define LIFE_MAGIC 0x3945464cu
+struct footer {uint magic,size,sum;char label[20];};
+enum {SAVE_AUTO,SAVE_LIFE,SAVE_CLOSE};
+static char lives[PATHMAX];
+static int saver,savegap;
+static uint savestart;
+static void lifepath(char *out,const char *kind,int n){
+	char name[24];int k=0;
+	acc_put(name,&k,kind);k+=fmtint(name+k,n);name[k]=0;
+	join(out,PATHMAX,lives,name);
+}
+static int exists(const char *path){struct stat st;return stat(path,&st)==0&&st.type==REG;}
+static uint checksum(const uchar *p,uint n){
+	uint sum=2166136261u;
+	while(n--)sum=(sum^*p++)*16777619u;
+	return sum;
+}
+static int procfile(char *out,int pid,const char *name){
+	char base[20]="/proc/";
+	base[6+fmtint(base+6,pid)]=0;
+	return join(out,PATHMAX,base,name);
+}
+static int field(const char *path,const char *key){
+	char *text=readfile(path,0),*p=text,*s;int n=-1;
+	while(text&&(s=acc_line(&p)))if(starts(s,key))n=integer(s+len(key));
+	free(text);
+	return n;
+}
+static void pushlife(const char *from){
+	char a[PATHMAX],b[PATHMAX];int n=1;
+	if(!exists(from))return;
+	for(;n<LIVES;n++){lifepath(a,"",n);if(!exists(a))break;}
+	for(;n>1;n--){lifepath(a,"",n-1);lifepath(b,"",n);S(RENAME,a,b,0);}
+	lifepath(b,"",1);S(RENAME,from,b,0);
+}
+static uchar *pack(struct window *q,struct footer *end){
+	struct vt *v=&q->vt;
+	int cells=v->rows*v->cols*sizeof(*v->cell),images=q->imagecount*sizeof(*q->images);
+	uint size=sizeof(*q)+cells+images,at=0;
+	for(int row=q->firstrow;row<=q->bottom;row++)size+=(1+q->length[row%q->depth])*sizeof(uint);
+	uchar *b=malloc(size+sizeof(*end));
+	if(!b)return 0;
+#define PACK(p,n) (copybytes(b+at,p,n),at+=(n))
+	PACK(q,sizeof(*q));
+	for(int row=q->firstrow;row<=q->bottom;row++){
+		uint head=q->length[row%q->depth]|q->soft[row%q->depth]<<16;
+		PACK(&head,sizeof(head));PACK(line(q,row),(head&0xffff)*sizeof(uint));
+	}
+	PACK(v->cell,cells);PACK(q->images,images);
+	end->magic=LIFE_MAGIC;end->size=size;end->sum=checksum(b,size);
+	PACK(end,sizeof(*end));
+	return b;
+}
+static int unpack(struct window *q,const uchar *b,uint size){
+	struct window old;uint at=sizeof(old),head;
+	copybytes(&old,b,sizeof(old));
+	int kept=old.bottom-old.firstrow+1,cells=old.vt.rows*old.vt.cols,from=old.bottom-deepest()+1;
+	*q=old;
+	q->tty=-1;q->lines=0;q->cells=0;q->images=0;q->depth=q->room=q->imagecap=0;
+	q->paste=-1;q->hidden=q->settling=q->savedfg=0;q->saveat=ticks()+100*conf.autosave;
+	if(from<old.firstrow)from=old.firstrow;
+	if(deepen(q,clamp(kept,clamp(deepest(),1,4*(H/CH+1)),deepest()))<0||storage(q)<0)return -1;
+	q->firstrow=from;
+	if(q->row<from)q->row=from;
+	for(int row=old.firstrow;row<=old.bottom;row++){
+		if(size-at<sizeof(head))return -1;
+		copybytes(&head,b+at,sizeof(head));at+=sizeof(head);
+		uint n=head&0xffff;
+		if(n>(uint)q->span||(size-at)/sizeof(uint)<n)return -1;
+		if(row>=from){q->length[row%q->depth]=n;q->soft[row%q->depth]=head>>16;copybytes(line(q,row),b+at,n*sizeof(uint));}
+		at+=n*sizeof(uint);
+	}
+	if(cells<0||(size-at)/sizeof(*q->cells)<(uint)cells)return -1;
+	if(cells<=q->room)copybytes(q->cells,b+at,cells*sizeof(*q->cells));
+	else q->vt.rows=q->vt.cols=0;
+	at+=cells*sizeof(*q->cells);
+	if(size-at!=q->imagecount*sizeof(*q->images))return -1;
+	if(q->imagecount&&!(q->images=malloc(size-at)))return -1;
+	copybytes(q->images,b+at,size-at);q->imagecap=q->imagecount;
+	return 0;
+}
+static int store(struct window *q,int in,const char *temp,struct footer *end){
+	static char buf[65536];
+	int n,out,room=field("/kern/files","free_kib "),size=S(LSEEK,in,0,2)/1024;
+	if((room>=0&&size>room/4)||S(LSEEK,in,0,0)<0)return -1;
+	uchar *b=pack(q,end);
+	S(MKDIRMODE,lives,0700,0);S(UNLINK,temp,0,0);
+	if(!b||(out=S(OPENMODE,temp,WR|CREATE|EXCL,0700))<0)return -1;
+	while((n=read(in,buf,sizeof(buf)))>0)if(send(out,buf,n)<0)return -1;
+	if(n<0||send(out,b,end->size+sizeof(*end))<0||close(out)<0)return -1;
+	int f=open("/dev/storectl",WR);
+	return f<0||send(f,"sync",4)<0?-1:0;
+}
+static void forget(int pid){char now[PATHMAX];lifepath(now,"now.",pid);S(UNLINK,now,0,0);}
+static void savewait(void){int rc;if(saver>0)wait(saver,&rc);saver=0;}
+static int save(struct window *q,int kind,const char *label){
+	char path[PATHMAX],temp[PATHMAX],now[PATHMAX];struct footer end={0};
+	savewait();
+	int in=procfile(path,q->pid,"image")<0?-1:open(path,RD);
+	if(in<0)return -1;
+	savestart=ticks();
+	if((saver=fork())){close(in);return saver<0?-1:0;}
+	for(int i=3;i<256;i++)if(i!=in)close(i);
+	join(temp,sizeof(temp),lives,"new");lifepath(now,"now.",q->pid);
+	copystr(end.label,sizeof(end.label),label);
+	int rc=store(q,in,temp,&end);
+	if(rc<0)S(UNLINK,temp,0,0);
+	else if(kind==SAVE_AUTO)S(RENAME,temp,now,0);
+	else pushlife(temp);
+	if(kind==SAVE_CLOSE){if(rc<0)pushlife(now);else S(UNLINK,now,0,0);}
+	exit(rc<0);
+}
+static int program(struct window *q,char *label,int cap){
+	char path[PATHMAX],*text=0,*word;int fg=S(TTYGETPGRP,q->tty,0,0);
+	copystr(label,cap,q->name);
+	if(fg>0&&procfile(path,fg,"cmdline")==0&&(text=readfile(path,0))){
+		char *s=word=text;
+		for(;*s&&*s!=' '&&*s!='\n';s++)if(*s=='/')word=s+1;
+		*s=0;
+		if(*word)copystr(label,cap,word);
+	}
+	free(text);
+	return fg;
+}
+static void ended(struct window *q,int fg){
+	char now[PATHMAX];
+	if(q->savedfg<=0||q->savedfg==q->pid||q->savedfg==fg)return;
+	savewait();lifepath(now,"now.",q->pid);pushlife(now);
+	q->savedfg=0;
+}
+static void autosave(void){
+	char path[PATHMAX],label[20];uint now=ticks();
+	if(saver>0){
+		if(!S(WAITX,saver,0,1))return;
+		saver=0;savegap=20*(int)(now-savestart);
+	}
+	for(int i=0;conf.autosave&&i<capacity;i++){
+		struct window *q=windows+i;
+		if(q->pid<=0||(int)(now-q->saveat)<0)continue;
+		int fg=program(q,label,sizeof(label)),used=procfile(path,fg,"status")<0?-1:field(path,"cpu_ticks ");
+		ended(q,fg);
+		if(fg!=q->seenfg&&!q->settling){q->seenfg=fg;q->settling=1;q->saveat=now+SETTLE_TICKS;continue;}
+		q->settling=0;q->saveat=now+clamp(savegap,100*conf.autosave,1<<30);
+		if(!q->traffic&&fg==q->savedfg&&used==q->savedcpu)continue;
+		q->traffic=0;q->savedfg=fg==q->seenfg?fg:0;q->savedcpu=used;
+		save(q,SAVE_AUTO,label);
+		return;
+	}
+}
 static void retire(int i,int terminate){
+	char now[PATHMAX],label[20];
 	if(i<0||i>=capacity)return;
 	struct window*q=windows+i;
 	int at=-1;for(int z=0;z<count;z++)if(order[z]==i)at=z;
 	if(at<0)return;
+	if(q->pid>0&&program(q,label,sizeof(label))&&save(q,SAVE_CLOSE,label)<0){savewait();lifepath(now,"now.",q->pid);pushlife(now);}
 	if(q->pid>0){int rc=0;if(terminate)S(JOBCTL,JOB_CLOSE,q->pid,0);if(wait(q->pid,&rc)>0&&(rc==126||rc==127))notice="wm: shell startup failed";q->pid=0;}
 	close(q->tty);discard(q);
 	if(fwdwin==i){fwdwin=-1;fwdbuttons=0;}
@@ -1175,6 +1347,77 @@ static void resizewin(int i,int dx,int dy,int edges){
 	q->sizepending=1;
 }
 static struct rect geometry(int i){return (struct rect){windows[i].x,windows[i].y,windows[i].w,windows[i].h};}
+static uchar *lifestate(const char *path,struct footer *end){
+	int fd=open(path,RD),tail=sizeof(*end);uchar *b=0;
+	if(fd<0)return 0;
+	if(S(LSEEK,fd,-tail,2)>=0&&read(fd,end,tail)==tail&&end->magic==LIFE_MAGIC&&end->size>=sizeof(struct window)&&end->size<1u<<30&&
+	   S(LSEEK,fd,-tail-(int)end->size,2)>=0&&(b=malloc(end->size))&&
+	   (readn(fd,b,end->size)!=(int)end->size||checksum(b,end->size)!=end->sum)){free(b);b=0;}
+	close(fd);
+	return b;
+}
+static int wakewin(const char *path){
+	struct footer end;struct window *q;
+	char *args[]={(char*)path,0};
+	uchar *b=lifestate(path,&end);
+	if(!b||!(q=slot())){free(b);return -1;}
+	int rc=unpack(q,b,end.size),pid=q->pid;
+	free(b);
+	if(rc<0||start(q,path,args)<0){discard(q);return -1;}
+	if(S(WAITX,q->pid,0,1)==q->pid){close(q->tty);discard(q);return -1;}
+	q->pid=pid;
+	place(q,geometry(q-windows));
+	return 0;
+}
+static void wakelife(int n){
+	char path[PATHMAX],life[PATHMAX],now[PATHMAX],label[20];struct footer end;struct window old;
+	for(int i=0;i<capacity;i++)if(windows[i].pid>0)ended(windows+i,program(windows+i,label,sizeof(label)));
+	savewait();
+	for(n=n?n:1;n<LIVES;n++){lifepath(life,"",n);if(exists(life))break;}
+	lifepath(life,"",n);
+	uchar *b=lifestate(life,&end);
+	if(!b){notice="wm: no saved window";dirty=1;return;}
+	copybytes(&old,b,sizeof(old));free(b);
+	join(path,sizeof(path),lives,"waking");
+	if(S(RENAME,life,path,0)<0)return;
+	for(int i=0;i<capacity;i++)if(windows[i].pid==old.pid)retire(i,1);
+	savewait();
+	if(wakewin(path)<0){pushlife(path);notice="wm: this window cannot come back";dirty=1;return;}
+	lifepath(now,"now.",old.pid);S(RENAME,path,now,0);
+}
+static void keep(int i){
+	char label[20];
+	if(i<0||windows[i].pid<=0)return;
+	program(windows+i,label,sizeof(label));
+	notice=save(windows+i,SAVE_LIFE,label)<0?"wm: this window cannot be saved":0;dirty=1;
+}
+static void openlives(void){
+	menucount=0;
+	savewait();
+	for(int n=1;n<=LIVES;n++){
+		char path[PATHMAX],text[32];struct footer end;int k=0;
+		lifepath(path,"",n);
+		uchar *b=lifestate(path,&end);
+		if(!b)continue;
+		free(b);
+		end.label[sizeof(end.label)-1]=0;
+		k=fmtint(text,n);text[k++]=' ';copystr(text+k,sizeof(text)-k,end.label);
+		menuadd(text,-1-n);
+	}
+	if(menucount)menuopen(S_MENU);
+	else{notice="wm: no saved window";dirty=1;}
+}
+static int wakeall(void){
+	struct dirent60 d;int n=0,f;char path[PATHMAX];
+	const char *home=getenv("HOME");
+	if(join(lives,sizeof(lives),home?home:"/home",".lives")<0||(f=open(lives,RD))<0)return 0;
+	while(readdir(f,&d)>0){
+		if(!starts(d.name,"now.")||join(path,sizeof(path),lives,d.name)<0)continue;
+		if(wakewin(path)<0)pushlife(path);else n++;
+	}
+	close(f);
+	return n;
+}
 static void setgeometry(struct window*q,struct rect r){
 	q->x=r.x;q->y=r.y;q->w=r.w;q->h=r.h;
 	q->sizepending=1;
@@ -1185,8 +1428,10 @@ static void cancelop(void){
 	rubberon=0;state=S_IDLE;dirty=1;
 }
 static void menuaction(int item){
-	if(item<=OP_NEW){state=S_NEW;rubberstarted=rubberon=0;}
-	else if(item<=OP_HIDE){state=S_PICK;pickop=item;opwin=-1;}
+	if(menu[item].window<-1)wakelife(-1-menu[item].window);
+	else if(item<=OP_NEW){state=S_NEW;rubberstarted=rubberon=0;}
+	else if(item==OP_LIVES)openlives();
+	else if(item<=OP_SAVE){state=S_PICK;pickop=item;opwin=-1;}
 	else restorewin(menu[item].window);
 }
 static void choose(void){
@@ -1239,6 +1484,7 @@ static void pick(int pressed,int released){
 	state=S_IDLE;dirty=1;
 	if(pickop==OP_DELETE)retire(opwin,1);
 	else if(pickop==OP_HIDE)hidewin(opwin);
+	else if(pickop==OP_SAVE)keep(opwin);
 	else{state=S_RESIZEBAND;rubberstarted=rubberon=0;}
 }
 static void presswindow(int i,int pressed){
@@ -1378,6 +1624,8 @@ static void bindingaction(struct binding *b){
 	case BA_RUP:case BA_RDOWN:case BA_RLEFT:case BA_RRIGHT:nudge(b->action-BA_RUP,1);break;
 	case BA_RELOAD:reloadpending=1;break;
 	case BA_QUIT:running=0;break;
+	case BA_SAVE:keep(focus);break;
+	case BA_WAKE:wakelife(0);break;
 	}
 }
 static int shortcut(uchar k){
@@ -1400,7 +1648,7 @@ static int keycode(const char *s,int shifted){
 static int actioncode(const char *s){
 	if(eq(s,"reload"))return BA_RELOAD;if(eq(s,"quit"))return BA_QUIT;if(eq(s,"none"))return BA_NONE;
 	if(eq(s,"terminal")||eq(s,"new"))return BA_TERM;if(eq(s,"close")||eq(s,"delete"))return BA_CLOSE;if(eq(s,"hide")||eq(s,"minimize"))return BA_HIDE;
-	if(eq(s,"menu"))return BA_MENU;
+	if(eq(s,"menu"))return BA_MENU;if(eq(s,"save"))return BA_SAVE;if(eq(s,"wake"))return BA_WAKE;
 	if(eq(s,"focus-next"))return BA_NEXT;if(eq(s,"focus-prev"))return BA_PREV;
 	if(eq(s,"move-up"))return BA_UP;if(eq(s,"move-down"))return BA_DOWN;if(eq(s,"move-left"))return BA_LEFT;if(eq(s,"move-right"))return BA_RIGHT;
 	if(eq(s,"resize-up"))return BA_RUP;if(eq(s,"resize-down"))return BA_RDOWN;if(eq(s,"resize-left"))return BA_RLEFT;if(eq(s,"resize-right"))return BA_RRIGHT;
@@ -1448,6 +1696,7 @@ static int configkey(char *k,char *v){
 	if(eq(k,"resolution"))return parsemode(v);
 	if(eq(k,"scale"))return autonumber(v,16,&conf.scale);
 	if(eq(k,"scrollback"))return *v=='a'?-1:autonumber(v,10000000,&conf.scrollback);
+	if(eq(k,"autosave"))return eq(v,"off")?conf.autosave=0:*v=='a'?-1:autonumber(v,86400,&conf.autosave);
 	if(eq(k,"autostart")||eq(k,"login"))return eq(v,"yes")||eq(v,"no")?0:-1;
 	if(eq(k,"startup")){conf.startup=v;return v[0]=='/'?0:-1;}
 	if(eq(k,"wallpaper"))return setwall(v);
@@ -1541,12 +1790,16 @@ static void reload(int fb){
 	struct settings old=conf;
 	const char *why=load()<0||options()<0?message:apply(fb);
 	reloadpending=0;notice=why;dirty=1;
-	if(!why){drop(&old);return;}
+	if(!why){
+		for(int i=0;!conf.autosave&&i<capacity;i++)if(windows[i].pid>0)forget(windows[i].pid);
+		drop(&old);return;
+	}
 	drop(&conf);conf=old;
 	if(apply(fb)){running=0;failed=1;}
 }
 static int fail(int fb,const char *s){
 	while(count)retire(order[count-1],1);
+	savewait();
 	if(fb>=0)close(fb);
 	put(2,"wm: ");put(2,s);put(2,"\n");return 1;
 }
@@ -1588,7 +1841,7 @@ int main(int ac,char**av){
 	why=apply(fb);
 	if(why&&borrowed){borrowed=0;drop(&conf);why=load()<0||options()<0?message:apply(fb);}
 	if(why)return fail(fb,why);
-	if(!greet){
+	if(!greet&&!wakeall()){
 		struct rect r;cascaderect(&r);
 		if(newterm(r,conf.startup)<0)return fail(fb,"terminal unavailable");
 	}
@@ -1609,7 +1862,7 @@ int main(int ac,char**av){
 					scrollto(q,q->scroll+(k==KEY_PGUP?page:-page));
 					continue;
 				}
-				scrollto(q,0);enqueue(q,k);
+				scrollto(q,0);enqueue(q,k);q->traffic=1;
 			}
 		}
 		for(int i=0;i<capacity;i++)if(windows[i].pid>0)flush(windows+i);
@@ -1618,8 +1871,9 @@ int main(int ac,char**av){
 			char buf[4096];int n=read(q->tty,buf,sizeof(buf));
 			if(n<=0){retire(i,1);continue;}
 			for(int j=0;j<n;j++)output(q,buf[j]);
-			q->changed=1;
+			q->changed=q->traffic=1;
 		}
+		autosave();
 		if(running&&reloadpending)reload(fb);
 		for(int i=0;i<capacity;i++)if(windows[i].pid>0&&windows[i].sizepending){send_size(windows+i);windows[i].sizepending=0;}
 		int changed=0;
@@ -1629,6 +1883,7 @@ int main(int ac,char**av){
 	}
 	if(failed)return fail(fb,"framebuffer failed");
 	while(count)retire(order[count-1],1);
+	savewait();
 	close(fb);
 	return login.entered?session():0;
 }

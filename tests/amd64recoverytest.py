@@ -62,7 +62,7 @@ int main(int argc,char **argv)
 	uint inodes,zones,i2,z2,a,b;
 	assert(argc==3);
 	FILE *f=fopen(argv[1],"rb"); assert(f && fread(media,512,NS,f)==NS); fclose(f);
-	drive=(struct disk){"test",NS,rd,wr,fl,0,""};
+	drive=(struct disk){"test",NS,rd,wr,fl,0,"",BURST};
 	mounted.sectors=NS;
 	boot(); assert(mounted.write); usage(&inodes,&zones);
 	a=orphan(9216); b=orphan(3*1024*1024);

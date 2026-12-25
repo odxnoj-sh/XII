@@ -28,12 +28,6 @@ static void step(uint32_t *out,uint64_t a,uint64_t b)
 	__builtin_memcpy(key,x,sizeof(key));
 	if (out) __builtin_memcpy(out,x+8,32);
 }
-static uint64_t cycles(void)
-{
-	uint32_t a,d;
-	asm volatile("rdtsc":"=a"(a),"=d"(d));
-	return a|(uint64_t)d<<32;
-}
 static int hardware_word(uint64_t *v)
 {
 	unsigned char ok;

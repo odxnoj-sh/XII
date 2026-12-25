@@ -33,7 +33,7 @@ class Fs(Kernel):
         self.now = (1709210096, 0)
         self.umask = 0o022
         self.cwd = '/'
-        self.addfile('/kern/version', b'XII 0.1\n')
+        self.addfile('/kern/version', b'XII 0.2\n')
         self.addfile('/kern/hostname', b'xii\n')
         self.addfile('/kern/arch', b'i686\n')
         self.addfile('/kern/rtc', b'2024-02-29 12:34:56\n')

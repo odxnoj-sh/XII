@@ -10,6 +10,15 @@
  #else
 --- a/tccelf.c
 +++ b/tccelf.c
+@@ -1120,7 +1120,7 @@
+                 goto found;
+             /* XXX: _fp_hw seems to be part of the ABI, so we ignore
+                it */
+-            if (!strcmp(name, "_fp_hw"))
++            if (!strcmp(name, "_fp_hw") || !strcmp(name, "_GLOBAL_OFFSET_TABLE_"))
+                 goto found;
+             /* only weak symbols are accepted to be undefined. Their
+                value is zero */
 @@ -1765,60 +1765,12 @@
  /* add libc crt1/crti objects */
  ST_FUNC void tccelf_add_crtbegin(TCCState *s1)
@@ -77,7 +86,7 @@
      ehdr.e_ident[4] = ELFCLASSW;
      ehdr.e_ident[5] = ELFDATA2LSB;
      ehdr.e_ident[6] = EV_CURRENT;
-+    ehdr.e_ident[7] = 255; ehdr.e_ident[8] = 1;
++    ehdr.e_ident[7] = 255; ehdr.e_ident[8] = 2;
  
  #if TARGETOS_FreeBSD || TARGETOS_FreeBSD_kernel
      ehdr.e_ident[EI_OSABI] = ELFOSABI_FREEBSD;

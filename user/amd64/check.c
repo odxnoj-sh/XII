@@ -14,10 +14,14 @@
 #include "../../libc/include/poll.h"
 #include <signal.h>
 #include <sys/time.h>
+#include <termios.h>
 #include <time.h>
 #include <locale.h>
-#include "../../libc/include/mxabi.h"
-extern long sys(int,unsigned long,unsigned long,unsigned long);
+#include <spawn.h>
+#include <sys/socket.h>
+#include <sys/statvfs.h>
+#include <sys/utsname.h>
+#include <mxabi.h>
 
 static _Thread_local volatile int initial = 19;
 static int initialized;
@@ -25,7 +29,7 @@ static volatile int nx_probe;
 static volatile sig_atomic_t caught;
 static void handler(int sig) { caught=sig; }
 __attribute__((constructor)) static void init(void) { initialized++; }
-static long credential(unsigned selector) { return sys(MX_SYS_GETCRED,selector,0,0); }
+static long credential(unsigned selector) { return x_GETCRED(selector,0,0); }
 static int wait_success(pid_t child)
 {
 	int status;
@@ -80,15 +84,15 @@ static int lend_test(void)
 	pid_t child=fork();
 	if (!child) _exit(0);
 	if (tight ? child!=-1 || errno!=ENOMEM : wait_success(child)) return 2;
-	long start=sys(MX_SYS_MONOTICKS,0,0,0);
+	long start=x_MONOTICKS(0,0,0);
 	child=vfork();
 	if (!child) {
 		mine=2;
-		sys(MX_SYS_SLEEP,10,0,0);
+		x_SLEEP(10,0,0);
 		execl("/bin/true","true",NULL);
 		_exit(1);
 	}
-	if (wait_success(child) || mine!=1 || sys(MX_SYS_MONOTICKS,0,0,0)-start<10) return 3;
+	if (wait_success(child) || mine!=1 || x_MONOTICKS(0,0,0)-start<10) return 3;
 	child=vfork();
 	if (!child) _exit(7);
 	int status;
@@ -96,6 +100,71 @@ static int lend_test(void)
 	memset(p,2,size);
 	free(p);
 	return 0;
+}
+static int spawn_test(void)
+{
+	posix_spawn_file_actions_t steps;
+	posix_spawnattr_t attr;
+	char text[8]={0},*say[]={"echo","hi",NULL};
+	int ends[2],status;
+	pid_t child;
+	if (posix_spawnp(&child,"no-such-program",NULL,NULL,say,environ)!=ENOENT || waitpid(-1,NULL,WNOHANG)!=-1) return 1;
+	if (pipe(ends) || posix_spawn_file_actions_init(&steps) || posix_spawnattr_init(&attr)) return 2;
+	if (posix_spawn_file_actions_adddup2(&steps,ends[1],1) || posix_spawn_file_actions_addclose(&steps,ends[0]) ||
+	    posix_spawn_file_actions_addopen(&steps,0,"/dev/null",O_RDONLY,0) || posix_spawn_file_actions_addclose(&steps,-1)!=EBADF) return 3;
+	if (posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETPGROUP) || posix_spawnattr_setpgroup(&attr,0)) return 4;
+	if (posix_spawnp(&child,"echo",&steps,&attr,say,NULL) || close(ends[1])) return 5;
+	if (read(ends[0],text,sizeof(text))!=3 || strcmp(text,"hi\n") || waitpid(child,&status,0)!=child || status) return 6;
+	if (posix_spawn_file_actions_addopen(&steps,5,"/no/such/file",O_RDONLY,0) || posix_spawnp(&child,"echo",&steps,&attr,say,NULL)!=ENOENT) return 7;
+	return close(ends[0]) || posix_spawn_file_actions_destroy(&steps) || posix_spawnattr_destroy(&attr) ? 8 : 0;
+}
+static int name_test(void)
+{
+	struct utsname u;
+	char text[32]={0},want[32];
+	int fd=open("/kern/version",O_RDONLY);
+	if (uname(&u) || fd<0 || read(fd,text,31)<0) return 1;
+	snprintf(want,sizeof(want),"XII %s\n",u.release);
+	return close(fd) || !*u.release || strcmp(text,want) ? 2 : 0;
+}
+static int stream_test(void)
+{
+	alarm(5);
+	FILE *first=popen("cat >/dev/null","w"),*second=popen("cat >/dev/null","w");
+	if (!first || !second || pclose(first) || pclose(second)) return 1;
+	if (!freopen("/dev/null","w",stdout) || fileno(stdout)!=1 || !setlocale(LC_CTYPE,"C.UTF-8")) return 2;
+	FILE *wide=tmpfile();
+	char text[8];
+	if (!wide || fwprintf(wide,L"%lc=%d",0x20ac,7)!=3 || fflush(wide) || pread(fileno(wide),text,8,0)!=5 || memcmp(text,"\342\202\254=7",5)) return 3;
+	rewind(wide);
+	return getwc(wide)==0x20ac && getwc(wide)=='=' && getwc(wide)=='7' && getwc(wide)==WEOF && !fclose(stdout) && fcntl(1,F_GETFD)==-1 ? 0 : 4;
+}
+static int space_test(void)
+{
+	struct statvfs before,after;
+	char block[4096]={1};
+	int fd=open("/tmp/.space",O_CREAT|O_EXCL|O_RDWR,0600);
+	if (fd<0 || statvfs("/no/such/file",&before)!=-1 || errno!=ENOENT || fstatvfs(fd,&before)) return 1;
+	for (int i=0;i<16;i++) if (write(fd,block,sizeof(block))!=sizeof(block)) return 2;
+	if (fsync(fd) || statvfs("/tmp",&after) || after.f_blocks!=before.f_blocks || before.f_bfree-after.f_bfree<64 || before.f_bfree-after.f_bfree>80) return 3;
+	return close(fd) || unlink("/tmp/.space") || before.f_bfree>before.f_blocks || before.f_ffree>before.f_files ? 4 : 0;
+}
+static int pair_test(void)
+{
+	char text[4];
+	int ends[2];
+	if (socketpair(AF_INET,SOCK_STREAM,0,ends)!=-1 || socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,ends)) return 1;
+	if (fcntl(ends[0],F_GETFD)!=FD_CLOEXEC || fcntl(ends[1],F_GETFD)!=FD_CLOEXEC) return 2;
+	if (write(ends[0],"to",2)!=2 || read(ends[1],text,4)!=2 || memcmp(text,"to",2)) return 3;
+	if (write(ends[1],"fro",3)!=3 || read(ends[0],text,4)!=3 || memcmp(text,"fro",3)) return 4;
+	struct timespec start,end;
+	clock_gettime(CLOCK_MONOTONIC,&start);
+	for (int i=0;i<10;i++)
+		if (write(ends[0],"a",1)!=1 || write(ends[0],"b",1)!=1 || read(ends[1],text,1)!=1 || read(ends[1],text,1)!=1 || write(ends[1],"c",1)!=1 || read(ends[0],text,1)!=1) return 7;
+	clock_gettime(CLOCK_MONOTONIC,&end);
+	if ((end.tv_sec-start.tv_sec)*1000+(end.tv_nsec-start.tv_nsec)/1000000>200) return 8;
+	if (shutdown(ends[0],SHUT_WR) || read(ends[1],text,4) || write(ends[1],"on",2)!=2 || read(ends[0],text,4)!=2) return 5;
+	return close(ends[0]) || close(ends[1]) ? 6 : 0;
 }
 static int credential_drop_test(void)
 {
@@ -217,12 +286,12 @@ static int exit_test(void)
 }
 static int job_test(void)
 {
-	int status,sid=sys(MX_SYS_SETSID,0,0,0),pair[2];
-	if (sid!=getpid() || sys(MX_SYS_GETPGID,0,0,0)!=sid || sys(MX_SYS_SETPGID,0,0,0)!=-EPERM) return failed("setsid");
+	int status,sid=x_SETSID(0,0,0),pair[2];
+	if (sid!=getpid() || x_GETPGID(0,0,0)!=sid || x_SETPGID(0,0,0)!=-EPERM) return failed("setsid");
 	pid_t child=fork();
-	if (!child) for (;;) sys(MX_SYS_SLEEP,100,0,0);
-	if (child<0 || sys(MX_SYS_SETPGID,child,child,0) || sys(MX_SYS_GETPGID,child,0,0)!=child ||
-	    sys(MX_SYS_GETSID,child,0,0)!=sid || sys(MX_SYS_GETPGID,99999,0,0)!=-ESRCH) return failed("setpgid");
+	if (!child) for (;;) x_SLEEP(100,0,0);
+	if (child<0 || x_SETPGID(child,child,0) || x_GETPGID(child,0,0)!=child ||
+	    x_GETSID(child,0,0)!=sid || x_GETPGID(99999,0,0)!=-ESRCH) return failed("setpgid");
 	if (kill(-child,SIGTSTP) || waitpid(child,&status,WUNTRACED)!=child || !WIFSTOPPED(status) ||
 	    WSTOPSIG(status)!=SIGTSTP || waitpid(child,&status,WNOHANG)) return failed("stop");
 	if (kill(child,SIGCONT) || waitpid(-child,&status,WCONTINUED)!=child || !WIFCONTINUED(status)) return failed("continue");
@@ -240,9 +309,9 @@ static int job_test(void)
 }
 static int priority_test(void)
 {
-	if (sys(MX_SYS_GETPRIO,0,0,0)!=20 || sys(MX_SYS_SETPRIO,0,0,5) || sys(MX_SYS_GETPRIO,0,0,0)!=25 ||
-	    seteuid(100) || sys(MX_SYS_SETPRIO,0,0,1)!=-EACCES || sys(MX_SYS_SETPRIO,0,0,50) ||
-	    sys(MX_SYS_GETPRIO,0,0,0)!=39) return failed("priority");
+	if (x_GETPRIO(0,0,0)!=20 || x_SETPRIO(0,0,5) || x_GETPRIO(0,0,0)!=25 ||
+	    seteuid(100) || x_SETPRIO(0,0,1)!=-EACCES || x_SETPRIO(0,0,50) ||
+	    x_GETPRIO(0,0,0)!=39) return failed("priority");
 	return 0;
 }
 static int fifo_test(void)
@@ -250,7 +319,7 @@ static int fifo_test(void)
 	const char *path="/tmp/.mx-fifo";
 	struct stat st; char byte=0;
 	umask(0);
-	if (sys(MX_SYS_MKFIFO,(long)path,0622,0) || sys(MX_SYS_MKFIFO,(long)path,0622,0)!=-EEXIST ||
+	if (x_MKFIFO((long)path,0622,0) || x_MKFIFO((long)path,0622,0)!=-EEXIST ||
 	    stat(path,&st) || !S_ISFIFO(st.st_mode) || (st.st_mode&0777)!=0622) return failed("mkfifo");
 	if (open(path,O_WRONLY|O_NONBLOCK)!=-1 || errno!=ENXIO) return failed("fifo without reader");
 	pid_t child=fork();
@@ -265,9 +334,9 @@ static int fifo_test(void)
 	    fstat(fd,&st) || st.st_nlink || close(fd)) return failed("unlinked fifo");
 	struct sigaction quick={0};
 	quick.sa_handler=handler;
-	if (sys(MX_SYS_MKFIFO,(long)path,0600,0) || sigaction(SIGUSR1,&quick,0)) return failed("fifo again");
+	if (x_MKFIFO((long)path,0600,0) || sigaction(SIGUSR1,&quick,0)) return failed("fifo again");
 	child=fork();
-	if (!child) { sys(MX_SYS_SLEEP,3,0,0); _exit(kill(getppid(),SIGUSR1)); }
+	if (!child) { x_SLEEP(3,0,0); _exit(kill(getppid(),SIGUSR1)); }
 	if (open(path,O_RDONLY)!=-1 || errno!=EINTR || wait_success(child) || unlink(path)) return failed("fifo open EINTR");
 	return 0;
 }
@@ -280,12 +349,12 @@ static int chroot_test(void)
 	    symlink("/in/item","/tmp/.mx-root/link") || symlink("../../..","/tmp/.mx-root/up")) return failed("chroot setup");
 	pid_t child=fork();
 	if (!child) {
-		if (chdir("/tmp") || sys(MX_SYS_CHROOT,(long)"/tmp/.mx-root/in/item",0,0)!=-ENOTDIR ||
-		    sys(MX_SYS_CHROOT,(long)".mx-root",0,0) || !getcwd(cwd,sizeof(cwd)) || strcmp(cwd,"/")) _exit(failed("chroot"));
+		if (chdir("/tmp") || x_CHROOT((long)"/tmp/.mx-root/in/item",0,0)!=-ENOTDIR ||
+		    x_CHROOT((long)".mx-root",0,0) || !getcwd(cwd,sizeof(cwd)) || strcmp(cwd,"/")) _exit(failed("chroot"));
 		if (stat("/link",&st) || stat("../../in/item",&st) || stat("/up/in",&st) || stat("/bin",&st)!=-1 ||
 		    stat("/dev/null",&st)!=-1 || stat("/proc",&st)!=-1 || fchdir(up)!=-1) _exit(failed("chroot escape"));
 		if (chdir("in") || chdir("../../..") || !getcwd(cwd,sizeof(cwd)) || strcmp(cwd,"/")) _exit(failed("chroot cwd"));
-		_exit(seteuid(100) || sys(MX_SYS_CHROOT,(long)"/",0,0)!=-EPERM);
+		_exit(seteuid(100) || x_CHROOT((long)"/",0,0)!=-EPERM);
 	}
 	if (wait_success(child) || close(up)) return failed("chroot child");
 	if (unlink("/tmp/.mx-root/link") || unlink("/tmp/.mx-root/up") || unlink("/tmp/.mx-root/in/item") ||
@@ -687,6 +756,11 @@ int main(int argc, char **argv)
 	}
 	if (run_child(fork_share_test)) { puts("fork page sharing failed"); return 65; }
 	if (run_child(lend_test)) { puts("vfork from a large program failed"); return 65; }
+	if (run_child(spawn_test)) { puts("posix_spawn failed"); return 65; }
+	if (run_child(name_test)) { puts("uname failed"); return 65; }
+	if (run_child(stream_test)) { puts("streams failed"); return 65; }
+	if (run_child(space_test)) { puts("statvfs failed"); return 65; }
+	if (run_child(pair_test)) { puts("socketpair failed"); return 65; }
 	if (run_child(credential_drop_test)) { puts("credential transition failed"); return 64; }
 	if (run_child(credential_exec_test)) { puts("credential exec failed"); return 64; }
 	if (getuid()!=0 || geteuid()!=0 || getgid()!=0 || getegid()!=0) {
@@ -754,8 +828,8 @@ int main(int argc, char **argv)
 
 	pid_t child=fork();
 	if (!child) { char byte; _exit(read(fd,&byte,1)==1 ? 0 : 3); }
-	long start=sys(MX_SYS_MONOTICKS,0,0,0);
-	while (!lseek(fd,0,SEEK_CUR) && sys(MX_SYS_MONOTICKS,0,0,0)-start<100) {}
+	long start=x_MONOTICKS(0,0,0);
+	while (!lseek(fd,0,SEEK_CUR) && x_MONOTICKS(0,0,0)-start<100) {}
 	if (lseek(fd,0,SEEK_CUR)!=1 || waitpid(child,&status,0)!=child || status || close(fd)) return 12;
 	puts("ELF64 preemption fork wait PASS");
 	struct timespec before,after,delay={0,20000000};
@@ -766,6 +840,11 @@ int main(int argc, char **argv)
 	    clock_gettime(CLOCK_MONOTONIC,&after) ||
 	    (after.tv_sec-before.tv_sec)*1000000000+after.tv_nsec-before.tv_nsec<20000000) return 13;
 	if (signal(SIGUSR1,handler)==SIG_ERR || raise(SIGUSR1) || caught!=SIGUSR1) return 14;
+	sigset_t blocked,waiting;
+	sigemptyset(&blocked); sigaddset(&blocked,SIGUSR1);
+	caught=0;
+	if (sigprocmask(SIG_BLOCK,&blocked,NULL) || raise(SIGUSR1) || caught || sigpending(&waiting) || waiting!=blocked ||
+	    sigprocmask(SIG_UNBLOCK,&blocked,NULL) || caught!=SIGUSR1) return 73;
 	pid_t victim=fork();
 	if (!victim) for (;;) sleep(1);
 	if (victim<0 || kill(victim,SIGKILL) || waitpid(victim,&status,0)!=victim ||
@@ -777,8 +856,8 @@ int main(int argc, char **argv)
 	    sigaction(SIGUSR2,0,&observed) || !(observed.sa_flags&SA_RESTART)) return 37;
 	pid_t signal_child=fork();
 	if (!signal_child) {
-		close(signal_pipe[0]); sys(MX_SYS_SLEEP,2,0,0);
-		kill(getppid(),SIGUSR2); sys(MX_SYS_SLEEP,2,0,0);
+		close(signal_pipe[0]); x_SLEEP(2,0,0);
+		kill(getppid(),SIGUSR2); x_SLEEP(2,0,0);
 		write(signal_pipe[1],"r",1); _exit(42);
 	}
 	if (signal_child<0) return 38;
@@ -791,7 +870,7 @@ int main(int argc, char **argv)
 	if (sigaction(SIGUSR1,&action,0) || pipe(signal_pipe)) return 40;
 	signal_child=fork();
 	if (!signal_child) {
-		close(signal_pipe[0]); sys(MX_SYS_SLEEP,2,0,0); kill(getppid(),SIGUSR1); _exit(0);
+		close(signal_pipe[0]); x_SLEEP(2,0,0); kill(getppid(),SIGUSR1); _exit(0);
 	}
 	if (signal_child<0) return 41;
 	close(signal_pipe[1]); caught=0; errno=0;
@@ -802,7 +881,7 @@ int main(int argc, char **argv)
 	if (sigaction(SIGUSR2,&action,0) || pipe(signal_pipe)) return 43;
 	signal_child=fork();
 	if (!signal_child) {
-		close(signal_pipe[0]); sys(MX_SYS_SLEEP,2,0,0); kill(getppid(),SIGUSR2); _exit(0);
+		close(signal_pipe[0]); x_SLEEP(2,0,0); kill(getppid(),SIGUSR2); _exit(0);
 	}
 	if (signal_child<0) return 44;
 	close(signal_pipe[1]); caught=0; errno=0;
@@ -817,7 +896,7 @@ int main(int argc, char **argv)
 	puts("ELF64 poll EINTR PASS");
 	if (sigaction(SIGUSR1,&action,0)) return 46;
 	signal_child=fork();
-	if (!signal_child) { sys(MX_SYS_SLEEP,2,0,0); kill(getppid(),SIGUSR1); _exit(0); }
+	if (!signal_child) { x_SLEEP(2,0,0); kill(getppid(),SIGUSR1); _exit(0); }
 	if (signal_child<0) return 47;
 	struct timespec request={5,0},remaining={0}; caught=0; errno=0;
 	if (nanosleep(&request,&remaining)!=-1 || errno!=EINTR || caught!=SIGUSR1 ||
@@ -828,53 +907,54 @@ int main(int argc, char **argv)
 	if (pipe(reuse_pipe)) return 32;
 	victim=fork();
 	if (!victim) {
-		long before=sys(MX_SYS_MONOTICKS,0,0,0);
-		while (sys(MX_SYS_MONOTICKS,0,0,0)-before<8) {}
+		long before=x_MONOTICKS(0,0,0);
+		while (x_MONOTICKS(0,0,0)-before<8) {}
 		struct pollfd pending={reuse_pipe[0],POLLIN,0};
 		poll(&pending,1,1000);
 		_exit(1);
 	}
 	if (victim<0) return 33;
-	start=sys(MX_SYS_MONOTICKS,0,0,0);
-	while (sys(MX_SYS_MONOTICKS,0,0,0)-start<20) {}
+	start=x_MONOTICKS(0,0,0);
+	while (x_MONOTICKS(0,0,0)-start<20) {}
 	if (kill(victim,SIGKILL) || waitpid(victim,&status,0)!=victim) return 34;
 	pid_t reused=fork();
 	if (!reused) {
 		struct mx_cpu_time cpu;
-		int clean=sys(MX_SYS_CPUTIME,(long)&cpu,0,0)==0 && !cpu.self_hi && cpu.self_lo<=2;
+		int clean=x_CPUTIME((long)&cpu,0,0)==0 && !cpu.self_hi && cpu.self_lo<=2;
 		struct pollfd fresh={reuse_pipe[0],POLLIN,0};
-		long before=sys(MX_SYS_MONOTICKS,0,0,0);
+		long before=x_MONOTICKS(0,0,0);
 		int rc=poll(&fresh,1,300);
-		long elapsed=sys(MX_SYS_MONOTICKS,0,0,0)-before;
+		long elapsed=x_MONOTICKS(0,0,0)-before;
 		_exit(clean && rc==0 && elapsed>=20 && elapsed<=45 ? 0 : 2);
 	}
 	if (reused<0 || waitpid(reused,&status,0)!=reused || status ||
 	    close(reuse_pipe[0]) || close(reuse_pipe[1])) return 35;
 	puts("ELF64 process slot reuse PASS");
 	int pt[2]; char ptn[16], tn[16];
-	if (sys(MX_SYS_PTYOPEN,(long)pt,(long)ptn,sizeof(ptn))) return 16;
-	if (sys(MX_SYS_TTYNAME,pt[1],(long)tn,sizeof(tn)) || strcmp(tn,ptn) ||
-	    sys(MX_SYS_ISATTY,pt[1],0,0)!=1) return 17;
+	if (x_PTYOPEN((long)pt,(long)ptn,sizeof(ptn))) return 16;
+	if (x_TTYNAME(pt[1],(long)tn,sizeof(tn)) || strcmp(tn,ptn) ||
+	    x_ISATTY(pt[1],0,0)!=1) return 17;
 	struct stat owner;
 	if (chmod(ptn,0622) || chown(ptn,0,5) || stat(ptn,&owner) || (owner.st_mode&07777)!=0622 || owner.st_gid!=5) return 23;
 	char pb[16];
-	if (sys(MX_SYS_WRITE,pt[0],(long)"abc",3)!=3 || sys(MX_SYS_READ,pt[1],(long)pb,3)!=3 ||
+	struct termios cooked,raw;
+	if (tcgetattr(pt[1],&cooked) || (cooked.c_lflag&(ICANON|ECHO|ISIG))!=(ICANON|ECHO|ISIG)) return 21;
+	raw=cooked; raw.c_lflag=0;
+	if (tcsetattr(pt[1],TCSANOW,&raw)) return 21;
+	if (x_WRITE(pt[0],(long)"abc",3)!=3 || x_READ(pt[1],(long)pb,3)!=3 ||
 	    memcmp(pb,"abc",3)) return 18;
-	if (sys(MX_SYS_WRITE,pt[1],(long)"def",3)!=3 || sys(MX_SYS_READ,pt[0],(long)pb,3)!=3 ||
+	if (x_WRITE(pt[1],(long)"def",3)!=3 || x_READ(pt[0],(long)pb,3)!=3 ||
 	    memcmp(pb,"def",3)) return 19;
-	if (sys(MX_SYS_FCTL,pt[1],4,64) || sys(MX_SYS_READ,pt[1],(long)pb,1)!=-EAGAIN) return 20;
-	unsigned t[6]={0};
-	long q1=sys(MX_SYS_TTYGET,pt[1],(long)t,0);
-	t[3]=1|2;
-	long q2=sys(MX_SYS_TTYSET,pt[1],(long)t,0);
-	long q3=sys(MX_SYS_WRITE,pt[0],(long)"ab\bcd",5);
-	long q4=sys(MX_SYS_WRITE,pt[0],(long)"\n",1);
-	long q5=sys(MX_SYS_READ,pt[1],(long)pb,10);
-	if (q1||q2||q3!=5||q4!=1||q5!=4||memcmp(pb,"acd\n",4)) return 22;
+	raw.c_iflag=0;
+	if (tcsetattr(pt[1],TCSANOW,&raw) || write(pt[0],"\n\x80",2)!=2 || read(pt[1],pb,10)!=4 || memcmp(pb,"\r\033[A",4)) return 75;
+	if (x_FCTL(pt[1],4,64) || x_READ(pt[1],(long)pb,1)!=-EAGAIN) return 20;
+	cooked.c_lflag=ICANON|ECHO;
+	if (tcsetattr(pt[1],TCSANOW,&cooked) || write(pt[0],"ab\bcd\nx\ny",9)!=9 ||
+	    read(pt[1],pb,10)!=4 || memcmp(pb,"acd\n",4) || read(pt[1],pb,10)!=2 || memcmp(pb,"x\n",2)) return 22;
 	close(pt[0]);
-	if (sys(MX_SYS_READ,pt[1],(long)pb,1)!=0) return 23;
+	if (read(pt[1],pb,1)!=1 || *pb!='y' || read(pt[1],pb,1)!=0) return 23;
 	close(pt[1]);
-	if (sys(MX_SYS_STAT,(long)ptn,(long)&status,0)!=-2) return 24;
+	if (x_STAT((long)ptn,(long)&status,0)!=-2) return 24;
 	int pair[2];
 	if (pipe(pair)) return 29;
 	struct pollfd pf={pair[0],POLLIN,0};
@@ -894,7 +974,7 @@ int main(int argc, char **argv)
 	    stat("/proc",&st) || !S_ISDIR(st.st_mode) || stat("/dev/pts",&st) || !S_ISDIR(st.st_mode) ||
 	    access("/proc",X_OK) || fcntl(f1,F_GETFD)!=FD_CLOEXEC) return 25;
 	if (write(f1,"abc",3)!=3 || ftruncate(f1,1) || ftruncate(f1,-1)!=-1 || errno!=EINVAL ||
-	    sys(MX_SYS_FTRUNCATE,f1,(unsigned long)-1,0)!=-EINVAL ||
+	    x_FTRUNCATE(f1,(unsigned long)-1,0)!=-EINVAL ||
 	    truncate(probe,-1)!=-1 || errno!=EINVAL || truncate(probe,3) || fstat(f1,&st) || st.st_size!=3) return 49;
 	struct timespec filetimes[2]={{12345,0},{12346,0}};
 	if (utimensat(AT_FDCWD,probe,filetimes,0) || stat(probe,&st) ||

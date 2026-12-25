@@ -23,6 +23,7 @@ CC=ROOT/'tools/amd64-cc.sh'
 ENV=dict(os.environ,CC=str(CC),HOSTCC='gcc',AR='ar',RANLIB='ranlib',PREFIX=str(PREFIX),
     YACC=str(PREFIX/'bin/yacc'),PORTS=str(PORTS),OUT=str(WORK/'bin'),SOURCE_DATE_EPOCH='0',LC_ALL='C',CFLAGS='-O2 -w -fcommon -fpermissive',
     CPPFLAGS=f'-I{PREFIX}/include',LDFLAGS=f'-L{PREFIX}/lib')
+REBUILDS=1
 locks={}
 
 def run(command,log,cwd=ROOT):
@@ -54,7 +55,7 @@ def source(name,sources):
         where=WORK/'src'/name
         patch=PORTS/(name+'.patch')
         mark=where.with_suffix('.stamp')
-        value=stamp(entry,file_hash(patch))
+        value=stamp(entry,file_hash(patch),file_hash(CC))
         if fresh(mark,value):
             return where
         archive=WORK/'archives'/Path(entry['url']).name
@@ -136,7 +137,7 @@ def package(name,entry,sources,url):
     notice.write_text('\n'.join((where/x).read_text(errors='replace') if not x.startswith('$PORTS/') else (PORTS/x[7:]).read_text()
         for x in entry.get('notice',origin.get('notice'))))
     command=[sys.executable,ROOT/'tools/cpkg.py','build','--name',name,'--version',entry.get('version',origin.get('version')),
-        '--revision',str(entry.get('revision',1)),'--license',entry.get('license',origin.get('license')),
+        '--revision',str(entry.get('revision',1)+REBUILDS),'--license',entry.get('license',origin.get('license')),
         '--description',entry['about'],'--deps',entry.get('deps','-'),'--binary',binary,'--notice',notice,'--output',WORK/'assets','--url',url]
     if entry.get('data'):
         command.append('--data')
@@ -147,7 +148,7 @@ def package(name,entry,sources,url):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--url',default='https://github.com/odxnoj-sh/xii-packages/releases/download/x86_64-1')
+    parser.add_argument('--url',default='https://github.com/odxnoj-sh/xii-packages/releases/download/x86_64-2')
     parser.add_argument('names',nargs='*')
     args=parser.parse_args()
     with (PORTS/'packages.toml').open('rb') as f:

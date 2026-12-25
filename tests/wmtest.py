@@ -103,6 +103,7 @@ def graphical(Guest, tmp, ram, save=None):
     with Guest(tmp, ram) as vm:
         vm.prompt()
         def resources():
+            vm.cmd('rm -rf /home/.lives')
             m = dict(line.split() for line in vm.cmd('mem').splitlines())
             f = dict(line.split() for line in vm.cmd('cat /kern/files').splitlines())
             return m['allocated'], f.get('open_files'), f.get('pipes'), len(vm.cmd('ls /proc').splitlines())
@@ -199,7 +200,7 @@ def graphical(Guest, tmp, ram, save=None):
         d.btn('right', True); time.sleep(.4)
         d.capture('wm-hidden-menu')
         d.btn('right', False); time.sleep(.3)
-        d.menu(590, 300, 5); time.sleep(.5)
+        d.menu(590, 300, 7); time.sleep(.5)
         assert title(d, 500, 25, True), 'restored window missing or inactive'
         d.menu(300, 25, 3); d.click(300, 250, 'right')
         assert d.ink(480, 22, 40, 20) == 0, 'deleted window still drawn'

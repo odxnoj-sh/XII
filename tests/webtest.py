@@ -280,6 +280,6 @@ if __name__ == '__main__':
         src = Path(t) / 'web.c'
         src.write_text(STUB)
         exe = Path(t) / 'webtest'
-        subprocess.run(['gcc', '-g', '-O1', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-builtin', '-DXII_AMD64', '-w',
+        subprocess.run(['gcc', '-g', '-O1', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-builtin', '-DXII_AMD64', '-I' + str(ROOT / 'tests/host'), '-w',
                         '-I' + str(ROOT), str(src), str(ROOT / 'user/rt.c'), '-o', str(exe)], check=True)
         subprocess.run([str(exe)], check=True, env={'ASAN_OPTIONS': 'detect_leaks=0', 'HOME': '/home/test'})

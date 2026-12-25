@@ -907,6 +907,12 @@ sha256 = "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23"
 version = "1.3.1"
 license = "Zlib"
 notice = ["LICENSE", "contrib/minizip/MiniZip64_info.txt"]
+prepare = '''
+CHOST=x86_64-elf ./configure --static
+make -j4 libz.a
+cp libz.a "$PREFIX/lib/"
+cp zlib.h zconf.h "$PREFIX/include/"
+'''
 
 [package.zip]
 source = "zlib"
@@ -1030,7 +1036,7 @@ needs = ["ncurses"]
 [package.nano]
 source = "nano"
 about = "Friendly text editor"
-test = ["nano note.txt", "hello from nano", "!", "^O", "\r", "^X", "hello from nano"]
+test = ["nano letter.txt; cat letter.txt", "hello from nano", "!", "^O", "\r", "^X", "hello from nano\\s"]
 build = '''
 ./configure --host=x86_64-elf --disable-nls --disable-libmagic --disable-speller --disable-extra ac_cv_lib_ncursesw_get_wch=yes gl_cv_func_glob=yes
 make -j4
@@ -1422,3 +1428,855 @@ source = "calweek"
 about = "Three-month calendar with Monday first"
 test = ["calweek", "[A-Z][a-z]+ 20\\d\\d"]
 compile = ["calweek.c"]
+
+[source.mg]
+url = "https://github.com/troglobit/mg/releases/download/v3.7/mg-3.7.tar.gz"
+sha256 = "05101360d2194392da0950e8b6f18d067d8af0fd2f572461ba4d4e7b4ccbb4c1"
+version = "3.7.0"
+license = "public-domain"
+notice = ["README.md"]
+needs = ["ncurses"]
+
+[package.mg]
+source = "mg"
+about = "Tiny Emacs"
+test = ["mg letter; cat letter", "hello from mg", "!", "^X", "^S", "y", "^X", "^C", "hello from mg\\s"]
+build = '''
+./configure --host=x86_64-elf --without-docs --without-tutorial CPPFLAGS="$CPPFLAGS -DMSG_NOSIGNAL=0"
+make -j4
+cp src/mg "$OUT/mg"
+'''
+
+[source.dash]
+url = "http://gondor.apana.org.au/~herbert/dash/files/dash-0.5.12.tar.gz"
+sha256 = "6a474ac46e8b0b32916c4c60df694c82058d3297d8b385b74508030ca4a8f28a"
+version = "0.5.12"
+license = "BSD-3-Clause"
+notice = ["COPYING"]
+
+[package.dash]
+source = "dash"
+about = "Small and fast POSIX shell"
+test = ["dash -c 'i=0; while [ $i -lt 3 ]; do i=$((i+1)); echo turn $i; done'", "turn 3"]
+build = '''
+./configure --host=x86_64-elf CC_FOR_BUILD="$HOSTCC"
+make -j4
+cp src/dash "$OUT/dash"
+'''
+
+[source.samurai]
+url = "https://github.com/michaelforney/samurai/releases/download/1.2/samurai-1.2.tar.gz"
+sha256 = "3b8cf51548dfc49b7efe035e191ff5e1963ebc4fe8f6064a5eefc5343eaf78a5"
+version = "1.2.0"
+license = "Apache-2.0"
+notice = ["LICENSE"]
+prepare = "sed -i 's/reallocarray/growarray/g; s/warn(/complain(/g' *.c *.h"
+
+[package.samu]
+source = "samurai"
+about = "Build tool that reads ninja files"
+test = ["printf 'rule up\\n command = tr a-z A-Z < $in > $out\\nbuild b: up a\\n' > build.ninja; echo built > a; samu; cat b", "BUILT"]
+compile = ["*.c"]
+
+[source.m4]
+url = "https://ftp.gnu.org/gnu/m4/m4-1.4.19.tar.xz"
+sha256 = "63aede5c6d33b6d9b13511cd0be2cac046f2e70fd0a07aa9573a04a82783af96"
+version = "1.4.19"
+license = "GPL-3.0"
+notice = ["COPYING"]
+prepare = '''
+mkdir host && cd host
+CC="$HOSTCC" CFLAGS=-O1 CPPFLAGS= LDFLAGS= ../configure --disable-nls
+make -j4
+cp src/m4 "$PREFIX/bin/m4"
+cd .. && rm -rf host
+'''
+
+[package.m4]
+source = "m4"
+about = "Macro processor"
+test = ["echo 'define(x,6)eval(x*7)' | m4", "42"]
+build = '''
+for name in "int freading" "size_t freadahead" "size_t __fpending" "int fpurge"; do
+    file=${name#* }
+    printf '#include <config.h>\n#include <stdio.h>\n%s(FILE *f) { (void)f; return 0; }\n' "$name" >lib/${file#__}.c
+done
+./configure --host=x86_64-elf --disable-nls --disable-threads gl_cv_func_fflush_stdin=yes gl_cv_func_fclose_stdin=yes gl_cv_func_posix_spawn_works=yes gl_cv_func_posix_spawn_secure_exec=yes gl_cv_func_posix_spawnp_secure_exec=yes ac_cv_func_posix_spawn_file_actions_addchdir_np=yes
+make -C lib -j4
+make -C src -j4
+cp src/m4 "$OUT/m4"
+'''
+
+[source.flex]
+url = "https://github.com/westes/flex/releases/download/v2.6.4/flex-2.6.4.tar.gz"
+sha256 = "e87aae032bf07c26f85ac0ed3250998c37621d95f8bd748b31f15b33c45ee995"
+version = "2.6.4"
+license = "BSD-2-Clause"
+notice = ["COPYING"]
+needs = ["m4"]
+prepare = '''
+mkdir host && cd host
+CC="$HOSTCC" CFLAGS="-O1 -D_GNU_SOURCE" CPPFLAGS= LDFLAGS= M4="$PREFIX/bin/m4" ../configure --disable-nls --disable-shared
+make -C src -j4 flex
+cp src/flex "$PREFIX/bin/flex"
+cd .. && rm -rf host
+'''
+
+[package.flex]
+source = "flex"
+about = "Generate scanners from patterns"
+deps = "m4>=1.4.19"
+test = ["printf '%%%%\\n[0-9]+ printf(\"<%%s>\",yytext);\\n%%%%\\nint yywrap(void){return 1;}\\nint main(void){return yylex();}\\n' > n.l; flex n.l; kcc lex.yy.c -o n; echo a42b | ./n", "a<42>b"]
+build = '''
+./configure --host=x86_64-elf --disable-nls --disable-shared --disable-bootstrap M4="$PREFIX/bin/m4" ac_cv_func_malloc_0_nonnull=yes ac_cv_func_realloc_0_nonnull=yes
+sed -i 's:^#define M4 .*:#define M4 "/usr/local/bin/m4":' src/config.h
+make -C src -j4 flex
+cp src/flex "$OUT/flex"
+'''
+
+[package.yacc]
+source = "byacc"
+about = "Generate parsers from grammars"
+test = ["printf '%%token A\\n%%%%\\ns: A;\\n' > g.y; yacc g.y; grep -c yyparse y.tab.c", "^[1-9]"]
+build = '''
+rm -rf host
+./configure --host=x86_64-elf
+make -j4
+cp yacc "$OUT/yacc"
+'''
+
+[source.nasm]
+url = "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz"
+sha256 = "1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148"
+version = "2.16.3"
+license = "BSD-2-Clause"
+notice = ["LICENSE"]
+prepare = '''
+./configure --host=x86_64-elf CFLAGS="-O2 -w -fcommon"
+make -j4 nasm ndisasm
+'''
+
+[package.nasm]
+source = "nasm"
+about = "Assembler for x86"
+test = ["echo 'mov eax,42' > a.s; nasm -f bin a.s -o a.bin; od -An -tx1 a.bin", "66 +b8 +2a +00 +00 +00"]
+build = 'cp nasm "$OUT/nasm"'
+[package.ndisasm]
+source = "nasm"
+about = "Disassembler for x86"
+test = ["printf '\\270\\052\\0\\0\\0' > a.bin; ndisasm -b 32 a.bin", "mov eax,0x2a"]
+build = 'cp ndisasm "$OUT/ndisasm"'
+
+[source.sic]
+url = "https://dl.suckless.org/tools/sic-1.3.tar.gz"
+sha256 = "30478fab3ebc75f2eb5d08cbb5b2fedcaf489116e75a2dd7197e3e9c733d65d2"
+version = "1.3.0"
+license = "MIT"
+notice = ["LICENSE"]
+prepare = "cp config.def.h config.h"
+
+[package.sic]
+source = "sic"
+about = "Simple IRC client"
+test = ["sic -v", "sic-1.3"]
+compile = ["sic.c"]
+flags = ['-DVERSION="1.3"']
+
+[source.ii]
+url = "https://dl.suckless.org/tools/ii-2.0.tar.gz"
+sha256 = "4f67afcd208c07939b88aadbf21497a702ad0a07f9b5a6ce861f9f39ffe5425b"
+version = "2.0.0"
+license = "MIT"
+notice = ["LICENSE"]
+
+[package.ii]
+source = "ii"
+about = "IRC client made of files and FIFOs"
+test = ["ii", "usage: ii|ii: "]
+compile = ["ii.c", "strlcpy.c"]
+flags = ['-DVERSION="2.0"', "-DAI_NUMERICSERV=0"]
+
+[source.xxhash]
+url = "https://codeload.github.com/Cyan4973/xxHash/tar.gz/refs/tags/v0.8.3"
+sha256 = "aae608dfe8213dfd05d909a57718ef82f30722c392344583d3f39050c7f29a80"
+version = "0.8.3"
+license = "GPL-2.0"
+notice = ["cli/COPYING", "LICENSE"]
+
+[package.xxhsum]
+source = "xxhash"
+about = "Very fast checksums"
+test = ["echo hello | xxhsum -H64", "[0-9a-f]{16}  stdin"]
+compile = ["xxhash.c", "cli/xsum_arch.c", "cli/xsum_bench.c", "cli/xsum_os_specific.c", "cli/xsum_output.c", "cli/xsum_sanity_check.c", "cli/xxhsum.c"]
+flags = ["-I.", "-Icli"]
+
+[source.brotli]
+url = "https://codeload.github.com/google/brotli/tar.gz/refs/tags/v1.1.0"
+sha256 = "e720a6ca29428b803f4ad165371771f5398faba397edf6778837a18599ea13ff"
+version = "1.1.0"
+license = "MIT"
+notice = ["LICENSE"]
+
+[package.brotli]
+source = "brotli"
+about = "Compression used on the web"
+test = ["echo hello | brotli | brotli -d", "hello"]
+compile = ["c/common/*.c", "c/dec/*.c", "c/enc/*.c", "c/tools/brotli.c"]
+flags = ["-Ic/include"]
+
+[source.lolcat]
+url = "https://codeload.github.com/jaseg/lolcat/tar.gz/refs/tags/v1.5"
+sha256 = "2af79bed90e0bda52ae500d16e7e7022037fad10c487c317e7f0ff17ec4b14f5"
+version = "1.5.0"
+license = "WTFPL"
+notice = ["LICENSE"]
+
+[package.lolcat]
+source = "lolcat"
+about = "Rainbow text"
+test = ["echo hello | lolcat -f", "hello"]
+compile = ["lolcat.c"]
+
+[source.lavat]
+url = "https://codeload.github.com/AngelJumbo/lavat/tar.gz/refs/tags/v2.2.0"
+sha256 = "e8ccda9798270838244bf60497062507cae75b6ab9fb198c54b5a005bea8b87f"
+version = "2.2.0"
+license = "MIT"
+notice = ["LICENSE"]
+prepare = "sed -i 's/tb_init();/setenv(\"TERM\", \"xterm\", 1); tb_init();/' lavat.c"
+
+[package.lavat]
+source = "lavat"
+about = "Lava lamp in the terminal"
+test = ["lavat -c red -R 1", "", "!", "q", "exit-0"]
+compile = ["lavat.c"]
+
+[source.fdupes]
+url = "https://codeload.github.com/adrianlopezroche/fdupes/tar.gz/refs/tags/v1.6.1"
+sha256 = "9d6b6fdb0b8419815b4df3bdfd0aebc135b8276c90bbbe78ebe6af0b88ba49ea"
+version = "1.6.1"
+license = "MIT"
+notice = ["README"]
+
+[package.fdupes]
+source = "fdupes"
+about = "Find duplicate files"
+test = ["mkdir d; echo a > d/x; echo a > d/y; echo b > d/z; fdupes d", "d/[xy]\\nd/[xy]\\n"]
+compile = ["fdupes.c", "md5/md5.c"]
+flags = ['-DVERSION="1.6.1"', "-DHAVE_GETOPT_H"]
+
+[source.pwgen]
+url = "http://deb.debian.org/debian/pool/main/p/pwgen/pwgen_2.08.orig.tar.gz"
+sha256 = "dab03dd30ad5a58e578c5581241a6e87e184a18eb2c3b2e0fffa8a9cf105c97b"
+version = "2.8.0"
+license = "GPL-2.0"
+notice = ["debian/copyright"]
+
+[package.pwgen]
+source = "pwgen"
+about = "Make passwords"
+test = ["pwgen -s 12 1 | wc -c", "13"]
+compile = ["pw_phonemes.c", "pw_rand.c", "pwgen.c", "randnum.c", "sha1.c", "sha1num.c"]
+flags = ["-DHAVE_GETOPT_LONG", "-DHAVE_GETOPT_H", "-DHAVE_STDLIB_H", "-DHAVE_UNISTD_H"]
+
+[source.jo]
+url = "https://github.com/jpmens/jo/releases/download/1.9/jo-1.9.tar.gz"
+sha256 = "0195cd6f2a41103c21544e99cd9517b0bce2d2dc8cde31a34867977f8a19c79f"
+version = "1.9.0"
+license = "GPL-2.0"
+notice = ["COPYING"]
+
+[package.jo]
+source = "jo"
+about = "Make JSON from the shell"
+test = ["jo name=xii n=12", "\\{\"name\":\"xii\",\"n\":12\\}"]
+compile = ["base64.c", "jo.c", "json.c"]
+flags = ['-DPACKAGE_VERSION="1.9"']
+
+[source.md4c]
+url = "https://codeload.github.com/mity/md4c/tar.gz/refs/tags/release-0.5.2"
+sha256 = "55d0111d48fb11883aaee91465e642b8b640775a4d6993c2d0e7a8092758ef21"
+version = "0.5.2"
+license = "MIT"
+notice = ["LICENSE.md"]
+
+[package.md2html]
+source = "md4c"
+about = "Turn Markdown into HTML"
+test = ["echo '# Hi *you*' | md2html", "<h1>Hi <em>you</em></h1>"]
+compile = ["md2html/*.c", "src/*.c"]
+flags = ["-Isrc", "-DMD_VERSION_MAJOR=0", "-DMD_VERSION_MINOR=5", "-DMD_VERSION_RELEASE=2"]
+
+[source.moreutils]
+url = "http://deb.debian.org/debian/pool/main/m/moreutils/moreutils_0.69.orig.tar.xz"
+sha256 = "2170c46219ce8d6f17702321534769dfbfece52148a78cd12ea73b5d3a72ff7c"
+version = "0.69.0"
+license = "GPL-2.0"
+notice = ["COPYING"]
+
+[package.pee]
+source = "moreutils"
+about = "Send one input to several commands"
+test = ["echo hi | pee cat 'tr a-z A-Z'", "hi\\n|HI\\n"]
+compile = ["pee.c"]
+flags = ["-include", "signal.h"]
+[package.ifne]
+source = "moreutils"
+about = "Run a command only if there is input"
+test = ["echo hi | ifne tr a-z A-Z", "HI"]
+compile = ["ifne.c"]
+[package.isutf8]
+source = "moreutils"
+about = "Check that files are valid UTF-8"
+test = ["printf '\\377' > f; isutf8 f", "line 1"]
+compile = ["is_utf8/main.c", "is_utf8/is_utf8.c"]
+
+[source.dos2unix]
+url = "http://deb.debian.org/debian/pool/main/d/dos2unix/dos2unix_7.5.2.orig.tar.gz"
+sha256 = "264742446608442eb48f96c20af6da303cb3a92b364e72cb7e24f88239c4bf3a"
+version = "7.5.2"
+license = "BSD-2-Clause"
+notice = ["COPYING.txt"]
+flags = ['-DVER_REVISION="7.5.2"', '-DVER_DATE="2024-01-22"', "-DD2U_UNICODE"]
+
+[package.dos2unix]
+source = "dos2unix"
+about = "Turn DOS line ends into Unix ones"
+test = ["printf 'a\\r\\n' > f; dos2unix f; wc -c < f", "\\b2\\b"]
+compile = ["dos2unix.c", "querycp.c", "common.c"]
+[package.unix2dos]
+source = "dos2unix"
+about = "Turn Unix line ends into DOS ones"
+test = ["printf 'a\\n' > f; unix2dos f; wc -c < f", "\\b3\\b"]
+compile = ["unix2dos.c", "querycp.c", "common.c"]
+
+[source.catimg]
+url = "https://codeload.github.com/posva/catimg/tar.gz/refs/tags/2.7.0"
+sha256 = "3a6450316ff62fb07c3facb47ea208bf98f62abd02783e88c56f2a6508035139"
+version = "2.7.0"
+license = "MIT"
+notice = ["LICENSE"]
+
+[package.catimg]
+source = "catimg"
+about = "Show pictures in the terminal"
+test = ["catimg -h", "Usage: catimg"]
+compile = ["src/*.c"]
+
+[source.bvi]
+url = "https://downloads.sourceforge.net/bvi/bvi-1.4.2.src.tar.gz"
+sha256 = "4bba16c2b496963a9b939336c0abcc8d488664492080ae43a86da18cf4ce94f2"
+version = "1.4.2"
+license = "GPL-3.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.bvi]
+source = "bvi"
+about = "Edit binary files with the keys of vi"
+test = ["bvi /etc/group", "", "!", ":q\r", "72 6F 6F 74"]
+build = '''
+sed -i 's/extern[[:space:]]*int[[:space:]]*errno;//' *.c
+./configure --host=x86_64-elf --with-ncurses="$PREFIX" ac_cv_func_malloc_0_nonnull=yes ac_cv_func_realloc_0_nonnull=yes ac_cv_func_memcmp_working=yes
+make -j4 bvi
+cp bvi "$OUT/bvi"
+'''
+
+[source.dialog]
+url = "https://invisible-island.net/archives/dialog/dialog-1.3-20240619.tgz"
+sha256 = "5d8c4318963db3fd383525340276e0e05ee3dea9a6686c20779f5433b199547d"
+version = "1.3.20240619"
+license = "LGPL-2.1"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.dialog]
+source = "dialog"
+about = "Dialog boxes for shell scripts"
+test = ["dialog --yesno 'Go on?' 7 30", "", "!", "\r", "Go on.*exit-0"]
+build = '''
+./configure --host=x86_64-elf --with-ncursesw --disable-nls --with-curses-dir="$PREFIX"
+make -j4 dialog
+cp dialog "$OUT/dialog"
+'''
+
+[source.sc]
+url = "http://deb.debian.org/debian/pool/main/s/sc/sc_7.16.orig.tar.gz"
+sha256 = "e541f98bcf78ded2de2ce336abda9705a24b6ce67fc82806107880bf6504642a"
+version = "7.16.0"
+license = "public-domain"
+notice = ["README"]
+needs = ["ncurses", "byacc"]
+
+[package.sc]
+source = "sc"
+about = "Spreadsheet"
+test = ["sc", "", "=6*7+0.5\r", "!", "q", "n", "42\\.50"]
+build = '''
+make CC="$CC" YACC="$YACC" CFLAGS="$CFLAGS $CPPFLAGS $LDFLAGS -DSYSV3 -DREGCOMP" LIB="-lncurses" sc
+cp sc "$OUT/sc"
+'''
+
+[source.units]
+url = "https://ftp.gnu.org/gnu/units/units-2.23.tar.gz"
+sha256 = "d957b451245925c9e614c4513397449630eaf92bd62b8495ba09bbe351a17370"
+version = "2.23.0"
+license = "GPL-3.0"
+notice = ["COPYING"]
+
+[package.units]
+source = "units"
+about = "Convert between units"
+test = ["units -t '1 mile' km", "1\\.609344"]
+compile = ["units.c", "getopt.c", "getopt1.c", "parse.tab.c", "strfunc.c"]
+flags = ['-DUNITSFILE="/usr/share/units/definitions.units"', '-DLOCALEMAP="/usr/share/units/locale_map.txt"', '-DDATADIR="/usr/share/units"', "-DSUPPORT_UTF8"]
+files = {"/usr/share/units/definitions.units" = "definitions.units", "/usr/share/units/currency.units" = "currency.units", "/usr/share/units/cpi.units" = "cpi.units", "/usr/share/units/elements.units" = "elements.units"}
+
+[source.rogue]
+url = "https://codeload.github.com/Davidslv/rogue/tar.gz/f4653c2a2ee6981a73abe9dfda055134285e1e79"
+sha256 = "051aef6d61affb3b6120f1bf7059eeab9d60db461b989a08fb60ec150cd1dfd1"
+version = "5.4.4"
+license = "BSD-3-Clause"
+notice = ["LICENSE.TXT"]
+needs = ["ncurses"]
+
+[package.rogue]
+source = "rogue"
+about = "Exploring the Dungeons of Doom, the first one"
+test = ["rogue", "", "!", "Q", "y", "\n", "Level: 1.*Gold: 0.*Hp: 12"]
+build = '''
+sed -i 's/curscr->_cury = oy;/wmove(curscr, oy, ox);/; /curscr->_curx = ox;/d' main.c
+./configure --host=x86_64-elf --with-ncurses --disable-scorefile
+make -j4
+cp rogue "$OUT/rogue"
+'''
+
+[source.gifsicle]
+url = "https://www.lcdf.org/gifsicle/gifsicle-1.95.tar.gz"
+sha256 = "b2711647009fd2a13130f3be160532ed46538e762bfc0f020dea50618a7dc950"
+version = "1.95.0"
+license = "GPL-2.0"
+notice = ["COPYING"]
+
+[package.gifsicle]
+source = "gifsicle"
+about = "Edit and shrink GIF pictures"
+test = ["gifsicle --version", "LCDF Gifsicle 1.95"]
+build = '''
+./configure --host=x86_64-elf --disable-gifview --disable-gifdiff --disable-threads
+make -j4 -C src gifsicle
+cp src/gifsicle "$OUT/gifsicle"
+'''
+
+[source.cdecl]
+url = "https://www.ibiblio.org/pub/linux/devel/lang/c/cdecl-2.5.tar.gz"
+sha256 = "b74caef08407a2195d6f1facf103e5af29253f67d599486164241b14ee42a936"
+version = "2.5.0"
+license = "public-domain"
+notice = ["README"]
+needs = ["byacc", "flex"]
+prepare = '''
+sed -i 's/restrict\b/limit/g; /^ *int getopt(/d' cdecl.c
+"$YACC" -d cdgram.y && cp y.tab.c cdgram.c
+"$PREFIX/bin/flex" -t cdlex.l >cdlex.c
+'''
+
+[package.cdecl]
+source = "cdecl"
+about = "Explain C declarations in English"
+test = ["echo 'explain char *(*f)(int)' | cdecl", "f as pointer to function \\(int\\) returning pointer to char"]
+compile = ["cdecl.c"]
+flags = ["-std=gnu89", "-DUSG"]
+
+[source.bwbasic]
+url = "http://deb.debian.org/debian/pool/main/b/bwbasic/bwbasic_2.20pl2.orig.tar.gz"
+sha256 = "3aad826d54751180932443da577e3d44cf09b1ad34016700132e1c93477583b4"
+version = "2.20.2"
+license = "GPL-2.0"
+notice = ["COPYING"]
+prepare = "sed -i 's/^FILE \\*errfdevice = stderr;/FILE *errfdevice;/; s/^   errfdevice = stdout;/   errfdevice = stdout;/' bwbasic.c"
+
+[package.basic]
+source = "bwbasic"
+about = "BASIC with line numbers"
+test = ["printf '10 for i=1 to 3\\n20 print i*14\\n30 next i\\n40 quit\\n' > a.bas; basic a.bas", "14\\s+28\\s+42"]
+compile = ["bwb*.c", "bwx_tty.c"]
+flags = ["-DUNIX_CMDS=TRUE"]
+
+[source.ttysolitaire]
+url = "https://codeload.github.com/mpereira/tty-solitaire/tar.gz/refs/tags/v1.3.1"
+sha256 = "f2b80c8d5317e67db43c1dbf3b0f5f3dfea5e826c18744562615f1b1536ae433"
+version = "1.3.1"
+license = "MIT"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+
+[package.solitaire]
+source = "ttysolitaire"
+about = "Solitaire with the cards drawn in text"
+test = ["solitaire", " ", "!", "q", "exit-0"]
+compile = ["src/*.c"]
+flags = ['-DVERSION="1.3.1"']
+libs = ["-lncurses"]
+
+[source.nms]
+url = "https://codeload.github.com/bartobri/no-more-secrets/tar.gz/refs/tags/v1.0.1"
+sha256 = "4422e59bb3cf62bca3c73d1fdae771b83aab686cd044f73fe14b1b9c2af1cb1b"
+version = "1.0.1"
+license = "GPL-3.0"
+notice = ["LICENSE"]
+prepare = """
+sed -i 's/stdin = freopen/freopen/' src/nmstermio.c
+sed -i 's/r = ioctl(.*FIONREAD, &input_len)/input_len = 65536/; s/r = read(STDIN_FILENO, \\*dest/input_len = &/' src/input.c
+sed -i 's/clearScr = 0/clearScr = 1/' src/nmstermio.c
+"""
+
+[package.nms]
+source = "nms"
+about = "Decrypt text the way the film Sneakers does"
+test = ["echo too many secrets | nms -a", "", "", "", "", "!", "q", "too many secrets"]
+compile = ["src/nms.c", "src/nmscharset.c", "src/nmseffect.c", "src/nmstermio.c", "src/input.c", "src/error.c"]
+
+[source.sfeed]
+url = "https://codemadness.org/releases/sfeed/sfeed-2.1.tar.gz"
+sha256 = "dd54c9b3ff8c47a67ceae64b8cd62b064ebbf2f11715386d89603ecd276e3705"
+version = "2.1.0"
+license = "ISC"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+
+[package.sfeed]
+source = "sfeed"
+about = "Turn RSS and Atom feeds into lines of text"
+test = ["echo '<rss><channel><item><title>Hello</title></item></channel></rss>' | sfeed", "\\tHello\\t"]
+compile = ["sfeed.c", "util.c", "xml.c"]
+[package.sfeed-curses]
+source = "sfeed"
+about = "Read RSS and Atom feeds"
+deps = "sfeed>=2.1.0"
+test = ["printf '0\\tHello feed\\thttp://x/\\n' > a; sfeed-curses a", "", "!", "q", "Hello feed"]
+compile = ["sfeed_curses.c", "util.c"]
+flags = ["-include", "curses.h", "-include", "term.h", "-Derr=sfeed_err", "-Derrx=sfeed_errx"]
+libs = ["-lncurses"]
+
+[source.bearssl]
+url = "https://bearssl.org/bearssl-0.6.tar.gz"
+sha256 = "6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14"
+version = "0.6.0"
+license = "MIT"
+notice = ["LICENSE.txt"]
+prepare = '''
+mkdir objects
+find src -name '*.c' | xargs -P 4 -I{} sh -c '$CC -Os -w -Iinc -Isrc -DBR_USE_UNIX_TIME=1 -DBR_USE_GETENTROPY=1 -DBR_USE_URANDOM=0 -c {} -o objects/$(basename {} .c).o'
+rm -f "$PREFIX/lib/libbearssl.a"
+ar rcs "$PREFIX/lib/libbearssl.a" objects/*.o
+cp inc/*.h "$PREFIX/include/"
+'''
+
+[source.cacert]
+url = "https://curl.se/ca/cacert-2024-11-26.pem"
+sha256 = "bb1782d281fe60d4a2dcf41bc229abe3e46c280212597d4abcc25bddf667739b"
+single = "cacert"
+version = "2024.11.26"
+license = "MPL-2.0"
+notice = ["$PORTS/cacert.txt"]
+
+[package.cacert]
+source = "cacert"
+about = "Root certificates for programs that want PEM"
+test = ["grep -c BEGIN /usr/local/share/cacert", "^1\\d\\d"]
+data = true
+build = 'cp cacert "$OUT/cacert"'
+
+[source.curl]
+url = "https://curl.se/download/curl-8.11.1.tar.xz"
+sha256 = "c7ca7db48b0909743eaef34250da02c19bc61d4f1dcedd6603f109409536ab56"
+version = "8.11.1"
+license = "curl"
+notice = ["COPYING"]
+needs = ["bearssl", "zlib"]
+prepare = '''
+./configure --host=x86_64-elf --disable-shared --with-bearssl="$PREFIX" --with-zlib="$PREFIX" --without-libpsl --without-brotli --without-zstd --without-nghttp2 \
+    --without-libidn2 --without-librtmp --with-ca-bundle=/usr/local/share/cacert --disable-ipv6 --disable-threaded-resolver --disable-unix-sockets --disable-socketpair \
+    --disable-ldap --disable-rtsp --disable-smtp --disable-pop3 --disable-imap --disable-smb --disable-mqtt --disable-docs --disable-manual CPPFLAGS="$CPPFLAGS -I$PORTS/include"
+make -j4
+cp lib/.libs/libcurl.a "$PREFIX/lib/"
+mkdir -p "$PREFIX/include/curl"
+cp include/curl/*.h "$PREFIX/include/curl/"
+'''
+
+[package.curl]
+source = "curl"
+about = "Transfer files over HTTPS, FTP and gopher"
+deps = "cacert>=2024.11.26"
+test = ["cat /etc/group > g; curl -s file://$PWD/g; curl -V", "root.*curl 8.11.1.*BearSSL"]
+build = 'cp src/curl "$OUT/curl"'
+
+[source.git]
+url = "https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.47.1.tar.xz"
+sha256 = "f3d8f9bb23ae392374e91cd9d395970dabc5b9c5ee72f39884613cd84a6ed310"
+version = "2.47.1"
+license = "GPL-2.0"
+notice = ["COPYING"]
+needs = ["curl", "zlib"]
+prepare = '''
+cat >config.mak <<END
+prefix = /usr/local
+gitexecdir = /usr/local/bin
+CFLAGS = -O2 -w -DAI_CANONNAME=0 -I$PREFIX/include -I$PORTS/include
+LDFLAGS = -L$PREFIX/lib
+CURL_LDFLAGS = -lcurl -lbearssl -lz
+NO_OPENSSL = 1
+NO_GECOS_IN_PWENT = 1
+NO_EXPAT = 1
+NO_PERL = 1
+NO_PYTHON = 1
+NO_TCLTK = 1
+NO_GETTEXT = 1
+NO_ICONV = 1
+NO_PTHREADS = 1
+NO_UNIX_SOCKETS = 1
+NO_REGEX = 1
+NO_MMAP = 1
+CSPRNG_METHOD = getentropy
+DEFAULT_PAGER = less
+DEFAULT_EDITOR = apex
+END
+sed -i 's/warning(_("templates not found in %s"), template_dir);/;/' setup.c
+sed -i "s/^\(int cmd_credential_cache[a-z_]*(.*\)const char \*prefix)/\1const char *prefix, struct repository *repo)/" builtin/credential-cache*.c
+sed -i "s/strbuf_addstr(&cmd, prog);/strbuf_addstr(\&cmd, prog); if (protocol != PROTO_SSH \&\& !strncmp(prog, \"git-\", 4)) cmd.buf[3] = ' ';/" connect.c
+make -j4 uname_S=XII CC="$CC" AR=ar git git-remote-http
+'''
+
+[package.git]
+source = "git"
+about = "Version control"
+deps = "git-remote-https>=2.47.1,less>=668.0.0"
+test = ["git init -q r; cd r; git config user.name me; git config user.email me@xii; echo one > a; git add a; git commit -qm first; echo two >> a; git diff | cat; git commit -qam second; git log --oneline | cat; git fsck; cd ..; git clone -q r s; cat s/a", "\\+two.*second.*first.*one\\ntwo"]
+build = 'cp git "$OUT/git"'
+[package.git-remote-https]
+source = "git"
+about = "Lets git clone and push over HTTPS"
+deps = "cacert>=2024.11.26"
+test = ["git-remote-https", "usage: git remote-curl"]
+build = 'cp git-remote-http "$OUT/git-remote-https"'
+
+[source.bash]
+url = "https://ftp.gnu.org/gnu/bash/bash-5.2.37.tar.gz"
+sha256 = "9599b22ecd1d5787ad7d3b7bf0c59f312b3396d1e281175dd1f8a4014da621ff"
+version = "5.2.37"
+license = "GPL-3.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.bash]
+source = "bash"
+about = "The GNU shell"
+test = ["bash -c 'a=(one two three); [[ ${a[2]} == t* ]] && echo ${a[2]^^} ${#a[@]}'", "THREE 3"]
+build = '''
+sed -i "s/tcflow (.*);/0;/" lib/readline/rltty.c
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --without-bash-malloc --disable-nls --disable-net-redirections --with-curses CPPFLAGS="$CPPFLAGS -DVEOL=VEOF -DTCOON=1 -DTCOOFF=0" \
+    bash_cv_job_control_missing=present bash_cv_sys_named_pipes=present bash_cv_func_sigsetjmp=present bash_cv_termcap_lib=libncurses \
+    bash_cv_func_strcoll_broken=no bash_cv_getcwd_malloc=yes bash_cv_dup2_broken=no bash_cv_pgrp_pipe=no bash_cv_unusable_rtsigs=yes \
+    CC_FOR_BUILD="$HOSTCC" CFLAGS_FOR_BUILD="-O1 -w -std=gnu89"
+make -j4
+cp bash "$OUT/bash"
+'''
+
+[source.vim]
+url = "https://codeload.github.com/vim/vim/tar.gz/refs/tags/v9.1.0900"
+sha256 = "30efb714ed82c5d7a1491f3e4aac6487d2c493d33c834d7ef043e6f45176772e"
+version = "9.1.900"
+license = "Vim"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+
+[package.vim]
+source = "vim"
+about = "Vi improved"
+test = ["vim letter; cat letter", "", "ihello from vim", "!", "\u001b", ":wq\r", "hello from vim\\s"]
+build = '''
+cd src
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --with-features=normal --with-tlib=ncurses --with-compiledby=XII --without-x --disable-gui --disable-nls --disable-gpm --disable-acl \
+    --disable-netbeans --disable-channel --disable-selinux --disable-libsodium --disable-canberra --disable-icon-cache-update --disable-desktop-database-update \
+    vim_cv_toupper_broken=no vim_cv_terminfo=yes vim_cv_tgetent=zero vim_cv_getcwd_broken=no vim_cv_stat_ignores_slash=yes vim_cv_memmove_handles_overlap=yes \
+    vim_cv_timer_create=no vim_cv_timer_create_with_lrt=no vim_cv_uname_r_output= vim_cv_uname_output=XII vim_cv_uname_m_output=x86_64
+make -j4 vim
+cp vim "$OUT/vim"
+'''
+
+[source.micropython]
+url = "https://micropython.org/resources/source/micropython-1.24.1.tar.xz"
+sha256 = "5d624a0b23389134d963b204601db9bc4ca57bfb615d13f13592bc2b5b494c03"
+version = "1.24.1"
+license = "MIT"
+notice = ["LICENSE"]
+prepare = '''
+for dir in lib/*; do case $dir in lib/uzlib|lib/re1.5|lib/libm*|lib/littlefs|lib/oofatfs|lib/micropython-lib|lib/crypto-algorithms) ;; *) rm -rf "$dir";; esac; done
+rm -rf docs tests
+sed -i 's/"linux"/"xii"/' ports/unix/mpconfigport.h
+sed -i "/C(\(SOCK_RAW\|MSG_DONTROUTE\|MSG_DONTWAIT\|SO_BROADCAST\|SO_LINGER\)),/d" ports/unix/modsocket.c
+'''
+
+[package.python]
+source = "micropython"
+about = "MicroPython, a small Python 3"
+test = ["echo 'print(sorted({x*x%7 for x in range(9)}), 2**70)' > a.py; python a.py", "\\[0, 1, 2, 4\\] 1180591620717411303424"]
+build = '''
+cd ports/unix
+make -j4 CC="$CC" LD="$CC" SIZE=true STRIP=true CROSS_COMPILE= MICROPY_PY_THREAD=0 MICROPY_PY_FFI=0 MICROPY_PY_SSL=0 MICROPY_PY_BTREE=0 MICROPY_PY_BLUETOOTH=0 FROZEN_MANIFEST= \
+    CFLAGS_EXTRA="-w -include sys/time.h -DSO_RCVTIMEO=20 -DSO_SNDTIMEO=21 -DAI_NUMERICSERV=0 -DMICROPY_PY_OS_STATVFS=0" LDFLAGS_EXTRA=-lm LDFLAGS_ARCH=
+cp build-standard/micropython "$OUT/python"
+'''
+
+[source.janet]
+url = "https://codeload.github.com/janet-lang/janet/tar.gz/refs/tags/v1.37.1"
+sha256 = "85a87115fb7b59a3fb4dab7d291627ce109eecdcf84b403ec8787ef54082519f"
+version = "1.37.1"
+license = "MIT"
+notice = ["LICENSE"]
+prepare = '''
+sed -i 's:/\* \(#define JANET_\(NO_NET\|NO_EV\|NO_DYNAMIC_MODULES\|NO_FFI\|NO_FFI_JIT\|SINGLE_THREADED\)\) \*/:\1:' src/conf/janetconf.h
+make -j4 CC="$HOSTCC" CFLAGS=-O1 CPPFLAGS= LDFLAGS= build/c/janet.c
+'''
+
+[package.janet]
+source = "janet"
+about = "Small Lisp with a big library"
+test = ["janet -e '(print (string/join (map string (range 40 43)) \"-\"))'", "40-41-42"]
+compile = ["build/c/janet.c", "src/mainclient/shell.c"]
+flags = ["-Isrc/include", "-Isrc/conf"]
+
+[source.brogue]
+url = "https://codeload.github.com/tmewett/BrogueCE/tar.gz/refs/tags/v1.14.1"
+sha256 = "0fe39782c029068b4d3f9f21cc13974ced56fdd9b192e6ca972f8e13cf726f20"
+version = "1.14.1"
+license = "AGPL-3.0"
+notice = ["LICENSE.txt"]
+needs = ["ncurses"]
+
+[package.brogue]
+source = "brogue"
+about = "Dungeon crawl with light, water, gas and fire"
+test = ["brogue", "", "", "!", "q", "", "CE 1\\.14"]
+compile = ["src/brogue/*.c", "src/variants/*.c", "src/platform/main.c", "src/platform/platformdependent.c", "src/platform/null-platform.c", "src/platform/curses-platform.c", "src/platform/term.c"]
+flags = ["-Isrc/brogue", "-Isrc/platform", "-Isrc/variants", "-DBROGUE_CURSES", '-DDATADIR="."', '-DBROGUE_EXTRA_VERSION=""']
+libs = ["-lncurses"]
+
+[source.gnugo]
+url = "https://ftp.gnu.org/gnu/gnugo/gnugo-3.8.tar.gz"
+sha256 = "da68d7a65f44dcf6ce6e4e630b6f6dd9897249d34425920bfdd4e07ff1866a72"
+version = "3.8.0"
+license = "GPL-3.0"
+notice = ["COPYING"]
+prepare = '''
+mkdir host && cd host
+CC="$HOSTCC" CFLAGS="-O1 -w -fcommon" CPPFLAGS= LDFLAGS= ../configure --without-curses --without-readline
+make -j4
+cp patterns/*.c ../patterns/
+cd .. && rm -rf host
+'''
+
+[package.gnugo]
+source = "gnugo"
+about = "Play Go"
+test = ["gnugo --boardsize 9 --level 1", "", "e5\n", "", "!", "quit\n", "y\n", "\n", "White \\(O\\) has captured"]
+build = '''
+cp -r patterns made
+./configure --host=x86_64-elf --without-curses --without-readline
+cp made/*.c patterns/
+for dir in utils sgf engine; do make -C $dir -j4; done
+rm -f patterns/mk*.c patterns/joseki.c patterns/*compress_fuseki.c patterns/extract_fuseki.c
+$CC $CFLAGS -DHAVE_CONFIG_H -I. -Iengine -Iutils -Isgf -Ipatterns -Iinterface patterns/*.c interface/*.c -Wl,--start-group engine/*.a sgf/*.a utils/*.a -lm -o "$OUT/gnugo"
+'''
+
+[source.pcre2]
+url = "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.44/pcre2-10.44.tar.gz"
+sha256 = "86b9cb0aa3bcb7994faa88018292bc704cdbb708e785f7c74352ff6ea7d3175b"
+version = "10.44.0"
+license = "BSD-3-Clause"
+notice = ["LICENCE"]
+
+[package.pcre2grep]
+source = "pcre2"
+about = "Search with Perl regular expressions"
+test = ["echo 'cat dog cow' | pcre2grep -o '\\bc\\w+(?= dog)'", "^cat\\n"]
+build = '''
+./configure --host=x86_64-elf --disable-shared --disable-pcre2grep-callout
+make -j4 pcre2grep
+cp pcre2grep "$OUT/pcre2grep"
+'''
+
+[source.rsync]
+url = "https://download.samba.org/pub/rsync/src/rsync-3.3.0.tar.gz"
+sha256 = "7399e9a6708c32d678a72a63219e96f23be0be2336e50fd1348498d07041df90"
+version = "3.3.0"
+license = "GPL-3.0"
+notice = ["COPYING"]
+
+[package.rsync]
+source = "rsync"
+about = "Copy only what changed, here or over SSH"
+test = ["mkdir -p a/b; echo one > a/b/f; rsync -a a/ c; echo two > a/b/g; rsync -av a/ c; cat c/b/g", "b/g.*two"]
+build = '''
+./configure --host=x86_64-elf --disable-openssl --disable-xxhash --disable-zstd --disable-lz4 --disable-iconv --disable-acl-support --disable-xattr-support --disable-ipv6 \
+    --disable-md2man --disable-roll-simd --disable-roll-asm --disable-md5-asm --with-included-popt --with-included-zlib --with-rsh=ssh CPPFLAGS="$CPPFLAGS -DSO_TYPE=SO_ERROR" \
+    rsync_cv_HAVE_SOCKETPAIR=yes rsync_cv_can_hardlink_symlink=no rsync_cv_can_hardlink_special=no rsync_cv_HAVE_SECURE_MKSTEMP=yes rsync_cv_MKNOD_CREATES_SOCKETS=no rsync_cv_MKNOD_CREATES_FIFOS=no
+make -j4 rsync
+cp rsync "$OUT/rsync"
+'''
+
+[source.ctags]
+url = "https://downloads.sourceforge.net/ctags/ctags-5.8.tar.gz"
+sha256 = "0e44b45dcabe969e0bbbb11e30c246f81abe5d32012db37395eb57d66e9e99c7"
+version = "5.8.0"
+license = "GPL-2.0"
+notice = ["COPYING"]
+
+[package.ctags]
+source = "ctags"
+about = "Index source code for editors"
+test = ["echo 'int main(void) { return 0; }' > a.c; ctags -x a.c", "main +function +1 a\\.c"]
+build = '''
+sed -i 's/__unused__/__unused/g; s/__printf__/__print/g' *.c *.h
+./configure --host=x86_64-elf ac_cv_func_strstr=yes ac_cv_func_fgetpos=yes
+make -j4 ctags
+cp ctags "$OUT/ctags"
+'''
+
+[source.cscope]
+url = "https://downloads.sourceforge.net/cscope/cscope-15.9.tar.gz"
+sha256 = "c5505ae075a871a9cd8d9801859b0ff1c09782075df281c72c23e72115d9f159"
+version = "15.9.0"
+license = "BSD-3-Clause"
+notice = ["COPYING"]
+needs = ["ncurses", "byacc", "flex"]
+
+[package.cscope]
+source = "cscope"
+about = "Find your way around C code"
+test = ["echo 'int main(void) { return go(); }' > a.c; cscope -b; cscope -dL3 go", "a\\.c main 1"]
+build = '''
+sed -i '/typedef jmp_buf sigjmp_buf;/d; s/extern[[:space:]]*int[[:space:]]*errno;//' src/*.c
+./configure --host=x86_64-elf --with-ncurses="$PREFIX" LEX="$PREFIX/bin/flex" ac_cv_prog_LEX="$PREFIX/bin/flex" YACC="$YACC"
+make -j4 -C src cscope
+cp src/cscope "$OUT/cscope"
+'''
+
+[source.frotz]
+url = "https://gitlab.com/DavidGriffith/frotz/-/archive/2.54/frotz-2.54.tar.gz"
+sha256 = "ba39c07bdd00968f411a281e33916f37cd21c804c45a7bfbdf962cef73c24eef"
+version = "2.54.0"
+license = "GPL-2.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.frotz]
+source = "frotz"
+about = "Play text adventures from story files"
+test = ["frotz -v", "FROTZ V2.54"]
+build = '''
+sed -i 's/if ((getuid() == 0) || (geteuid() == 0))/if (0)/' src/curses/ux_init.c
+make CC="$CC" AR=ar RANLIB=ranlib CURSES=ncursesw CURSES_CFLAGS= SOUND_TYPE=none CFLAGS="$CFLAGS $CPPFLAGS" CURSES_LDFLAGS="$LDFLAGS -lncursesw" frotz
+cp frotz "$OUT/frotz"
+'''

@@ -18,7 +18,7 @@ struct context {
 	uint64_t ax,cx,dx,bx,bp,si,di,r8,r9,r10,r12,r13,r14,r15,irq,r11;
 	uint64_t ip,cs,flags,sp,ss;
 };
-enum { RUNNABLE=RUN, WAITING, IO_WAIT, SLEEPING, SUSPENDED, DEAD, PARKED };
+enum { RUNNABLE=RUN, WAITING, IO_WAIT, SLEEPING, SUSPENDED, DEAD, PARKED, FROZEN };
 #define SIGBIT(n) (1u<<((n)-1))
 #define STOP_SIGNALS (SIGBIT(19)|SIGBIT(20)|SIGBIT(21)|SIGBIT(22))
 struct sigact { uint64_t handler, mask, restorer; uint32_t flags; };
@@ -32,11 +32,17 @@ struct task {
 	struct cpu *cpu;
 	int pid,parent,pgid,sid,state,resume,status,waitstatus,jobevent,didexec,retrying,fd[NFD];
 	int fifo,fifo_ready,tty_active,tty_handle;
+	uint64_t waits;
 	uint32_t tty_count,tty_until;
-	uint32_t sigpending,sigmask,heldmask,alarm_at,alarm_every,poll_at;
+	uint32_t sigpending,sigmask,heldmask,alarm_at,alarm_every;
+	uint64_t poll_at;
 	int lent,heldby,alarm_active,sigdepth,held,poll_active,poll_timed,sleeping;
 	uint32_t uid,gid,ruid,rgid,suid,sgid,umask,root,ngroups,groups[NGROUPS];
-	int nice,quantum,session,jobactive,cancelled,forced_exit;
+	int nice,quantum,session,forced_exit;
+	int freezing,thawed,guarded;
+	unsigned index;
+	uint32_t thaw_at;
+	uint64_t age;
 	uint16_t fdstate[NFD];
 	struct sigact sigaction[32];
 	struct sigctx sigctx[4];
@@ -100,6 +106,7 @@ static void unlock(void)
 	__atomic_clear(&kernel_lock,__ATOMIC_RELEASE);
 }
 static void ready(struct task *p) { p->state=RUNNABLE; waking=1; }
+static void thaw(struct task *);
 static int task_live(struct task *p) { return p->state!=UNUSED && p->state!=DEAD; }
 static void sig_queue(struct task *,int);
 #define heap_start (current->heap)
@@ -107,6 +114,20 @@ static void sig_queue(struct task *,int);
 static int next_pid=2;
 static uint64_t uptime,noexec;
 uint64_t kernel_ticks(void) { return uptime; }
+#define TICK 10000000ULL
+static uint64_t tick_tsc,rate_tsc;
+static uint64_t clock_ns(void)
+{
+	static uint64_t last;
+	uint64_t now=cycles(),part=tick_cycles && now>tick_tsc ? (now-tick_tsc)*TICK/tick_cycles : 0;
+	now=uptime*TICK+(part<TICK ? part : TICK-1);
+	return last=now>last ? now : last;
+}
+int task_nextpid(int least)
+{
+	if (next_pid<least) next_pid=least;
+	return next_pid;
+}
 int task_pid_at(unsigned i)
 {
 	struct task *p=tasks;
@@ -146,7 +167,7 @@ int task_root_used(uint ino)
 	return 0;
 }
 extern int rtcepoch(unsigned *);
-extern char timer_entry[],tick_entry[],kick_entry[],spurious_entry[],ap_start[],ap_flags[],ap_end[];
+extern char timer_entry[],tick_entry[],kick_entry[],alarm_entry[],spurious_entry[],ap_start[],ap_flags[],ap_end[];
 extern uint64_t ap_stack;
 extern uint64_t lines[];
 extern uint64_t pml4[],pdpt[], directories[], gdt[], vectors[];
@@ -226,7 +247,7 @@ static void setup(void)
 	for (size_t i = 0; i < 32; i++) gate(i,vectors[i]);
 	for (size_t i = 0; i < 20; i++) gate(48+i,lines[i]);
 	gate(32,(uintptr_t)timer_entry); gate(33,(uintptr_t)tick_entry);
-	gate(34,(uintptr_t)kick_entry); gate(255,(uintptr_t)spurious_entry);
+	gate(34,(uintptr_t)kick_entry); gate(35,(uintptr_t)alarm_entry); gate(255,(uintptr_t)spurious_entry);
 	unsigned a,b,c,d;
 	__cpuid(0x80000001,a,b,c,d);
 	if (!(d & (1u<<11))) fail("no syscall");
@@ -370,9 +391,10 @@ static void maps(struct buf *b,struct task *p)
 		va+=PAGE;
 	}
 }
+static int settings(struct task *,char *,size_t);
 int task_info(int pid,int what,char *out,size_t cap)
 {
-	static const char *const states[]={"unused","runnable","blocked","blocked","sleeping","stopped","zombie","blocked"};
+	static const char *const states[]={"unused","runnable","blocked","blocked","sleeping","stopped","zombie","blocked","frozen"};
 	struct buf buf={out,0,cap-1},*b=&buf;
 	struct task *p=tasks;
 	while (p && (p->state==UNUSED || p->pid!=pid)) p=p->next;
@@ -394,7 +416,8 @@ int task_info(int pid,int what,char *out,size_t cap)
 	} else if (what==2) maps(b,p);
 	else if (what==3) {
 		for (int i=0;i<NFD;i++) if (p->fd[i]) { num(b,i); field(b," handle",p->fd[i]-1); }
-	} else { word(b,p->cmdline); word(b,"\n"); }
+	} else if (what==4) { word(b,p->cmdline); word(b,"\n"); }
+	else return settings(p,out,cap);
 	out[b->n]=0;
 	return b->n;
 }
@@ -437,10 +460,17 @@ static int slot_fd(long fd)
 #define URANDOM_HANDLE (DEV_HANDLE+11)
 #define AUDIO_HANDLE (DEV_HANDLE+12)
 #define MIC_HANDLE (DEV_HANDLE+13)
-#define SOCK_HANDLE (DEV_HANDLE+16)
+#define LOST_HANDLE (DEV_HANDLE+14)
+#define PIPE_DEVICE (DEV_HANDLE+15)
+#define PTY_DEVICE (DEV_HANDLE+16)
+#define TCP_DEVICE (DEV_HANDLE+17)
+#define UDP_DEVICE (DEV_HANDLE+18)
+#define DNS_DEVICE (DEV_HANDLE+19)
+#define SOCK_HANDLE (DEV_HANDLE+20)
 #define FD_NONBLOCK 4
 #define FD_CLOEXEC 8
 #define FD_APPEND 16
+#define FD_STALE 32
 static int pty_slot(const char *);
 static int pty_access(int,unsigned,uint32_t,uint32_t);
 static int dev_of(const char *);
@@ -453,28 +483,23 @@ static int sock_handle(int h)
 {
 	return h>=SOCK_HANDLE;
 }
-int sockattach(int slot,int flags)
-{
-	for (int i=0;i<NFD;i++) if (!current->fd[i]) {
-		current->fd[i]=SOCK_HANDLE+slot+1;
-		current->fdstate[i]=RW|((flags&NONBLOCK)?FD_NONBLOCK:0)|((flags&CLOEXEC)?FD_CLOEXEC:0);
-		sock_refs[slot]=1;
-		return i;
-	}
-	return -24;
-}
-int sockslot(uint fd,int *flags)
-{
-	int h=slot_fd(fd);
-	if (h<0) return -9;
-	if (!sock_handle(h)) return -88;
-	*flags=(current->fdstate[fd]&FD_NONBLOCK) ? NONBLOCK : 0;
-	return h-SOCK_HANDLE;
-}
 static long sock_io(long fd,char *buf,size_t len,int write)
 {
-	int flags,slot=sockslot(fd,&flags);
-	return sockdata(slot,write,buf,len>65536 ? 65536 : len,flags);
+	return sockdata(slot_fd(fd)-SOCK_HANDLE,write,buf,len>65536 ? 65536 : len,current->fdstate[fd]&FD_NONBLOCK ? NONBLOCK : 0);
+}
+static uint64_t waits;
+static uint64_t wait_bit(int handle)
+{
+	return handle<PIPE_HANDLE || handle>=DEV_HANDLE ? 0 : 1ULL<<(handle/(handle<PTY_HANDLE ? 4 : 2)%64);
+}
+static long wait_on(int handle)
+{
+	waits=wait_bit(handle);
+	return -4096L;
+}
+static void wake(int handle)
+{
+	for each(p) if (p->state==IO_WAIT && (p->waits&wait_bit(handle))) ready(p);
 }
 void wakeio(void)
 {
@@ -488,9 +513,10 @@ void wakeio(void)
 #define PIPE_WRITE 1
 #define PIPE_OF(h) (pipes+((h)-PIPE_HANDLE)/4)
 #define PTY_OF(h) (ptys+((h)-PTY_HANDLE)/2)
+#define PTY_HANDLE_OF(p) (PTY_HANDLE+((p)-ptys)*2)
 static struct pipe {
 	unsigned readers,writers,start,count;
-	int file;
+	int file,saved;
 	uint8_t *page[PIPE_PAGES];
 } *pipes;
 static int npipes,nptys;
@@ -502,13 +528,15 @@ static struct pty {
 	struct ring out,in;
 	struct mxtermios term;
 	struct mxwinsize win;
+	int saved,oldsid,oldfg;
 } *ptys;
 #define console ptys
+static const struct mxtermios cooked={.iflag=MX_ICRNL,.lflag=TSIG|TECHO|TCANON,.cc={3,28,8,21,4,1,0,26},.ispeed=115200,.ospeed=115200};
 static void console_open(void)
 {
 	if (grow_table(&ptys,&nptys,sizeof(*ptys)) || !(console->in.data=(uint8_t *)alloc_table())) fail("no memory for the console");
 	console->used=console->mrefs=console->sid=console->fg=1;
-	console->term=(struct mxtermios){.iflag=MX_ICRNL,.lflag=TSIG|TECHO|TCANON,.cc={3,28,8,21,4,1,0,26},.ispeed=115200,.ospeed=115200};
+	console->term=cooked;
 	console->win=(struct mxwinsize){.rows=25,.cols=80};
 }
 static int tty_of(int h)
@@ -545,49 +573,223 @@ static int fifo_open(int file,unsigned flags)
 }
 static long fifo_resume(void)
 {
-	if (!current->fifo_ready) return RETRY_IO;
+	if (!current->fifo_ready) return wait_on(current->fd[current->fifo-1]-1);
 	int fd=current->fifo-1;
 	current->fifo=0;
 	return fd;
 }
-static long open_path(char *path,unsigned flags,unsigned mode,unsigned options)
+static char message[512],answer[16*PAGE];
+static const char *words,*message_end;
+static int garbled;
+static int take(const char *src,size_t n)
 {
-	if ((flags&3)==3 || (flags&~255u)) return -22;
+	if (!n || n>=sizeof(message)) return -22;
+	__builtin_memcpy(message,src,n);
+	if (message[n-1]=='\n') n--;
+	message[n]=0;
+	words=message; message_end=message+n; garbled=0;
+	return 0;
+}
+static int said(const char *verb)
+{
+	size_t n=__builtin_strlen(verb);
+	if (__builtin_strncmp(words,verb,n) || (words[n] && words[n]!=' ')) return 0;
+	words+=n+(words[n]==' ');
+	return 1;
+}
+static int64_t figure(unsigned base)
+{
+	int minus=*words=='-';
+	uint64_t value=0;
+	words+=minus;
+	const char *from=words;
+	for (;*words>='0' && *words<'0'+(int)base;words++)
+		if (__builtin_mul_overflow(value,base,&value) || __builtin_add_overflow(value,*words-'0',&value)) garbled=1;
+	if (words==from || (*words && *words!=' ')) garbled=1;
+	if (*words==' ') words++;
+	return minus ? -value : value;
+}
+static int64_t amount(void) { return figure(10); }
+static uint32_t address(void)
+{
+	uint8_t part[4];
+	for (int i=0;i<4;i++) {
+		unsigned value=0,digits=0;
+		for (;*words>='0' && *words<='9' && digits<4;digits++) value=value*10+*words++-'0';
+		if (!digits || value>255 || (i<3 && *words++!='.')) { garbled=1; return 0; }
+		part[i]=value;
+	}
+	if (*words==' ') words++;
+	uint32_t ip;
+	__builtin_memcpy(&ip,part,4);
+	return ip;
+}
+void facts(struct buf *b,const char *name,size_t n,const int64_t *value)
+{
+	if (b->n==b->cap) return;
+	word(b,name);
+	for (size_t i=0;i<n;i++) {
+		char s[23];
+		int at=22;
+		uint64_t v=value[i]<0 ? -(uint64_t)value[i] : (uint64_t)value[i];
+		s[at]=0;
+		for (;v>>32;v/=10) s[--at]='0'+v%10;
+		uint32_t low=v;
+		do { s[--at]='0'+low%10; low/=10; } while (low);
+		if (value[i]<0) s[--at]='-';
+		s[--at]=' ';
+		word(b,s+at);
+	}
+	word(b,"\n");
+}
+#define FACTS(b,name,...) facts(b,name,sizeof((int64_t[]){__VA_ARGS__})/8,(int64_t[]){__VA_ARGS__})
+static int fd_path(const char *path,int *ctl)
+{
+	static const char prefix[]="/dev/fd/";
 	int fd=0;
-	while (fd<NFD && current->fd[fd]) fd++;
+	*ctl=0;
+	if (__builtin_strncmp(path,prefix,sizeof(prefix)-1)) return -1;
+	path+=sizeof(prefix)-1;
+	if (*path<'0' || *path>'9') return -1;
+	while (*path>='0' && *path<='9' && fd<NFD) fd=fd*10+*path++-'0';
+	*ctl=eq(path,"ctl");
+	return fd>=NFD || (*path && !*ctl) ? NFD : fd;
+}
+static int full_path(const char *name,char path[192])
+{
+	static const char prefix[]="/dev/fd/";
+	size_t n=0,at=sizeof(prefix)-1;
+	if (!*name) return -2;
+	if (!__builtin_strncmp(name,prefix,at)) {
+		int fd=0,rc;
+		while (name[at]>='0' && name[at]<='9' && fd<NFD) fd=fd*10+name[at++]-'0';
+		if (name[at]=='/' && at>=sizeof(prefix)) {
+			if ((rc=file_fdpath(slot_fd(fd),path,192))) return rc;
+			n=__builtin_strlen(path);
+			name+=at+1;
+			while (*name=='/') name++;
+			if (!*name) return 0;
+			if (n>1) path[n++]='/';
+		}
+	} else if (*name!='/') {
+		n=__builtin_strlen(current->cwd);
+		__builtin_memcpy(path,current->cwd,n);
+		if (n>1) path[n++]='/';
+	}
+	size_t len=__builtin_strlen(name)+1;
+	if (n+len>192) return -36;
+	__builtin_memcpy(path+n,name,len);
+	return 0;
+}
+static int user_string(uint64_t,char *,size_t);
+static int user_path(uint64_t src,char path[192])
+{
+	char name[208];
+	int rc=user_string(src,name,sizeof(name));
+	return rc ? rc==-7 ? -36 : rc : full_path(name,path);
+}
+static int pty_new(void);
+static int open_device(int h,unsigned flags)
+{
+	if (h==PIPE_DEVICE) {
+		struct pipe *p=(flags&3)==RW ? 0 : pipe_slot();
+		if (!p) return (flags&3)==RW ? -22 : -23;
+		p->start=p->count=0;
+		h=PIPE_HANDLE+(p-pipes)*4+((flags&3)==WR ? PIPE_WRITE : PIPE_READ);
+	} else if (h==PTY_DEVICE) {
+		if ((h=pty_new())<0) return h;
+	} else if (h>=TCP_DEVICE && h<=DNS_DEVICE) {
+		if ((h=sockopen(h-TCP_DEVICE))<0) return h;
+		h+=SOCK_HANDLE;
+	}
+	if (h==FB_HANDLE) {
+		if (fb_refs) return -1;
+		fb_device_open();
+	}
+	if ((h==AUDIO_HANDLE && audioopen()<0) || (h==MIC_HANDLE && micopen()<0)) return -16;
+	if (h==CONS_HANDLE) h=0;
+	if (h==TTY_HANDLE) {
+		int i=0;
+		while (i<nptys && (!ptys[i].used || ptys[i].sid!=current->sid)) i++;
+		if (i==nptys) return -6;
+		h=i ? PTY_HANDLE+i*2+1 : 0;
+	}
+	reference(h,1);
+	return h;
+}
+static int open_peer(int fd)
+{
+	int h=slot_fd(fd);
+	if (sock_handle(h)) {
+		h=sockaccept(h-SOCK_HANDLE,current->fdstate[fd]&FD_NONBLOCK ? NONBLOCK : 0);
+		if (h<0) return h;
+		h+=SOCK_HANDLE;
+	} else if (h>=PIPE_HANDLE && h<PTY_HANDLE && (h&3)!=(PIPE_READ|PIPE_WRITE)) h^=PIPE_READ|PIPE_WRITE;
+	else if (h>=PTY_HANDLE && h<DEV_HANDLE && !(h&1)) h++;
+	else return -22;
+	reference(h,1);
+	return h;
+}
+static int path_access(char *,unsigned,int,uint32_t,uint32_t);
+static int close_fd(long);
+static int fd_text(int,size_t);
+static long open_path(char *path,uint64_t flags,uint64_t arg)
+{
+	int ctl,from=fd_path(path,&ctl),handle,slot,fd=0;
+	unsigned mode=flags&3,need=mode==WR ? 2 : mode==RW ? 6 : 4;
+	unsigned state=mode|(flags&APPEND ? FD_APPEND : 0)|(flags&NONBLOCK ? FD_NONBLOCK : 0)|(flags&CLOEXEC ? FD_CLOEXEC : 0);
+	if (mode==3 || flags>=OPEN_FROM*2 || ((flags&CREATE) && arg>07777)) return -22;
+	if (flags&OPEN_TEST) {
+		int effective=!!(flags&OPEN_EFFECTIVE);
+		if (from>=0) return slot_fd(from)<0 ? -9 : 0;
+		return arg>7 ? -22 : path_access(path,arg,!!(flags&OPEN_NOFOLLOW),effective ? current->uid : current->ruid,
+			effective ? current->gid : current->rgid);
+	}
+	if (flags&(OPEN_AT|OPEN_FROM)) {
+		if ((flags&CREATE) || arg>=NFD) return flags&OPEN_AT ? -9 : -22;
+		fd=arg;
+	}
+	if (!(flags&OPEN_AT)) while (fd<NFD && current->fd[fd]) fd++;
 	if (fd==NFD) return -24;
-	int slot,handle=file_open_options(path,flags&~(NONBLOCK|CLOEXEC),mode,options);
-	unsigned need=(flags&3)==WR?2:(flags&3)==RW?6:4;
-	if (handle==-2 && (slot=pty_slot(path))>=0) {
-		if (options&MX_AT_DIRECTORY) return -20;
-		if (flags&(CREATE|TRUNC|EXCL)) return -22;
-		if (pty_access(slot,need,current->uid,current->gid)) return -13;
-		handle=PTY_HANDLE+slot*2+1;
-		reference(handle,1);
-	} else if (handle==-2 && (slot=dev_of(path))>=0) {
-		if (options&MX_AT_DIRECTORY) return -20;
-		if (dev_access(slot,need,current->uid,current->gid)) return -13;
-		if (slot==FB_HANDLE) {
-			if (fb_refs) return -1;
-			fb_device_open();
+	if (from>=0) {
+		if (slot_fd(from)<0) return -9;
+		if ((flags&OPEN_DIRECTORY) && (ctl || file_listing(slot_fd(from)))) return -20;
+		if (ctl) {
+			if ((slot=mode==WR ? 0 : fd_text(from,PAGE))<0) return slot;
+			handle=file_text(answer,slot,from,mode);
 		}
-		if ((slot==AUDIO_HANDLE && audioopen()<0) || (slot==MIC_HANDLE && micopen()<0)) return -16;
-		handle=slot==CONS_HANDLE ? 0 : slot;
-		if (slot==TTY_HANDLE) {
-			for (slot=0;slot<nptys && (!ptys[slot].used || ptys[slot].sid!=current->sid);slot++);
-			if (slot==nptys) return -6;
-			handle=slot ? PTY_HANDLE+slot*2+1 : 0;
+		else if (flags&OPEN_PEER) handle=open_peer(from);
+		else {
+			unsigned old=current->fdstate[from];
+			if (!(flags&OPEN_SAME) && (old&3)!=RW && (old&3)!=mode) return -13;
+			if (flags&OPEN_SAME) state=(old&~FD_CLOEXEC)|(state&FD_CLOEXEC);
+			state|=old&FD_STALE;
+			if (fd==from) return fd;
+			handle=slot_fd(from);
+			reference(handle,1);
 		}
-		reference(handle,1);
-	} else if (handle>=0 && file_fifo(handle)) handle=fifo_open(handle,flags);
+	} else {
+		unsigned options=(flags&OPEN_NOFOLLOW ? MX_AT_NOFOLLOW : 0)|(flags&OPEN_DIRECTORY ? MX_AT_DIRECTORY : 0)|
+			(flags&OPEN_LINK ? MX_AT_EMPTY : 0);
+		handle=file_open_options(path,flags&(3|CREATE|TRUNC|APPEND|EXCL),arg&~current->umask,options);
+		if (handle>=0 && file_fifo(handle)) handle=fifo_open(handle,flags);
+		else if (handle==-2 && ((slot=pty_slot(path))>=0 || (slot=dev_of(path))>=0)) {
+			int device=slot>=DEV_HANDLE;
+			if (options) return flags&OPEN_DIRECTORY ? -20 : -22;
+			if (!device && (flags&(CREATE|TRUNC|EXCL))) return -22;
+			if (device ? dev_access(slot,need,current->uid,current->gid) : pty_access(slot,need,current->uid,current->gid)) return -13;
+			if (device) handle=open_device(slot,flags);
+			else { handle=PTY_HANDLE+slot*2+1; reference(handle,1); }
+		}
+	}
 	if (handle<0) return handle;
+	close_fd(fd);
 	current->fd[fd]=handle+1;
-	current->fdstate[fd]=(flags&3)|((flags&APPEND)?FD_APPEND:0)|
-		((flags&NONBLOCK)?FD_NONBLOCK:0)|((flags&CLOEXEC)?FD_CLOEXEC:0);
-	if (handle>=PIPE_HANDLE && handle<PTY_HANDLE && !(flags&NONBLOCK) &&
+	current->fdstate[fd]=state;
+	if (from<0 && handle>=PIPE_HANDLE && handle<PTY_HANDLE && PIPE_OF(handle)->file && !(flags&NONBLOCK) &&
 	    !((handle&PIPE_READ) ? PIPE_OF(handle)->writers : PIPE_OF(handle)->readers)) {
 		current->fifo=fd+1; current->fifo_ready=0;
-		return RETRY_IO;
+		return wait_on(handle);
 	}
 	return fd;
 }
@@ -610,26 +812,36 @@ static void pty_reference(int handle,int delta)
 		p->used=0;
 		free_page((uintptr_t)p->in.data); free_page((uintptr_t)p->out.data);
 	}
-	wakeio();
+	wake(handle);
 }
 static struct { const char *name; int mode; uint32_t uid; } devices[]={
 	[KBD_HANDLE-DEV_HANDLE]={"kbd",0600},[MOUSE_HANDLE-DEV_HANDLE]={"mouse",0400},
 	[FB_HANDLE-DEV_HANDLE]={"fb",0600},[CONS_HANDLE-DEV_HANDLE]={"cons",0622},
 	[NULL_HANDLE-DEV_HANDLE]={"null",0666},[ZERO_HANDLE-DEV_HANDLE]={"zero",0666},
-	[STORE_HANDLE-DEV_HANDLE]={"storectl",0200},[SERIAL_HANDLE-DEV_HANDLE]={"serial",0600},
+	[STORE_HANDLE-DEV_HANDLE]={"storectl",0222},
+	[PIPE_DEVICE-DEV_HANDLE]={"pipe",0666},[PTY_DEVICE-DEV_HANDLE]={"pty",0666},[TCP_DEVICE-DEV_HANDLE]={"tcp",0666},
+	[UDP_DEVICE-DEV_HANDLE]={"udp",0666},[DNS_DEVICE-DEV_HANDLE]={"dns",0666},[SERIAL_HANDLE-DEV_HANDLE]={"serial",0600},
 	[VGA_HANDLE-DEV_HANDLE]={"vga",0200},[TTY_HANDLE-DEV_HANDLE]={"tty",0666},
 	[RANDOM_HANDLE-DEV_HANDLE]={"random",0666},[URANDOM_HANDLE-DEV_HANDLE]={"urandom",0666},
-	[AUDIO_HANDLE-DEV_HANDLE]={"audio",0666},[MIC_HANDLE-DEV_HANDLE]={"mic",0400},
+	[AUDIO_HANDLE-DEV_HANDLE]={"audio",0666},[MIC_HANDLE-DEV_HANDLE]={"mic",0400},[LOST_HANDLE-DEV_HANDLE]={"",0},
 };
-#define DEVICES (sizeof(devices)/sizeof(*devices)-!hasaudio-!hasmic)
-const char *dev_name(uint64_t i)
+#define DEVICES (sizeof(devices)/sizeof(*devices))
+static int dev_present(unsigned h)
 {
-	return i<DEVICES ? devices[i].name : i==DEVICES ? "pts" : 0;
+	return h!=LOST_HANDLE && (h!=AUDIO_HANDLE || hasaudio) && (h!=MIC_HANDLE || hasmic);
+}
+const char *dev_name(uint64_t *i)
+{
+	while (*i<DEVICES && !dev_present(DEV_HANDLE+*i)) ++*i;
+	return *i<DEVICES ? devices[*i].name : *i==DEVICES ? "pts" : 0;
 }
 static int dev_of(const char *path)
 {
-	if (current->root!=1 || __builtin_strncmp(path,"/dev/",5)) return -1;
-	for (unsigned i=0;i<DEVICES;i++) if (eq(path+5,devices[i].name)) return DEV_HANDLE+i;
+	if (__builtin_strncmp(path,"/dev/",5)) return -1;
+	for (unsigned h=DEV_HANDLE;h<DEV_HANDLE+DEVICES;h++) {
+		int everywhere=h>=PIPE_DEVICE || h==STORE_HANDLE || h==URANDOM_HANDLE;
+		if (dev_present(h) && (current->root==1 || everywhere) && eq(path+5,devices[h-DEV_HANDLE].name)) return h;
+	}
 	return -1;
 }
 static int dev_handle(int h)
@@ -638,7 +850,7 @@ static int dev_handle(int h)
 }
 static void dev_status(int h,struct mxstatx *x)
 {
-	x->st=(struct stat){.type=DEV,.mode=devices[h-DEV_HANDLE].mode,.links=1,.ino=h};
+	x->st=(struct stat){.type=h==CONS_HANDLE ? PTY : DEV,.mode=devices[h-DEV_HANDLE].mode,.links=1,.ino=VIRTUAL|h};
 	x->uid=devices[h-DEV_HANDLE].uid;
 }
 static int dev_access(int h,unsigned need,uint32_t uid,uint32_t gid)
@@ -662,6 +874,7 @@ static long dev_read(int h,char *buf,size_t len)
 		if (len>65536) len=65536;
 		random_fill(buf,len);
 		return len;
+	case LOST_HANDLE: return -5;
 	default: return -9;
 	}
 }
@@ -677,7 +890,7 @@ static long dev_write(int h,const char *buf,size_t len,int nowait)
 	case AUDIO_HANDLE: return audiowrite((const uchar *)buf,len,nowait);
 	case NULL_HANDLE: case ZERO_HANDLE: return len;
 	case RANDOM_HANDLE: case URANDOM_HANDLE: random_mix(buf,len>4096 ? 4096 : len); return len;
-	case STORE_HANDLE: if (len!=4 || __builtin_memcmp(buf,"sync",4)) return -22; return file_sync() ? -5 : 4;
+	case LOST_HANDLE: return -5;
 	default: return -9;
 	}
 }
@@ -685,7 +898,7 @@ static void reference(int handle,int delta)
 {
 	if (sock_handle(handle)) {
 		int slot=handle-SOCK_HANDLE;
-		if (!(sock_refs[slot]+=delta)) sockclose(slot);
+		if (!(sock_refs[slot]+=delta)) { sockclose(slot); netif_poll_all(); }
 		return;
 	}
 	if (handle>=DEV_HANDLE) {
@@ -710,7 +923,7 @@ static void reference(int handle,int delta)
 			for (int i=0;i<PIPE_PAGES;i++) if (p->page[i]) { free_page((uintptr_t)p->page[i]); p->page[i]=0; }
 			if (p->file) { file_close(p->file); p->file=0; }
 		}
-		wakeio();
+		wake(handle);
 	} else if (handle>=3) {
 		if (delta==1) file_retain(handle);
 		else file_close(handle);
@@ -735,14 +948,6 @@ unsigned decimal(char *out,unsigned value)
 	num(&b,value);
 	out[b.n]=0;
 	return b.n;
-}
-static int pty_name(int slot,uint64_t dst,size_t cap)
-{
-	char name[24]="/dev/pts/";
-	size_t n=10+decimal(name+9,slot-1);
-	if (cap<n || !accessible(dst,n,1)) return -34;
-	__builtin_memcpy((void *)dst,name,n);
-	return 0;
 }
 static int pty_access(int slot,unsigned need,uint32_t uid,uint32_t gid)
 {
@@ -804,7 +1009,7 @@ static long pty_input(struct pty *p,const uint8_t *buf,size_t len)
 			tty_signal(p->sid,p->fg,sig);
 			continue;
 		}
-		if (canon && (p->ready || p->eof)) break;
+		if (canon && p->eof) break;
 		if (t->iflag&MX_VTKEY) {
 			static const char keys[][4]={"A","B","D","C","H","F","5~","6~","3~","2~"};
 			if (c>=KEY_UP && c<=KEY_INS && !p->tail) {
@@ -821,21 +1026,21 @@ static long pty_input(struct pty *p,const uint8_t *buf,size_t len)
 		else if (c=='\n' && (t->iflag&MX_INLCR)) c='\r';
 		room=PTY_SIZE-p->out.count;
 		if (canon && tty_key(t,2,c)) {
-			if (!p->in.count) continue;
+			if (p->in.count<=p->ready) continue;
 			if (echo && room<3) break;
 			p->in.count--;
 			if (echo) { pty_emit(p,8); pty_emit(p,' '); pty_emit(p,8); }
 			continue;
 		}
 		if (canon && tty_key(t,3,c)) {
-			if (!p->in.count) continue;
+			if (p->in.count<=p->ready) continue;
 			if (echo && room<pty_width(p,'\n')) break;
-			p->in.count=0;
+			p->in.count=p->ready;
 			if (echo) pty_output(p,'\n');
 			continue;
 		}
 		if (canon && tty_key(t,4,c)) {
-			if (p->in.count) p->ready=p->in.count;
+			if (p->in.count>p->ready) p->ready=p->in.count;
 			else p->eof=1;
 			continue;
 		}
@@ -847,8 +1052,8 @@ static long pty_input(struct pty *p,const uint8_t *buf,size_t len)
 		if (show) pty_output(p,c);
 		if (canon && c=='\n') p->ready=p->in.count;
 	}
-	if (!i) return RETRY_IO;
-	wakeio();
+	if (!i) return wait_on(PTY_HANDLE_OF(p));
+	wake(PTY_HANDLE_OF(p));
 	return i;
 }
 static int pty_ready(struct pty *p,int handle,size_t len,int nowait)
@@ -881,23 +1086,23 @@ static long pty_io(int handle,uint8_t *buf,size_t len,int write,int nowait)
 	if (write) {
 		size_t i=0;
 		while (i<len && pty_width(p,buf[i])<=PTY_SIZE-p->out.count) pty_output(p,buf[i++]);
-		if (!i) return RETRY_IO;
-		wakeio();
+		if (!i) return wait_on(handle);
+		wake(handle);
 		return i;
 	}
 	struct ring *r=master ? &p->out : &p->in;
 	if (!master && !canon && peer) {
-		if (!pty_ready(p,handle,len,nowait)) return RETRY_IO;
+		if (!pty_ready(p,handle,len,nowait)) return wait_on(handle);
 		if (!r->count) return 0;
 	}
-	if (canon && p->eof) { p->eof=0; wakeio(); return 0; }
+	if (canon && p->eof && !p->ready) { p->eof=0; wake(handle); return 0; }
 	unsigned avail=canon && peer ? p->ready : r->count;
-	if (!avail) return peer ? RETRY_IO : 0;
+	if (!avail) return peer ? wait_on(handle) : 0;
 	if (len>avail) len=avail;
-	for (size_t i=0;i<len;i++) buf[i]=r->data[(r->head+i)%PTY_SIZE];
+	for (size_t i=0;i<len;i++) if ((buf[i]=r->data[(r->head+i)%PTY_SIZE])=='\n' && canon && peer) len=i+1;
 	r->head=(r->head+len)%PTY_SIZE; r->count-=len;
 	if (canon) p->ready-=p->ready>len ? len : p->ready;
-	wakeio();
+	wake(handle);
 	return len;
 }
 static int pty_events(int handle,int events,int nowait)
@@ -908,7 +1113,7 @@ static int pty_events(int handle,int events,int nowait)
 	int readable=master ? p->out.count : p->in.count,writable=(master ? p->in.count : p->out.count)<PTY_SIZE;
 	if (!master && canon && peer) readable=busy;
 	else if (!master && peer && !nowait && !p->term.cc[6] && p->term.cc[5]>1) readable=p->in.count>=p->term.cc[5];
-	if (master && ((canon && busy) || ((p->term.lflag&TECHO) && p->out.count==PTY_SIZE))) writable=0;
+	if (master && ((canon && p->eof) || ((p->term.lflag&TECHO) && p->out.count==PTY_SIZE))) writable=0;
 	if (!peer) out|=MPOLLHUP;
 	if ((events&MPOLLIN) && readable) out|=MPOLLIN;
 	if ((events&MPOLLOUT) && peer && writable) out|=MPOLLOUT;
@@ -921,73 +1126,97 @@ static int foreground(int sid,uint64_t group,int *fg)
 	}
 	return -22;
 }
-static long pty_control(int op,int handle,uint64_t addr,uint64_t arg)
+static long pty_control(int handle)
 {
 	struct pty *p=PTY_OF(handle);
 	int master=!(handle&1),bg=0;
-	if (p==console && current->sid!=1 && op!=TTYGET && op!=PTYWIN) return -25;
-	if (p==console) framebuffer_size(&p->win.rows,&p->win.cols);
-	if (!master && (op==TTYSET || op==TTYSETPGRP || (op==PTYWIN && (arg==3 || arg==4)))) bg=pty_background(p,22);
-	switch (op) {
-	case TTYGET:
-		if (!accessible(addr,sizeof(p->term),1)) return -14;
-		__builtin_memcpy((void *)addr,&p->term,sizeof(p->term));
-		return 0;
-	case TTYGETPGRP: return p->sid && (master || p->sid==current->sid) ? p->fg : -25;
-	case TTYSETPGRP:
+	if (said("pgrp")) {
+		uint64_t group=amount();
+		if (garbled) return -22;
 		if (!p->sid || p->sid!=current->sid) return -25;
-		return bg ? bg : foreground(p->sid,addr,&p->fg);
-	case TTYSET: {
-		struct mxtermios t;
-		if (!accessible(addr,sizeof(t),0)) return -14;
-		__builtin_memcpy(&t,(void *)addr,sizeof(t));
-		if (arg>2 || (t.iflag&~15u) || (t.oflag&~3u) || t.cflag || (t.lflag&~63u) ||
+		if (!master) bg=pty_background(p,22);
+		return bg ? bg : foreground(p->sid,group,&p->fg);
+	}
+	if (said("term")) {
+		struct mxtermios t={0};
+		uint64_t when=amount();
+		t.iflag=amount(); t.oflag=amount(); t.cflag=amount(); t.lflag=amount();
+		for (int i=0;i<8;i++) t.cc[i]=amount();
+		t.ispeed=amount(); t.ospeed=amount();
+		if (p==console && current->sid!=1) return -25;
+		if (garbled || when>2 || (t.iflag&~15u) || (t.oflag&~3u) || t.cflag || (t.lflag&~63u) ||
 		    t.ispeed!=115200 || t.ospeed!=115200) return -22;
-		if (bg) return bg;
-		if (arg && p->out.count && p->mrefs) return RETRY_IO;
-		if (arg==2) { con_poll(); pty_flush(p); }
+		if (!master && (bg=pty_background(p,22))) return bg;
+		if (when && p->out.count && p->mrefs) return wait_on(handle);
+		if (when==2) { con_poll(); pty_flush(p); }
 		else if ((p->term.lflag^t.lflag)&TCANON) { p->ready=p->in.count; p->eof=0; }
 		p->term=t;
 		for each(q) if (q->tty_active && PTY_OF(q->tty_handle)==p) q->tty_active=0;
 		wakeio();
 		return 0;
 	}
-	}
-	switch (arg) {
-	case 0:
-		if (!accessible(addr,sizeof(p->win),1)) return -14;
-		__builtin_memcpy((void *)addr,&p->win,sizeof(p->win));
-		return 0;
-	case 1: {
-		struct mxwinsize next;
-		if (p==console) return -22;
-		if (!accessible(addr,sizeof(next),0)) return -14;
-		__builtin_memcpy(&next,(void *)addr,sizeof(next));
+	if (said("size")) {
+		struct mxwinsize next={0};
+		next.rows=amount(); next.cols=amount(); next.xpixels=amount(); next.ypixels=amount();
+		if (garbled || p==console) return -22;
 		if (!__builtin_memcmp(&next,&p->win,sizeof(next))) return 0;
 		p->win=next;
 		tty_signal(p->sid,p->fg,MX_SIGWINCH);
 		return 0;
 	}
-	case 2:
+	if (said("control")) {
 		if (p==console || master || !p->mrefs || current->pid!=current->sid || current->sid==1) return -13;
 		if (p->sid && p->sid!=current->sid) return -13;
 		for (int i=1;i<nptys;i++) if (ptys+i!=p && ptys[i].used && ptys[i].sid==current->sid) return -13;
 		p->sid=current->sid; p->fg=current->pgid;
 		return 0;
-	case 3: return bg ? bg : p->out.count && p->mrefs ? RETRY_IO : 0;
-	case 4:
-		if (addr>2) return -22;
-		if (bg) return bg;
-		if (addr!=1) pty_flush(p);
-		if (addr) p->out.count=0;
+	}
+	if (said("drain")) {
+		if (!master && (bg=pty_background(p,22))) return bg;
+		return p->out.count && p->mrefs ? wait_on(handle) : 0;
+	}
+	if (said("flush")) {
+		uint64_t queue=amount();
+		if (garbled || queue>2) return -22;
+		if (!master && (bg=pty_background(p,22))) return bg;
+		if (queue!=1) pty_flush(p);
+		if (queue) p->out.count=0;
 		wakeio();
 		return 0;
-	default: return -22;
 	}
+	return -22;
+}
+static void pty_text(struct buf *b,int handle)
+{
+	struct pty *p=PTY_OF(handle);
+	const struct mxtermios *t=&p->term;
+	int master=!(handle&1);
+	if (p==console) {
+		framebuffer_size(&p->win.rows,&p->win.cols);
+		word(b,"name /dev/cons\n");
+	} else if (!master) { word(b,"name /dev/pts/"); num(b,p-ptys-1); word(b,"\n"); }
+	FACTS(b,"term",t->iflag,t->oflag,t->cflag,t->lflag,t->cc[0],t->cc[1],t->cc[2],t->cc[3],
+		t->cc[4],t->cc[5],t->cc[6],t->cc[7],t->ispeed,t->ospeed);
+	FACTS(b,"size",p->win.rows,p->win.cols,p->win.xpixels,p->win.ypixels);
+	FACTS(b,"pgrp",p->sid && (master || p->sid==current->sid) ? p->fg : -1);
+}
+static int pty_new(void)
+{
+	int slot=1;
+	while (slot<nptys && ptys[slot].used) slot++;
+	if (slot==nptys && (nptys>=NPTY/2 || grow_table(&ptys,&nptys,sizeof(*ptys)))) return -24;
+	struct pty *p=ptys+slot;
+	__builtin_memset(p,0,sizeof(*p));
+	if (!(p->in.data=(uint8_t *)alloc_table())) return -12;
+	if (!(p->out.data=(uint8_t *)alloc_table())) { free_page((uintptr_t)p->in.data); return -12; }
+	p->used=1; p->uid=current->uid; p->gid=current->gid; p->mode=0620;
+	p->term=cooked;
+	p->win.rows=25; p->win.cols=80;
+	return PTY_HANDLE+slot*2;
 }
 static void pty_status(int slot,struct mxstatx *x)
 {
-	x->st=(struct stat){.type=DEV,.mode=ptys[slot].mode,.links=1,.ino=999+slot};
+	x->st=(struct stat){.type=PTY,.mode=ptys[slot].mode,.links=1,.ino=VIRTUAL|(PTY_HANDLE+slot*2)};
 	x->uid=ptys[slot].uid; x->gid=ptys[slot].gid;
 }
 static int handle_status(int h,struct mxstatx *x,struct mxtime *times)
@@ -1023,24 +1252,6 @@ static int path_access(char *path,unsigned need,int nofollow,uint32_t uid,uint32
 	if ((slot=dev_of(path))>=0) return dev_access(slot,need,uid,gid);
 	return -2;
 }
-static int pipe_open(uint64_t addr)
-{
-	if (!accessible(addr,2*sizeof(int),1)) return -14;
-	int a=-1,b=-1;
-	for (int i=0;i<NFD;i++) if (!current->fd[i]) {
-		if (a<0) a=i;
-		else { b=i; break; }
-	}
-	if (b<0) return -24;
-	struct pipe *p=pipe_slot();
-	if (!p) return -23;
-	p->readers=p->writers=1; p->start=p->count=0;
-	current->fd[a]=PIPE_HANDLE+(p-pipes)*4+PIPE_READ+1;
-	current->fd[b]=PIPE_HANDLE+(p-pipes)*4+PIPE_WRITE+1;
-	current->fdstate[a]=RD; current->fdstate[b]=WR;
-	((int *)addr)[0]=a; ((int *)addr)[1]=b;
-	return 0;
-}
 static long pipe_io(int handle,uint8_t *buf,size_t len,int write)
 {
 	if (!(handle&(write ? PIPE_WRITE : PIPE_READ))) return -9;
@@ -1050,7 +1261,7 @@ static long pipe_io(int handle,uint8_t *buf,size_t len,int write)
 	size_t least=current->retrying ? PIPE_SIZE/2 : PAGE;
 	if (least>len) least=len;
 	if (write ? PIPE_SIZE-p->count<least : !p->count)
-		return !write && !p->writers ? 0 : RETRY_IO;
+		return !write && !p->writers ? 0 : wait_on(handle);
 	size_t avail=write ? PIPE_SIZE-p->count : p->count;
 	if (len>avail) len=avail;
 	for (size_t done=0,n;done<len;done+=n) {
@@ -1068,7 +1279,7 @@ static long pipe_io(int handle,uint8_t *buf,size_t len,int write)
 	}
 	if (!p->count) p->start=0;
 	size_t space=PIPE_SIZE-p->count;
-	if (write ? p->count==len : space-len<PAGE || (space-len<PIPE_SIZE/2 && space>=PIPE_SIZE/2)) wakeio();
+	if (write ? p->count==len : space-len<PAGE || (space-len<PIPE_SIZE/2 && space>=PIPE_SIZE/2)) wake(handle);
 	return len;
 }
 static int close_fd(long fd)
@@ -1079,50 +1290,6 @@ static int close_fd(long fd)
 	current->fd[fd]=0;
 	current->fdstate[fd]=0;
 	reference(handle,-1);
-	return 0;
-}
-static int user_string(uint64_t,char *,size_t);
-static int user_path(uint64_t src,char *path)
-{
-	char leaf[192];
-	int rc=user_string(src,leaf,sizeof(leaf));
-	if (rc) return rc;
-	if (!leaf[0]) return -2;
-	size_t n=0;
-	if (leaf[0]!='/') {
-		while (current->cwd[n]) { path[n]=current->cwd[n]; n++; }
-		if (n>1) path[n++]='/';
-	}
-	size_t j=0;
-	do {
-		if (n==192) return -36;
-		path[n++]=leaf[j];
-	} while (leaf[j++]);
-	return 0;
-}
-static int at_user_path(int dirfd,uint64_t src,char *path)
-{
-	char name[192],base[192];
-	int rc=user_string(src,name,sizeof(name));
-	if (rc) return rc;
-	if (!name[0]) return -2;
-	if (name[0]=='/') {
-		size_t n=__builtin_strlen(name)+1;
-		if (n>192) return -36;
-		__builtin_memcpy(path,name,n); return 0;
-	}
-	if (dirfd==MX_AT_FDCWD) {
-		__builtin_strncpy(base,current->cwd,sizeof(base)-1); base[sizeof(base)-1]=0;
-	} else {
-		int handle=slot_fd(dirfd);
-		if (handle<0) return -9;
-		if ((rc=file_fdpath(handle,base,sizeof(base)))) return rc;
-	}
-	size_t n=__builtin_strlen(base),m=__builtin_strlen(name);
-	if (n+m+(n>1?2:1)>sizeof(base)) return -36;
-	__builtin_memcpy(path,base,n);
-	if (n>1) path[n++]='/';
-	__builtin_memcpy(path+n,name,m+1);
 	return 0;
 }
 static void fp_save(unsigned char *);
@@ -1150,6 +1317,7 @@ static void suspend(struct task *p,int sig)
 }
 static void sig_queue(struct task *p,int sig)
 {
+	thaw(p);
 	uint64_t handler=p->sigaction[sig].handler;
 	if (sig==18) {
 		p->sigpending&=~STOP_SIGNALS;
@@ -1182,9 +1350,14 @@ static void fifo_abort(void)
 static int sig_deliver(void)
 {
 	if (!current || current->state!=RUNNABLE) return 0;
+	if (current->freezing) {
+		current->freezing=0; current->thawed=RUNNABLE; current->state=FROZEN;
+		wakeio();
+		return 1;
+	}
 	if (current->sigpending&SIGBIT(9)) { retire(128+9,9); return 1; }
 	if (current->held==1) return 0;
-	for (int sig=1;sig<32;sig++) {
+	for (int sig=1;sig<32 && (current->sigpending&~current->sigmask);sig++) {
 		uint32_t bit=SIGBIT(sig);
 		if (!(current->sigpending&bit) || (current->sigmask&bit)) continue;
 		struct sigact a=current->sigaction[sig];
@@ -1206,7 +1379,7 @@ static int sig_deliver(void)
 		if (current->retrying) {
 			long op=current->frame.ax;
 			int restart=(a.flags&1) &&
-				(op==READ || op==WRITE || op==WAIT || op==WAITX || op==FLOCK || op==FCTL);
+				(op==CALL_READ || op==CALL_WRITE || op==CALL_WAIT);
 			if (!restart) {
 				fifo_abort();
 				current->frame.ip+=2;
@@ -1236,7 +1409,7 @@ static int sig_deliver(void)
 		return 0;
 	}
 	if (current->sleeping && current->state==RUNNABLE) {
-		if (uptime>=current->wake) {
+		if (clock_ns()>=current->wake) {
 			current->sleeping=0;
 			current->frame.ax=0;
 		} else {
@@ -1246,44 +1419,12 @@ static int sig_deliver(void)
 	}
 	return 0;
 }
-static int sig_action(int sig,uint64_t in,uint64_t out)
-{
-	if (sig<=0 || sig>=32 || sig==9 || sig==19) return -22;
-	struct sigact next;
-	if (in) {
-		if (!accessible(in,sizeof(next),0)) return -14;
-		__builtin_memcpy(&next,(void *)in,sizeof(next));
-		if (next.flags&~7u) return -22;
-		if (next.handler>1 && (!accessible(next.handler,1,0)||!accessible(next.restorer,1,0))) return -14;
-		next.mask&=~(SIGBIT(9)|SIGBIT(19));
-	}
-	if (out) {
-		if (!accessible(out,sizeof(struct sigact),1)) return -14;
-		__builtin_memcpy((void *)out,current->sigaction+sig,sizeof(struct sigact));
-	}
-	if (in) current->sigaction[sig]=next;
-	return 0;
-}
-static int sig_mask(int how,uint64_t in,uint64_t out)
-{
-	if (how>3) return -22;
-	uint32_t next=0;
-	if (in) { if (!accessible(in,4,0)) return -14; __builtin_memcpy(&next,(void *)in,4); }
-	if (out) { if (!accessible(out,4,1)) return -14; __builtin_memcpy((void *)out,&current->sigmask,4); }
-	if (in) {
-		if (how==3) { current->heldmask=current->sigmask; current->held=1; }
-		if (how==0) current->sigmask|=next;
-		else if (how==1) current->sigmask&=~next;
-		else current->sigmask=next;
-		current->sigmask&=~(SIGBIT(9)|SIGBIT(19));
-	}
-	return 0;
-}
 static void sig_unhold(void)
 {
 	if (current->held) current->sigmask=current->heldmask;
 	current->held=0;
 }
+static int resumed;
 static long sig_return(void)
 {
 	if (!current->sigdepth) return -22;
@@ -1291,7 +1432,8 @@ static long sig_return(void)
 	current->frame=c->frame;
 	current->sigmask=c->mask;
 	restore_fp(c->fp);
-	return current->frame.ax;
+	resumed=1;
+	return 0;
 }
 static int sig_send(int pid,int sig)
 {
@@ -1315,17 +1457,11 @@ static int sig_send(int pid,int sig)
 	if (self) sig_queue(current,self);
 	return found ? 0 : denied ? -1 : -3;
 }
-static long session_op(int op,uint64_t pid,uint64_t group)
+static long set_group(uint64_t pid,uint64_t group)
 {
-	if (op==SETSID) {
-		for each(p) if (task_live(p) && p->pgid==current->pid) return -1;
-		return current->pgid=current->sid=current->pid;
-	}
 	struct task *p=tasks;
 	while (p && (!task_live(p) || (uint64_t)p->pid!=(pid ? pid : (uint64_t)current->pid))) p=p->next;
 	if (!p) return -3;
-	if (op==GETPGID) return p->pgid;
-	if (op==GETSID) return p->sid;
 	if (group>0x7fffffff) return -22;
 	if (p!=current && p->parent!=current->pid) return -3;
 	if (p!=current && p->didexec) return -13;
@@ -1344,183 +1480,27 @@ static int priority_match(struct task *p,uint64_t which,uint64_t who)
 	if (which==1) return (uint64_t)p->pgid==(who ? who : (uint64_t)current->pgid);
 	return p->ruid==(who ? who : current->ruid);
 }
-static int priority_op(int op,uint64_t which,uint64_t who,int value)
+static int set_priority(uint64_t which,uint64_t who,int64_t value)
 {
 	if (which>2 || who>0x7fffffff) return -22;
 	if (value<-20) value=-20;
 	if (value>19) value=19;
-	int found=0,best=20;
+	int found=0;
 	for each(p) {
 		if (!priority_match(p,which,who)) continue;
 		found=1;
-		if (p->nice<best) best=p->nice;
-		if (op==SETPRIO && current->uid) {
+		if (current->uid) {
 			if (current->uid!=p->ruid && current->uid!=p->uid) return -1;
 			if (value<p->nice) return -13;
 		}
 	}
 	if (!found) return -3;
-	if (op==GETPRIO) return best+20;
 	for each(p) if (priority_match(p,which,who)) {
 		p->nice=value;
 		if (p->quantum>quantum(value)) p->quantum=quantum(value);
 	}
 	return 0;
 }
-static int group_op(int op,uint64_t n,uint64_t addr)
-{
-	if (op==GETGROUPS) {
-		if (!n) return current->ngroups;
-		if (n<current->ngroups) return -22;
-		if (!accessible(addr,current->ngroups*4,1)) return -14;
-		__builtin_memcpy((void *)addr,current->groups,current->ngroups*4);
-		return current->ngroups;
-	}
-	uint32_t ids[NGROUPS];
-	if (current->uid || current==tasks) return -1;
-	if (n>NGROUPS) return -22;
-	if (!accessible(addr,n*4,0)) return -14;
-	__builtin_memcpy(ids,(void *)addr,n*4);
-	for (uint64_t i=0;i<n;i++) if (ids[i]>65535) return -22;
-	__builtin_memcpy(current->groups,ids,n*4);
-	current->ngroups=n;
-	return 0;
-}
-static int stat_result(int op,uint64_t dst,uint64_t times,const struct mxstatx *x,const struct mxtime *t)
-{
-	size_t size=op==STAT || op==FSTAT ? sizeof(x->st) : sizeof(*x);
-	if (op==STAT || op==FSTAT) times=0;
-	if (!accessible(dst,size,1) || (times && !accessible(times,3*sizeof(*t),1))) return -14;
-	__builtin_memcpy((void *)dst,x,size);
-	if (times) __builtin_memcpy((void *)times,t,3*sizeof(*t));
-	return 0;
-}
-static long path_operation(int op,char path[192],uint64_t b,uint64_t c,unsigned flags)
-{
-	int nofollow=op==LSTATX || (flags&MX_AT_NOFOLLOW),rc;
-	char other[192];
-	switch (op) {
-	case OPEN: case OPENMODE:
-		if (op==OPEN) c=0666;
-		if (b>255 || c>07777) return -22;
-		return open_path(path,b,c&~current->umask,flags);
-	case STAT: case STATX: case LSTATX: {
-		struct mxstatx x; struct mxtime t[3];
-		rc=path_status(path,&x,t,nofollow);
-		return rc ? rc : stat_result(op,b,c,&x,t);
-	}
-	case UTIMENS: {
-		struct mxtime times[2];
-		if (b && !accessible(b,sizeof(times),0)) return -14;
-		if (b) __builtin_memcpy(times,(void *)b,sizeof(times));
-		return file_utimens_path(path,b?times:0,nofollow);
-	}
-	case CHOWN:
-		if (b>UINT32_MAX || c>UINT32_MAX) return -22;
-		if (current->uid) return -1;
-		if ((rc=pty_slot(path))>=0) {
-			if ((uint32_t)b!=UINT32_MAX) ptys[rc].uid=b;
-			if ((uint32_t)c!=UINT32_MAX) ptys[rc].gid=c;
-			return 0;
-		}
-		if ((rc=dev_of(path))>=0) {
-			if ((uint32_t)b!=UINT32_MAX) devices[rc-DEV_HANDLE].uid=b;
-			return 0;
-		}
-		return file_chown_path(path,(uint32_t)b,(uint32_t)c,nofollow);
-	case CHMOD: {
-		if (b>07777) return -22;
-		if (dev_of(path)>=0) return -13;
-		if ((rc=pty_slot(path))>=0) {
-			if (current->uid && current->uid!=ptys[rc].uid) return -1;
-			ptys[rc].mode=b;
-			return 0;
-		}
-		long fd=file_open_meta(path,flags&MX_AT_NOFOLLOW);
-		if (fd<0) return fd;
-		rc=file_chmod(fd,b); file_close(fd); return rc;
-	}
-	case ACCESSX: {
-		if (b>7) return -22;
-		int effective=flags&MX_AT_EACCESS;
-		return path_access(path,b,nofollow,effective?current->uid:current->ruid,effective?current->gid:current->rgid);
-	}
-	case MKDIR: case MKDIRMODE:
-		if (b>07777) return -22;
-		return file_mkdir(path,(op==MKDIR && !b ? 0777 : b)&~current->umask);
-	case MKFIFO:
-		if (b>0777 || c) return -22;
-		return file_mkfifo(path,b&~current->umask);
-	case SYMLINK:
-		rc=user_string(b,other,sizeof(other));
-		return rc ? rc : file_symlink(other,path);
-	case UNLINK: return file_unlink(path);
-	case RMDIR: return file_rmdir(path);
-	case READLINK:
-		if (!c || c>0x7fffffff || !accessible(b,c,1)) return -14;
-		return file_readlink(path,(char *)b,c);
-	case RENAME: case LINK:
-		if ((rc=user_path(b,other))) return rc;
-		return op==RENAME ? file_rename(path,other) : file_link(path,other,0);
-	case CHDIR: case CHROOT: {
-		struct mxstatx x;
-		if (op==CHROOT && current->uid) return -1;
-		if ((rc=path_status(path,&x,0,0))) return rc;
-		if (x.st.type!=DIR) return -20;
-		if ((rc=file_access_path(path,1,0,current->uid,current->gid))) return rc;
-		if (op==CHROOT) {
-			if (!(rc=file_resolve(path))) return -22;
-			if (rc<0) return rc;
-			current->root=rc; path[1]=0;
-		}
-		__builtin_strcpy(current->cwd,path);
-		return 0;
-	}
-	default: return -38;
-	}
-}
-static long at_operation(uint64_t ptr)
-{
-	if (!accessible(ptr,sizeof(struct mxat64),0)) return -14;
-	struct mxat64 a; __builtin_memcpy(&a,(void *)ptr,sizeof(a));
-	if (a.reserved) return -22;
-	unsigned allowed=0; int second=0;
-	switch (a.op) {
-	case STAT: case STATX: case CHMOD: case UTIMENS: allowed=MX_AT_NOFOLLOW; break;
-	case CHOWN: allowed=MX_AT_NOFOLLOW|MX_AT_EMPTY; break;
-	case LSTATX: allowed=0; break;
-	case ACCESSX: allowed=MX_AT_NOFOLLOW|MX_AT_EACCESS; break;
-	case OPENMODE: allowed=MX_AT_NOFOLLOW|MX_AT_DIRECTORY; break;
-	case LINK: allowed=MX_AT_FOLLOW; second=1; break;
-	case RENAME: second=1; break;
-	case MKDIRMODE: case UNLINK: case RMDIR: case SYMLINK: case READLINK: case CHDIR: break;
-	default: return -22;
-	}
-	if (a.flags&~allowed) return -22;
-	if (a.flags&MX_AT_EMPTY) {
-		char empty[192]; int rc=user_string(a.path,empty,sizeof(empty));
-		if (rc) return rc;
-		if (empty[0]) return -22;
-		if (a.dirfd<0 || a.dirfd>=NFD) return -9;
-		if (a.b>UINT32_MAX || a.c>UINT32_MAX) return -22;
-		if (current->uid) return -1;
-		return file_chown_fd(slot_fd(a.dirfd),(uint32_t)a.b,(uint32_t)a.c);
-	}
-	char path[192],other[192];
-	int rc=at_user_path(a.dirfd,a.path,path);
-	if (rc) return rc;
-	if (second && (rc=at_user_path(a.dirfd2,a.b,other))) return rc;
-	switch (a.op) {
-	case RENAME: return file_rename(path,other);
-	case LINK: return file_link(path,other,!!(a.flags&MX_AT_FOLLOW));
-	default: return path_operation(a.op,path,a.b,a.c,a.flags);
-	}
-}
-
-
-
-
-
 static unsigned char conq[512];
 static unsigned csr, csw;
 static void con_push(unsigned char c)
@@ -1558,21 +1538,289 @@ static void terminate_task(struct task *p, int status)
 	p->forced_exit = status;
 	ready(p);
 }
-static int canceljob(struct task *leader, int closing)
+static int settings(struct task *p,char *out,size_t cap)
 {
-	if (!closing && !leader->jobactive)
+	struct buf buf={out,0,cap-1},*b=&buf;
+	int32_t left=p->alarm_at-uptime;
+	int64_t groups[NGROUPS];
+	char mask[]="umask 0000\n";
+	for (unsigned i=0;i<p->ngroups;i++) groups[i]=p->groups[i];
+	for (int i=0;i<3;i++) mask[9-i]+=p->umask>>(3*i)&7;
+	FACTS(b,"pid",p->pid,p->parent,p->pgid,p->sid);
+	uint64_t ns=clock_ns(),part=ns%TICK;
+	if (epoch_valid) FACTS(b,"now",uptime+p->age,part,epoch+uptime/100,ns%(100*TICK));
+	else FACTS(b,"now",uptime+p->age,part);
+	FACTS(b,"uid",p->uid,p->ruid,p->suid);
+	FACTS(b,"gid",p->gid,p->rgid,p->sgid);
+	FACTS(b,"break",p->end);
+	FACTS(b,"nice",p->nice);
+	word(b,mask);
+	FACTS(b,"mask",p->sigmask);
+	FACTS(b,"pending",p->sigpending);
+	FACTS(b,"alarm",p->alarm_active ? left>0 ? left : 1 : 0,p->alarm_active ? p->alarm_every : 0);
+	FACTS(b,"ticks",p->cpu_ticks,p->child_ticks);
+	if (b->n==b->cap) return b->n;
+	facts(b,"groups",p->ngroups,groups);
+	word(b,"host "); word(b,hostname); word(b,"\n");
+	for (int i=1;i<32;i++) if (p->sigaction[i].handler) {
+		struct sigact *a=p->sigaction+i;
+		FACTS(b,"signal",i,a->handler,a->mask,a->flags,a->restorer);
+	}
+	word(b,"cd "); word(b,p->cwd); word(b,"\n");
+	out[b->n]=0;
+	return b->n;
+}
+static int own_id(uint32_t id,uint32_t real,uint32_t saved)
+{
+	return !current->uid || id==real || id==saved;
+}
+static long identity(int group,int effective,uint64_t id)
+{
+	uint32_t *now=group ? &current->gid : &current->uid,*real=group ? &current->rgid : &current->ruid;
+	uint32_t *old=group ? &current->sgid : &current->suid;
+	if (garbled || id>65535) return -22;
+	if (!own_id(id,*real,*old)) return -1;
+	if (!current->uid && !effective) *real=*old=id;
+	*now=id;
+	if (!group) current->guarded=1;
+	return 0;
+}
+static long set_groups(void)
+{
+	uint32_t ids[NGROUPS],n=0;
+	if (current->uid || current==tasks) return -1;
+	while (*words && !garbled) {
+		uint64_t id=amount();
+		if (n==NGROUPS || id>65535) return -22;
+		ids[n++]=id;
+	}
+	if (garbled) return -22;
+	__builtin_memcpy(current->groups,ids,n*4);
+	current->ngroups=n;
+	return 0;
+}
+static long set_directory(int root)
+{
+	char path[192];
+	struct mxstatx x;
+	int rc=full_path(words,path);
+	if (root && current->uid) return -1;
+	if (rc || (rc=path_status(path,&x,0,0))) return rc;
+	if (x.st.type!=DIR) return -20;
+	if ((rc=file_access_path(path,1,0,current->uid,current->gid))) return rc;
+	if (root) {
+		if (!(rc=file_resolve(path))) return -22;
+		if (rc<0) return rc;
+		current->root=rc; path[1]=0;
+	}
+	__builtin_strcpy(current->cwd,path);
+	return 0;
+}
+static long end_job(int pid)
+{
+	for each(leader) {
+		if (!task_live(leader) || leader->parent!=current->pid || leader->pid!=pid) continue;
+		for each(p) if (p!=leader && p!=current && task_live(p) && p->session==pid) terminate_task(p,143);
+		terminate_task(leader,143);
 		return 0;
-	int id = leader->pid, rc = closing ? 143 : 130;
-	if (!closing)
-		leader->cancelled = 1;
-	for each(p)
-		if (p != leader && p != current && task_live(p) && (int)p->session == id)
-			terminate_task(p, rc);
-	if (current != leader && task_live(current) && (int)current->session == id)
-		terminate_task(current, rc);
-	if (closing && task_live(leader))
-		terminate_task(leader, rc);
-	return 1;
+	}
+	return -3;
+}
+static long task_message(struct task *p)
+{
+	if (said("kill")) {
+		int64_t sig=amount(),pid=*words ? amount() : p->pid;
+		return garbled || pid!=(int)pid || sig!=(int)sig ? -22 : sig_send(pid,sig);
+	}
+	if (said("nice")) {
+		int64_t value=amount(),which=*words ? amount() : 0,who=*words ? amount() : p->pid;
+		return garbled ? -22 : set_priority(which,who,value);
+	}
+	if (said("pgid")) {
+		int64_t group=amount(),pid=*words ? amount() : p->pid;
+		return garbled ? -22 : set_group(pid,group);
+	}
+	if (p!=current) return -1;
+	if (said("mask") || said("hold")) {
+		int hold=message[0]=='h';
+		uint32_t next=amount();
+		if (garbled) return -22;
+		if (hold) { current->heldmask=current->sigmask; current->held=1; }
+		current->sigmask=next&~(SIGBIT(9)|SIGBIT(19));
+		return 0;
+	}
+	if (said("signal")) {
+		uint64_t sig=amount();
+		struct sigact next={0};
+		next.handler=amount(); next.mask=(uint32_t)amount()&~(SIGBIT(9)|SIGBIT(19));
+		next.flags=amount(); next.restorer=amount();
+		if (garbled || !sig || sig>=32 || sig==9 || sig==19 || (next.flags&~7u)) return -22;
+		if (next.handler>1 && (!accessible(next.handler,1,0) || !accessible(next.restorer,1,0))) return -14;
+		current->sigaction[sig]=next;
+		return 0;
+	}
+	if (said("return")) return sig_return();
+	if (said("break")) { uint64_t end=amount(); return garbled ? -22 : heap_grow(end-brk); }
+	if (said("cd")) return set_directory(0);
+	if (said("root")) return set_directory(1);
+	if (said("umask")) {
+		uint64_t mask=figure(8);
+		if (garbled) return -22;
+		current->umask=mask&0777;
+		return 0;
+	}
+	if (said("alarm")) {
+		uint64_t first=amount(),every=amount();
+		if (garbled || first>0x7fffffff || every>0x7fffffff) return -22;
+		current->alarm_active=first>0; current->alarm_at=uptime+first; current->alarm_every=every;
+		return 0;
+	}
+	if (said("session")) {
+		for each(q) if (task_live(q) && q->pgid==current->pid) return -1;
+		current->pgid=current->sid=current->pid;
+		return 0;
+	}
+	if (said("job")) { current->session=current->pid; return 0; }
+	if (said("end")) { int64_t pid=amount(); return garbled ? -22 : end_job(pid); }
+	if (said("uid")) return identity(0,0,amount());
+	if (said("gid")) return identity(1,0,amount());
+	if (said("euid")) return identity(0,1,amount());
+	if (said("egid")) return identity(1,1,amount());
+	if (said("groups")) return set_groups();
+	return -22;
+}
+long task_control(int pid,const char *text,size_t n)
+{
+	struct task *p=tasks;
+	while (p && (!task_live(p) || p->pid!=pid)) p=p->next;
+	if (!p) return -3;
+	long rc=take(text,n);
+	if (!rc) rc=task_message(p);
+	return rc ? rc : (long)n;
+}
+static long name_message(void)
+{
+	static const struct { const char *verb; int op,nofollow,numbers; } verbs[]={
+		{"mkdir",MKDIR,0,1},{"mkfifo",MKFIFO,0,1},{"chmod",CHMOD,0,1},{"lchmod",CHMOD,1,1},
+		{"chown",CHOWN,0,2},{"lchown",CHOWN,1,2},{"times",UTIMENS,0,4},{"ltimes",UTIMENS,1,4},
+		{"rename",RENAME,0,0},{"link",LINK,0,0},{"linkfile",LINK,1,0},{"symlink",SYMLINK,0,0}
+	};
+	int64_t v[4]={0};
+	char path[192],other[192];
+	int i=0,rc,ctl,fd;
+	if (said("sync") && !*words) return file_sync() ? -5 : 0;
+	while (i<12 && !said(verbs[i].verb)) i++;
+	if (i==12) return -22;
+	for (int k=0;k<verbs[i].numbers;k++) v[k]=figure(verbs[i].numbers==1 ? 8 : 10);
+	if (garbled) return -22;
+	int op=verbs[i].op,nofollow=verbs[i].nofollow;
+	const char *second=words+__builtin_strlen(words)+1;
+	if (op==RENAME || op==LINK || op==SYMLINK) {
+		if (second>message_end || !*second) return -2;
+		if (op!=SYMLINK && (rc=full_path(second,other))) return rc;
+	}
+	if (op==SYMLINK) return *words ? (rc=full_path(second,path)) ? rc : file_symlink(words,path) : -2;
+	if ((rc=full_path(words,path))) return rc;
+	fd=fd_path(path,&ctl);
+	int handle=slot_fd(fd),file=handle>=3 && handle<PIPE_HANDLE;
+	if (fd>=0 && op!=RENAME && op!=LINK && (ctl || handle<0)) return -9;
+	switch (op) {
+	case MKDIR: case MKFIFO:
+		if (v[0]<0 || v[0]>07777) return -22;
+		return op==MKDIR ? file_mkdir(path,v[0]&~current->umask) : file_mkfifo(path,v[0]&0777&~current->umask);
+	case RENAME: return file_rename(path,other);
+	case LINK: return file_link(path,other,nofollow);
+	case CHMOD: {
+		if (v[0]<0 || v[0]>07777) return -22;
+		if (fd>=0) return file ? file_chmod(handle,v[0]) : -9;
+		if (dev_of(path)>=0) return -13;
+		if ((rc=pty_slot(path))>=0) {
+			if (current->uid && current->uid!=ptys[rc].uid) return -1;
+			ptys[rc].mode=v[0];
+			return 0;
+		}
+		long h=file_open_meta(path,nofollow ? MX_AT_NOFOLLOW : 0);
+		if (h<0) return h;
+		rc=file_chmod(h,v[0]); file_close(h);
+		return rc;
+	}
+	case CHOWN:
+		if (v[0]!=(int)v[0] || v[1]!=(int)v[1]) return -22;
+		if (current->uid) return -1;
+		if (fd>=0) return file ? file_chown_fd(handle,v[0],v[1]) : -9;
+		if ((rc=pty_slot(path))>=0) {
+			if (v[0]!=-1) ptys[rc].uid=v[0];
+			if (v[1]!=-1) ptys[rc].gid=v[1];
+			return 0;
+		}
+		if ((rc=dev_of(path))>=0) {
+			if (v[0]!=-1) devices[rc-DEV_HANDLE].uid=v[0];
+			return 0;
+		}
+		return file_chown_path(path,v[0],v[1],nofollow);
+	default: {
+		struct mxtime times[2]={{v[0],(uint64_t)v[0]>>32,v[1]},{v[2],(uint64_t)v[2]>>32,v[3]}};
+		if (fd>=0) return file ? file_utimens(handle,times) : -9;
+		return file_utimens_path(path,times,nofollow);
+	}
+	}
+}
+static long fd_message(int fd)
+{
+	int h=slot_fd(fd),file=h>=3 && h<PIPE_HANDLE;
+	if (h<0) return -9;
+	if (said("cloexec")) {
+		uint64_t on=amount();
+		if (garbled || on>1) return -22;
+		current->fdstate[fd]=(current->fdstate[fd]&~FD_CLOEXEC)|(on ? FD_CLOEXEC : 0);
+		return 0;
+	}
+	if (said("flags")) {
+		uint64_t flags=amount();
+		if (garbled || (flags&~(uint64_t)(3|APPEND|NONBLOCK))) return -22;
+		if (file) { file_flags(h,flags,1); return 0; }
+		current->fdstate[fd]=(current->fdstate[fd]&~(FD_APPEND|FD_NONBLOCK))|
+			(flags&APPEND ? FD_APPEND : 0)|(flags&NONBLOCK ? FD_NONBLOCK : 0);
+		return 0;
+	}
+	if (said("flock")) { uint64_t how=amount(); return garbled ? -22 : file ? file_lock(h,how) : -9; }
+	if (said("lock")) {
+		uint64_t wait=amount();
+		int64_t lock[4]={amount()};
+		lock[2]=amount(); lock[3]=amount();
+		return garbled || wait>1 ? -22 : file ? file_record(h,wait+1,lock,current->pid) : -9;
+	}
+	if (sock_handle(h)) {
+		static const struct { const char *verb; int op; } verbs[]={
+			{"bind",NS_BIND},{"connect",NS_CONNECT},{"to",NS_SEND},{"listen",NS_LISTEN},{"shutdown",NS_SHUTDOWN},
+			{"reuse",NS_REUSE},{"keepalive",NS_KEEPALIVE},{"nodelay",NS_NODELAY},{"clear",NS_CLEAR}
+		};
+		for (int i=0;i<9;i++) if (said(verbs[i].verb)) {
+			uint32_t ip=i<3 ? address() : 0,value=i<8 ? amount() : 0;
+			return garbled ? -22 : sockset(h-SOCK_HANDLE,verbs[i].op,ip,value,current->fdstate[fd]&FD_NONBLOCK ? NONBLOCK : 0);
+		}
+		return -22;
+	}
+	return tty_of(h)<0 ? -25 : pty_control(tty_of(h));
+}
+long fd_control(int fd,const char *text,size_t n)
+{
+	long rc=take(text,n);
+	return rc || (rc=fd_message(fd)) ? rc : (long)n;
+}
+static int fd_text(int fd,size_t cap)
+{
+	struct buf buf={answer,0,cap},*b=&buf;
+	int h=slot_fd(fd),state;
+	if (h<0) return -9;
+	state=current->fdstate[fd];
+	FACTS(b,"cloexec",!!(state&FD_CLOEXEC));
+	FACTS(b,"flags",h>=3 && h<PIPE_HANDLE ? file_flags(h,0,0) :
+		(state&3)|(state&FD_APPEND ? APPEND : 0)|(state&FD_NONBLOCK ? NONBLOCK : 0));
+	if (sock_handle(h)) sockinfo(h-SOCK_HANDLE,b);
+	else if (tty_of(h)>=0) pty_text(b,tty_of(h));
+	else if (h<PIPE_HANDLE) file_records(h,b,current->pid);
+	return b->n;
 }
 static int handle_events(int h,int events,int nowait)
 {
@@ -1599,396 +1847,119 @@ static int handle_events(int h,int events,int nowait)
 	case FB_HANDLE: return write;
 	case AUDIO_HANDLE: return audioready() ? write : 0;
 	case MIC_HANDLE: return micready() ? in : 0;
+	case LOST_HANDLE: return in|MPOLLERR|MPOLLHUP;
 	case RANDOM_HANDLE: case URANDOM_HANDLE: return write|(random_ready() ? in : 0);
 	default: return in|write;
 	}
 }
-static long dispatch(long nr, long arg, uint64_t buf, uint64_t len)
+static void set_alarm(void)
 {
+	uint64_t now=clock_ns(),next=(uptime+1)*TICK,first=next;
+	for each(p) {
+		uint64_t at=p->state==SLEEPING ? p->wake : p->poll_active && p->poll_timed ? p->poll_at : next;
+		if (at>now && at<first) first=at;
+	}
+	if (first<next) timer_alarm(first-now);
+}
+static long poll_files(uint64_t src,uint64_t count,int64_t timeout)
+{
+	if (count>NFD || timeout<-1 || timeout>0x7fffffffLL*10) return -22;
+	if (count && !accessible(src,count*8,1)) return -14;
+	if (!count && timeout>0 && !current->held) {
+		current->sleeping=1; current->state=SLEEPING;
+		current->wake=clock_ns()+timeout*1000000;
+		set_alarm();
+		return 0;
+	}
+	struct mxpollfd *pf=(void *)src;
+	int ready=0;
+	for (uint64_t i=0;i<count;i++) {
+		int fd=pf[i].fd,h=slot_fd(fd);
+		pf[i].revents=fd<0 ? 0 : h<0 ? 32 : handle_events(h,pf[i].events,current->fdstate[fd]&FD_NONBLOCK);
+		waits|=wait_bit(tty_of(h)<0 ? h : tty_of(h));
+		ready+=!!pf[i].revents;
+	}
+	if (ready || !timeout) { current->poll_active=0; return ready; }
+	if (!current->poll_active) {
+		current->poll_active=1; current->poll_timed=timeout>0;
+		current->poll_at=clock_ns()+timeout*1000000;
+		if (timeout>0) set_alarm();
+	}
+	if (current->poll_timed && clock_ns()>=current->poll_at) { current->poll_active=0; return 0; }
+	return RETRY_IO;
+}
+static int ctl_of(int fd) { return fd<=CTL(0) && fd>CTL(NFD) ? CTL(fd) : -1; }
+static long read_call(int fd,char *buf,size_t len)
+{
+	int h=slot_fd(fd),ctl=ctl_of(fd);
+	long n;
+	if (len && !accessible((uint64_t)buf,len,1)) return -14;
+	if (fd==SELF || ctl>=0) {
+		if (len>=sizeof(answer)) len=sizeof(answer)-1;
+		if ((n=fd==SELF ? settings(current,answer,len+1) : fd_text(ctl,len))<0) return n;
+		if (len>(size_t)n) len=n;
+		__builtin_memcpy(buf,answer,len);
+		return len;
+	}
+	if (h<0) return -9;
+	int state=current->fdstate[fd],nowait=state&FD_NONBLOCK;
+	if ((h<3 || h>=DEV_HANDLE) && (state&3)==WR) return -9;
+	if (h<3 || h==SERIAL_HANDLE) { con_poll(); h=CONSOLE_HANDLE; }
+	if (h>=3 && h<PIPE_HANDLE) return file_read(h,buf,len);
+	n=sock_handle(h) ? sock_io(fd,buf,len,0) : dev_handle(h) ? dev_read(h,buf,len) :
+		h>=PTY_HANDLE ? pty_io(h,(void *)buf,len,0,nowait) : pipe_io(h,(void *)buf,len,0);
+	return n==RETRY_IO && nowait ? -11 : n;
+}
+static long write_call(int fd,const char *buf,size_t len)
+{
+	int h=slot_fd(fd),ctl=ctl_of(fd);
+	long n;
+	if (len && !accessible((uint64_t)buf,len,0)) return -14;
+	if (fd==SELF || fd==STORE || ctl>=0)
+		return (n=take(buf,len)) || (n=fd==SELF ? task_message(current) : fd==STORE ? name_message() : fd_message(ctl)) ? n : (long)len;
+	if (h<0) return -9;
+	int state=current->fdstate[fd],nowait=state&FD_NONBLOCK;
+	if ((h<3 || h>=DEV_HANDLE) && !(state&3)) return -9;
+	if (state&FD_STALE) return -1;
+	if (h==STORE_HANDLE) return (n=take(buf,len)) || (n=name_message()) ? n : (long)len;
+	if (h>=3 && h<PIPE_HANDLE) return file_write(h,buf,len);
+	n=sock_handle(h) ? sock_io(fd,(char *)buf,len,1) : dev_handle(h) ? dev_write(h,buf,len,nowait) :
+		h<3 || h>=PTY_HANDLE ? pty_io(h<3 ? CONSOLE_HANDLE : h,(void *)buf,len,1,nowait) : pipe_io(h,(void *)buf,len,1);
+	return n==RETRY_IO && nowait ? -11 : n;
+}
+static long stat_call(uint64_t name,uint64_t dst,uint64_t flags)
+{
+	char path[192];
+	struct mxstatx x; struct mxtime t[3];
+	int ctl,rc=user_path(name,path),fd;
+	if (rc) return rc;
+	if (flags&~(uint64_t)OPEN_NOFOLLOW) return -22;
+	if (!accessible(dst,sizeof(x)+sizeof(t),1)) return -14;
+	fd=fd_path(path,&ctl);
+	rc=fd>=0 && !ctl ? handle_status(slot_fd(fd),&x,t) : path_status(path,&x,t,!!flags);
+	if (rc) return rc;
+	__builtin_memcpy((void *)dst,&x,sizeof(x));
+	__builtin_memcpy((void *)(dst+sizeof(x)),t,sizeof(t));
+	return 0;
+}
+static long dispatch(long nr,long a,uint64_t b,uint64_t c)
+{
+	char path[192]={0};
+	int rc,h;
 	switch (nr) {
-	case OPENMODE: case OPEN: case STAT: case STATX: case LSTATX: case UTIMENS: case CHMOD: case CHOWN:
-	case CHDIR: case CHROOT: case MKFIFO: case MKDIR: case MKDIRMODE: case RMDIR: case UNLINK: case RENAME:
-	case LINK: case SYMLINK: case READLINK: case ACCESSX: {
-		char path[192]={0};
-		int rc=user_path(arg,path);
-		return rc ? rc : path_operation(nr,path,buf,len,0);
-	}
-	case GETCWD: {
-		size_t size=__builtin_strlen(current->cwd)+1;
-		if (size>buf) return -34;
-		if (!accessible(arg,size,1)) return -14;
-		__builtin_memcpy((void *)arg,current->cwd,size);
-		return 0;
-	}
-	case READDIR: case READDIRX: {
-		struct direntx60 ent;
-		size_t cap=len ? 61 : 32,size=nr==READDIR ? cap : cap==61 ? sizeof(ent) : sizeof(struct direntx);
-		if (len>1 || !accessible(buf,size,1)) return -14;
-		int rc=file_readdir(slot_fd(arg),&ent);
-		if (rc<1) return rc;
-		if (__builtin_strlen(ent.name)>=cap) return -36;
-		if (nr==READDIR) __builtin_strcpy((char *)buf,ent.name);
-		else {
-			__builtin_memcpy((void *)buf,&ent,offsetof(struct direntx60,name));
-			__builtin_strcpy((char *)buf+offsetof(struct direntx60,name),ent.name);
-		}
-		return 1;
-	}
-	case FSTAT: case FSTATX: {
-		struct mxstatx x; struct mxtime t[3];
-		int rc=handle_status(slot_fd(arg),&x,t);
-		return rc ? rc : stat_result(nr,buf,len,&x,t);
-	}
-	case ATOP: return at_operation(arg);
-	case FUTIMENS: {
-		if (dev_handle(slot_fd(arg))) return -9;
-		struct mxtime times[2];
-		if (buf && !accessible(buf,sizeof(times),0)) return -14;
-		if (buf) __builtin_memcpy(times,(void *)buf,sizeof(times));
-		return file_utimens(slot_fd(arg),buf?times:0);
-	}
-	case DUP: {
-		int h=slot_fd(arg),fd=(int)buf;
-		if (h<0) return -9;
-		if (fd==-1) { for (fd=0;fd<NFD && current->fd[fd];fd++) {} }
-		if ((unsigned)fd>=NFD) return buf==(uint64_t)-1 ? -24 : -9;
-		if (fd==arg) return fd;
-		close_fd(fd); reference(h,1); current->fd[fd]=h+1;
-		current->fdstate[fd]=current->fdstate[arg]&~FD_CLOEXEC;
-		return fd;
-	}
-	case FTRUNCATE: if (dev_handle(slot_fd(arg))) return -9; return (long)buf<0 ? -22 : file_truncate(slot_fd(arg),buf);
-	case FCHMOD: if (dev_handle(slot_fd(arg))) return -9; return file_chmod(slot_fd(arg),buf);
-	case DIRREWIND: if (dev_handle(slot_fd(arg))) return -9; return file_readdir_rewind(slot_fd(arg));
-	case ISATTY: {
-		int h=slot_fd(arg);
-		return h>=0 && (h<3 || (h>=PTY_HANDLE && h<DEV_HANDLE));
-	}
-	case READY: {
-		int h=slot_fd(arg);
-		unsigned mode=h<0 ? 0 : current->fdstate[arg]&3;
-		if (h<0 || buf>WR || (mode!=RW && mode!=buf)) return -9;
-		return !!handle_events(h,buf==WR ? MPOLLOUT : MPOLLIN,current->fdstate[arg]&FD_NONBLOCK);
-	}
-	case POLL: {
-		int64_t timeout=(int64_t)len;
-		if (buf>NFD || timeout<-1 || timeout>0x7fffffff) return -22;
-		if (buf && !accessible(arg,buf*8,1)) return -14;
-		struct mxpollfd *pf=(void *)arg;
-		int ready=0;
-		for (uint64_t i=0;i<buf;i++) {
-			int fd=pf[i].fd,h=slot_fd(fd);
-			pf[i].revents=fd<0 ? 0 : h<0 ? 32 : handle_events(h,pf[i].events,current->fdstate[fd]&FD_NONBLOCK);
-			ready+=!!pf[i].revents;
-		}
-		if (ready || !timeout) { current->poll_active=0; return ready; }
-		if (!current->poll_active) {
-			current->poll_active=1; current->poll_timed=timeout>0;
-			current->poll_at=uptime+(timeout+9)/10;
-		}
-		if (current->poll_timed && (int32_t)(uptime-current->poll_at)>=0) {
-			current->poll_active=0; return 0;
-		}
-		return RETRY_IO;
-	}
-	case PTYOPEN: {
-		if (!accessible(arg,8,1)) return -14;
-		int slot=1;
-		while (slot<nptys && ptys[slot].used) slot++;
-		if (slot==nptys && (nptys>=NPTY/2 || grow_table(&ptys,&nptys,sizeof(*ptys)))) return -24;
-		int a=-1,b=-1;
-		for (int i=0;i<NFD;i++) if (!current->fd[i]) { if (a<0) a=i; else { b=i; break; } }
-		if (b<0) return -24;
-		if (buf && pty_name(slot,buf,len)) return -22;
-		struct pty *p=ptys+slot;
-		__builtin_memset(p,0,sizeof(*p));
-		if (!(p->in.data=(uint8_t *)alloc_table())) return -12;
-		if (!(p->out.data=(uint8_t *)alloc_table())) { free_page((uintptr_t)p->in.data); return -12; }
-		p->used=1; p->mrefs=p->srefs=1; p->uid=current->uid; p->gid=current->gid; p->mode=0620;
-		p->term=console->term;
-		p->term.iflag=MX_ICRNL;
-		p->term.oflag=p->term.cflag=p->term.lflag=0;
-		p->term.cc[5]=1; p->term.cc[6]=0;
-		p->win.rows=25; p->win.cols=80;
-		current->fd[a]=PTY_HANDLE+slot*2+1; current->fdstate[a]=RW;
-		current->fd[b]=PTY_HANDLE+slot*2+2; current->fdstate[b]=RW;
-		((int *)arg)[0]=a; ((int *)arg)[1]=b;
-		return 0;
-	}
-	case TTYNAME: {
-		int h=slot_fd(arg);
-		if (h<0) return -9;
-		if (dev_handle(h) || sock_handle(h)) return -25;
-		if (h<3) {
-			if (!buf || len<10 || !accessible(buf,10,1)) return -34;
-			__builtin_memcpy((void *)buf,"/dev/cons",10);
-			return 0;
-		}
-		if (h<PTY_HANDLE || !(h&1)) return -25;
-		return pty_name((h-PTY_HANDLE)/2,buf,len);
-	}
-	case PTYWIN: case TTYGET: case TTYSET: case TTYGETPGRP: case TTYSETPGRP: {
-		int h=slot_fd(arg);
-		return h<0 ? -9 : tty_of(h)<0 ? -25 : pty_control(nr,tty_of(h),buf,len);
-	}
-	case FCTL: {
-		int fd=(int)arg;
-		if (slot_fd(fd)<0) return -9;
-		if (buf==1) return !!(current->fdstate[fd]&FD_CLOEXEC);
-		if (buf==2) { if (len&~1) return -22; current->fdstate[fd]=(current->fdstate[fd]&~FD_CLOEXEC)|(len?FD_CLOEXEC:0); return 0; }
-		int handle=slot_fd(fd);
-		if (buf==3 && handle>=3 && handle<PIPE_HANDLE) return file_flags(handle,0,0);
-		if (buf==3) return (current->fdstate[fd]&3)|((current->fdstate[fd]&FD_APPEND)?APPEND:0)|((current->fdstate[fd]&FD_NONBLOCK)?NONBLOCK:0);
-		if (buf==4) {
-			if (len&~(3u|APPEND|NONBLOCK)) return -22;
-			if (handle>=3 && handle<PIPE_HANDLE) { file_flags(handle,len,1); return 0; }
-			if (len&APPEND) current->fdstate[fd]|=FD_APPEND; else current->fdstate[fd]&=~FD_APPEND;
-			if (len&NONBLOCK) current->fdstate[fd]|=FD_NONBLOCK; else current->fdstate[fd]&=~FD_NONBLOCK;
-			return 0;
-		}
-		if (buf>=8 && buf<=10) {
-			int64_t lock[4];
-			if (!accessible(len,sizeof(lock),1)) return -14;
-			task_copy_in(len,lock,sizeof(lock));
-			int rc=file_record(handle,buf-8,lock,current->pid);
-			if (!rc && buf==8) __builtin_memcpy((void *)len,lock,sizeof(lock));
-			return rc;
-		}
-		if (buf==6 || buf==7) {
-			if (len>=NFD) return -22;
-			unsigned n=len;
-			while (n<NFD && current->fd[n]) n++;
-			if (n==NFD) return -24;
-			int handle=slot_fd(fd);
-			reference(handle,1);
-			current->fd[n]=current->fd[fd];
-			current->fdstate[n]=(current->fdstate[fd]&~FD_CLOEXEC)|(buf==7?FD_CLOEXEC:0);
-			return n;
-		}
-		if (buf==0 || buf==5) {
-			if (len>=NFD) return -22;
-			int n=(int)len;
-			if (n<0) for (n=0;n<NFD && current->fd[n];n++) {}
-			if (n>=NFD) return -24;
-			if (n!=(int)arg) { close_fd(n); reference(slot_fd(arg),1); current->fd[n]=current->fd[arg]; }
-			current->fdstate[n]=(current->fdstate[fd]&~(FD_CLOEXEC|FD_NONBLOCK))|((current->fdstate[fd]&FD_APPEND));
-			if (buf==5) current->fdstate[n]|=FD_CLOEXEC;
-			return n;
-		}
-		return -22;
-	}
-	case GETFL: {
-		int fd=(int)arg;
-		if (slot_fd(fd)<0) return -9;
-		return (current->fdstate[fd]&3)|((current->fdstate[fd]&FD_APPEND)?APPEND:0)|((current->fdstate[fd]&FD_NONBLOCK)?NONBLOCK:0);
-	}
-	case FLOCK: return file_lock(slot_fd(arg),buf);
-	case UMASK: {
-		uint32_t old=current->umask;
-		current->umask=arg&0777;
-		return old;
-	}
-	case GETCRED:
-		switch (arg) {
-		case 0: return current->uid;
-		case 1: return current->gid;
-		case 2: return current->ruid;
-		case 3: return current->rgid;
-		case 4: return current->suid;
-		case 5: return current->sgid;
-		default: return -22;
-		}
-	case SETCRED:
-		if ((arg!=0 && arg!=1) || buf>65535) return -22;
-		if (!arg) {
-			uint32_t id=(uint32_t)buf;
-			if (!current->uid) current->ruid=current->uid=current->suid=id;
-			else if (id==current->ruid || id==current->suid) current->uid=id;
-			else return -1;
-		} else {
-			uint32_t id=(uint32_t)buf;
-			if (!current->uid) current->rgid=current->gid=current->sgid=id;
-			else if (id==current->rgid || id==current->sgid) current->gid=id;
-			else return -1;
-		}
-		return 0;
-	case SETEID:
-		if ((arg!=0 && arg!=1) || buf>65535) return -22;
-		if (!arg) {
-			uint32_t id=(uint32_t)buf;
-			if (!current->uid || id==current->ruid || id==current->suid) current->uid=id;
-			else return -1;
-		} else {
-			uint32_t id=(uint32_t)buf;
-			if (!current->uid || id==current->rgid || id==current->sgid) current->gid=id;
-			else return -1;
-		}
-		return 0;
-	case GETGROUPS: case SETGROUPS: return group_op(nr,arg,buf);
-	case GETPRIO: case SETPRIO: return priority_op(nr,arg,buf,(int)len);
-	case CPUTIME: {
-		if (!accessible(arg,sizeof(struct mxcputime),1)) return -14;
-		struct mxcputime t={(uint)current->cpu_ticks,(uint)(current->cpu_ticks>>32),
-			(uint)current->child_ticks,(uint)(current->child_ticks>>32)};
-		__builtin_memcpy((void *)arg,&t,sizeof(t));
-		return 0;
-	}
-	case INSTALL: return current->uid ? -1 : installrun(arg,buf,len);
-	case GETENTROPY: {
-		if (buf && !accessible(arg,buf,1)) return -14;
-		if (buf>256) return -5;
-		if (!random_ready()) return RETRY_IO;
-		random_fill((void *)arg,buf);
-		return 0;
-	}
-	case HOSTNAME: {
-		if (len>1) return -22;
-		if (len) {
-			if (current->uid) return -1;
-			if (!buf || buf>64) return -22;
-			if (!accessible(arg,buf,0)) return -14;
-			for (uint64_t i=0;i<buf;i++) if (((uint8_t *)arg)[i]<33 || ((uint8_t *)arg)[i]>126) return -22;
-			__builtin_memcpy(hostname,(void *)arg,buf); hostname[buf]=0;
-			return 0;
-		}
-		size_t n=__builtin_strlen(hostname)+1;
-		if (buf<n) return -36;
-		if (!accessible(arg,n,1)) return -14;
-		__builtin_memcpy((void *)arg,hostname,n);
-		return 0;
-	}
-	case JOBCTL: {
-		if (arg==0) {
-			if (buf>1 || (buf==1 && current->parent!=1)) return -1;
-			current->session=current->pid; return 0;
-		}
-		if (arg<3 && current->session!=current->pid) return 0;
-		if (arg==1) { current->jobactive=1; current->cancelled=0; return 0; }
-		if (arg==2) { int rc=current->cancelled; current->jobactive=current->cancelled=0; return rc; }
-		if (arg==3 || arg==4) {
-			int pid=(int)buf;
-			for each(p) {
-				if (task_live(p) && p->parent==current->pid && p->pid==pid)
-					return canceljob(p,arg==4);
-			}
-			return -1;
-		}
-		return -22;
-	}
-	case PIPE: return pipe_open(arg);
-	case LSEEK: {
-		int h=slot_fd(arg);
-		if (h>=0 && (h<3 || h>=FILES)) return -29;
-		return file_seek(h,(long)buf,len);
-	}
-	case CLOSE: return close_fd(arg);
-	case READ: {
-		if (len && !accessible(buf,len,1)) return -14;
-		int rh=slot_fd(arg);
-		if (rh>=0 && (rh<3 || rh==SERIAL_HANDLE)) {
-			if ((current->fdstate[arg]&3)==WR) return -9;
-			con_poll();
-			rh=CONSOLE_HANDLE;
-		}
-		if (dev_handle(rh)) {
-			if ((current->fdstate[arg]&3)==WR) return -9;
-			long r=dev_read(rh,(char *)buf,len);
-			return r==RETRY_IO && (current->fdstate[arg]&FD_NONBLOCK) ? -11 : r;
-		}
-		if (sock_handle(rh)) return sock_io(arg,(char *)buf,len,0);
-		if (rh>=PTY_HANDLE) {
-			long r=pty_io(rh,(void *)buf,len,0,current->fdstate[arg]&FD_NONBLOCK);
-			if (r==RETRY_IO && (current->fdstate[arg]&FD_NONBLOCK)) return -11;
-			return r;
-		}
-		if (rh>=PIPE_HANDLE) {
-			long r=pipe_io(rh,(void *)buf,len,0);
-			return r==RETRY_IO && (current->fdstate[arg]&FD_NONBLOCK) ? -11 : r;
-		}
-		return file_read(slot_fd(arg),(void *)buf,len);
-	}
-	case WRITE: {
-		int wh=slot_fd(arg);
-		if (wh>=0 && wh<3) {
-			if (!(current->fdstate[arg]&3)) return -9;
-			wh=CONSOLE_HANDLE;
-		}
-		if (dev_handle(wh)) {
-			if (!(current->fdstate[arg]&3)) return -9;
-			if (len && !accessible(buf,len,0)) return -14;
-			return dev_write(wh,(char *)buf,len,current->fdstate[arg]&FD_NONBLOCK);
-		}
-		if (sock_handle(wh)) {
-			if (len && !accessible(buf,len,0)) return -14;
-			return sock_io(arg,(char *)buf,len,1);
-		}
-		if (wh>=PTY_HANDLE) {
-			if (len && !accessible(buf,len,0)) return -14;
-			long r=pty_io(wh,(void *)buf,len,1,current->fdstate[arg]&FD_NONBLOCK);
-			if (r==RETRY_IO && (current->fdstate[arg]&FD_NONBLOCK)) return -11;
-			return r;
-		}
-		if (wh>=PIPE_HANDLE) {
-			if (len && !accessible(buf,len,0)) return -14;
-			long r=pipe_io(wh,(void *)buf,len,1);
-			return r==RETRY_IO && (current->fdstate[arg]&FD_NONBLOCK) ? -11 : r;
-		}
-		if (wh<0) return -9;
-		if (len && !accessible(buf,len,0)) return -14;
-		return file_write(wh,(void *)buf,len);
-	}
-	case 0x100: {
-		if (!accessible(buf,16,1)) return -14;
-		if (arg!=1 && arg!=4) return -22;
-		if (arg==1 && !epoch_valid) return -5;
-		int64_t ts[2]={(arg==1 ? epoch : 0)+uptime/100,(uptime%100)*10000000};
-		__builtin_memcpy((void *)buf,ts,sizeof(ts));
-		return 0;
-	}
-	case SLEEP:
-		if ((uint64_t)arg>0x7fffffff || buf) return -22;
-		current->sleeping=arg>0;
-		if (arg) { current->wake=uptime+arg; current->state=SLEEPING; }
-		return 0;
-	case KILL: return sig_send((int)arg,buf ? (int)buf : 15);
-	case SIGSEND: return sig_send((int)arg,(int)buf);
-	case SIGACTION: return sig_action((int)arg,buf,len);
-	case SIGACTIONX: return sig_action((int)arg,buf,len);
-	case SIGMASK: return sig_mask((int)arg,buf,len);
-	case SIGPENDING:
-		if (!accessible(arg,4,1)) return -14;
-		__builtin_memcpy((void *)arg,&current->sigpending,4);
-		return 0;
-	case SIGRETURN: return sig_return();
-	case ALARM: {
-		int32_t left=current->alarm_at-uptime;
-		if ((uint64_t)arg>21474836) return -22;
-		uint32_t remaining=current->alarm_active && left>0 ? (left+99)/100 : 0;
-		current->alarm_active=arg>0;
-		current->alarm_every=0;
-		current->alarm_at=uptime+(uint32_t)arg*100;
-		return remaining;
-	}
-	case 0x101: {
-		int32_t left=current->alarm_at-uptime;
-		uint32_t now[2]={current->alarm_active ? left>0 ? left : 1 : 0,current->alarm_active ? current->alarm_every : 0};
-		if (len) {
-			if (!accessible(len,sizeof(now),1)) return -14;
-			__builtin_memcpy((void *)len,now,sizeof(now));
-		}
-		if (arg<0) return 0;
-		if (arg>0x7fffffff || buf>0x7fffffff) return -22;
-		current->alarm_active=arg>0;
-		current->alarm_at=uptime+arg;
-		current->alarm_every=buf;
-		return 0;
-	}
-	case GETPID: return current->pid;
-	case GETPPID: return current->parent;
-	case GETPGID: case GETSID: case SETPGID: case SETSID: return session_op(nr,arg,buf);
-	case MONOTICKS: return uptime;
-	case SBRK: return heap_grow(arg);
-	case SOCKETCALL: return socketcall(arg,buf,len);
+	case CALL_READ: return read_call(a,(char *)b,c);
+	case CALL_WRITE: return write_call(a,(char *)b,c);
+	case CALL_OPEN: return (rc=user_path(a,path)) ? rc : open_path(path,b,c);
+	case CALL_CLOSE: return close_fd(a);
+	case CALL_SEEK:
+		h=slot_fd(a);
+		if (h>=0 && (h<3 || h>=PIPE_HANDLE)) return c==SEEK_CUT ? -22 : -29;
+		return c!=SEEK_CUT ? file_seek(h,b,c) : (int64_t)b<0 ? -22 : file_truncate(h,b);
+	case CALL_STAT: return stat_call(a,b,c);
+	case CALL_POLL: return poll_files(a,b,c);
+	case CALL_REMOVE:
+		if (b>1) return -22;
+		return (rc=user_path(a,path)) ? rc : b ? file_rmdir(path) : file_unlink(path);
 	default: return -38;
 	}
 }
@@ -2003,6 +1974,12 @@ static int task_tables(struct task *p)
 	if (!p->pages) p->pages=(uint64_t *)alloc_table();
 	if (!p->stack_pt) p->stack_pt=(uint64_t *)alloc_table();
 	return p->pages && p->stack_pt;
+}
+static void drop_tables(struct task *p)
+{
+	if (p->pages) free_page((uintptr_t)p->pages);
+	if (p->stack_pt) free_page((uintptr_t)p->stack_pt);
+	p->pages=p->stack_pt=0;
 }
 static void load_tables(uint64_t *pages,uint64_t *stack)
 {
@@ -2033,6 +2010,7 @@ static void clear_pages(struct task *p)
 static void unhold(struct task *p)
 {
 	for each(q) if (q->heldby==p->pid) {
+		thaw(q);
 		q->heldby=0;
 		if (q->state==PARKED) ready(q); else q->resume=RUNNABLE;
 	}
@@ -2083,8 +2061,9 @@ static int fork_task(int lend)
 	p->root=current->root; p->ngroups=current->ngroups;
 	__builtin_memcpy(p->groups,current->groups,sizeof(p->groups));
 	p->pgid=current->pgid; p->sid=current->sid;
-	p->session=current->session; p->jobactive=0; p->cancelled=0; p->forced_exit=0;
+	p->session=current->session; p->forced_exit=0;
 	p->heldby=0;
+	p->freezing=0; p->guarded=current->guarded; p->age=current->age;
 	ready(p);
 	if (lend) { current->heldby=p->pid; current->state=PARKED; }
 	tracefork(p->pid);
@@ -2148,8 +2127,7 @@ static void retire(int status,int signal)
 	clear_pages(current);
 	unhold(current);
 	load_tables(0,0);
-	free_page((uintptr_t)current->pages); free_page((uintptr_t)current->stack_pt);
-	current->pages=current->stack_pt=0;
+	drop_tables(current);
 	event(TEXIT,current->pid,status,0,0);
 	traceend(current->pid);
 	current->status=status; current->waitstatus=signal ? signal : (status&255)<<8;
@@ -2169,22 +2147,22 @@ static struct context *finish(int status,int signal)
 	retire(status,signal);
 	return schedule();
 }
-static long wait_task(int pid,uint64_t dest,int extended,unsigned options)
+static long wait_task(int pid,uint64_t dest,uint64_t options)
 {
-	if (options&~7u) return -22;
+	if (options&~7ull) return -22;
 	if (dest && !accessible(dest,sizeof(int),1)) return -14;
 	int any=0;
 	for each(p) {
 		if (p==tasks || p->state==UNUSED || p->parent!=current->pid || (pid>0 && p->pid!=pid) ||
 		    (!pid && p->pgid!=current->pgid) || (pid<-1 && p->pgid!=-(int64_t)pid)) continue;
 		any=1;
-		if (extended && p->jobevent && (options&(p->jobevent==0xffff ? 4 : 2))) {
+		if (p->jobevent && (options&(p->jobevent==0xffff ? 4 : 2))) {
 			if (dest) *(int *)dest=p->jobevent;
 			p->jobevent=0;
 			return p->pid;
 		}
 		if (p->state==DEAD) {
-			if (dest) *(int *)dest=extended ? p->waitstatus : p->status;
+			if (dest) *(int *)dest=p->waitstatus;
 			current->child_ticks+=p->cpu_ticks+p->child_ticks;
 			p->state=UNUSED;
 			return p->pid;
@@ -2195,18 +2173,29 @@ static long wait_task(int pid,uint64_t dest,int extended,unsigned options)
 	current->state=WAITING;
 	current->retrying=1;
 	current->frame.ip-=2;
-	return extended ? WAITX : WAIT;
+	return CALL_WAIT;
 }
 static int replace_image(uint64_t,uint64_t,uint64_t);
+static void wake_sleepers(void)
+{
+	uint64_t now=clock_ns();
+	for each(p)
+		if (p->state==SLEEPING && now>=p->wake) { ready(p); p->sleeping=0; }
+		else if (p->state==IO_WAIT && p->poll_active && p->poll_timed && now>=p->poll_at) ready(p);
+	set_alarm();
+}
 static void clock_tick(void)
 {
 	uptime++;
+	tick_tsc=cycles();
+	if (!pm_timer && !(uptime%64)) { tick_cycles=(tick_tsc-rate_tsc)/64; rate_tsc=tick_tsc; }
+	wake_sleepers();
 	for (unsigned i=1;i<cpu_count;i++) if (cpus[i]->now!=&idle) cpu_send(cpus[i]->apic,33);
 	device_tick();
 	storage_commit(20);
 	wakeio();
 	for each(p) {
-		if (p->state==SLEEPING && uptime>=p->wake) { ready(p); p->sleeping=0; }
+		if (p->state==FROZEN && (int32_t)(uptime-p->thaw_at)>=0) thaw(p);
 		if (p->alarm_active && (int32_t)(uptime-p->alarm_at)>=0) {
 			p->alarm_active=p->alarm_every>0;
 			p->alarm_at=uptime+p->alarm_every;
@@ -2225,6 +2214,7 @@ static void service(unsigned vector)
 	else if (vector<48) timer_ack();
 	else { irqs[vector-48]++; netirq(vector-48); line_ack(vector-48); }
 	if (vector==32) { irqs[0]++; clock_tick(); }
+	if (vector==35) wake_sleepers();
 }
 void interrupt(unsigned vector)
 {
@@ -2245,25 +2235,27 @@ static struct context *handle(const struct context *f)
 		}
 		return schedule();
 	}
-	if (f->ax<NSYS && !current->retrying) { calls[f->ax]++; event(TENTER,f->ax,f->di,f->si,f->dx); }
-	if (f->ax!=READ) current->tty_active=0;
-	if (f->ax==POLL && current->held) current->held=2;
+	if (f->ax<CALLS && !current->retrying) { calls[f->ax]++; event(TENTER,f->ax,f->di,f->si,f->dx); }
+	if (f->ax!=CALL_READ) current->tty_active=0;
+	if (f->ax==CALL_POLL && current->held) current->held=2;
 	else sig_unhold();
-	if (f->ax==EXIT) return finish(f->di&255,0);
+	if (f->ax==CALL_EXIT) return finish(f->di&255,0);
 	long result;
-	if (f->ax==FORK) result=fork_task(f->di==1);
-	else if (f->ax==EXEC) result=replace_image(f->di,f->si,f->dx);
-	else if (f->ax==WAIT || f->ax==WAITX)
-		result=wait_task(f->di,f->si,f->ax==WAITX,f->ax==WAITX ? f->dx : 0);
-	else if (current->fifo && (f->ax==OPEN || f->ax==OPENMODE || f->ax==ATOP)) result=fifo_resume();
+	resumed=0; waits=0;
+	if (f->ax==CALL_FORK) result=fork_task(f->di==1);
+	else if (f->ax==CALL_EXEC) { if ((result=replace_image(f->di,f->si,f->dx))==1) goto woken; }
+	else if (f->ax==CALL_WAIT) result=wait_task(f->di,f->si,f->dx);
+	else if (current->fifo && f->ax==CALL_OPEN) result=fifo_resume();
 	else result=dispatch(f->ax,f->di,f->si,f->dx);
-	if (result==RETRY_IO && f->ax!=SIGRETURN) {
-		current->frame.ip-=2; current->state=IO_WAIT; current->retrying=1;
+	if (resumed) goto woken;
+	if (result==RETRY_IO) {
+		current->frame.ip-=2; current->state=IO_WAIT; current->retrying=1; current->waits=waits;
 	} else {
 		current->frame.ax=result;
 		if (current->held==2) sig_unhold();
 		if (current->state==RUNNABLE) { current->retrying=0; event(TRETURN,f->ax,result,0,0); }
 	}
+	woken:
 	if ((current->sigpending&~current->sigmask) &&
 	    (current->state==SLEEPING || current->state==IO_WAIT || current->state==WAITING)) current->state=RUNNABLE;
 	if (current->state==RUNNABLE && current->forced_exit) return finish(current->forced_exit,0);
@@ -2305,7 +2297,7 @@ static struct {
 static int user_string(uint64_t src,char *dst,size_t cap)
 {
 	for (size_t i=0;i<cap;i++) {
-		if (!accessible(src+i,1,0)) return -14;
+		if ((!i || !((src+i)%PAGE)) && !accessible(src+i,1,0)) return -14;
 		if (!(dst[i]=*(const char *)(src+i))) return 0;
 	}
 	return -7;
@@ -2328,6 +2320,777 @@ static int copy_args(uint64_t vec,unsigned k)
 	}
 	return -7;
 }
+static const unsigned char ident[] = {0x7f,'E','L','F',2,1,1,ELFOSABI_STANDALONE,2};
+#define IMAGE_NOTE 0x58494933
+#define SHOT_WAIT 20
+enum { HELD_NONE, HELD_LOST, HELD_TTY, HELD_DEVICE, HELD_FILE, HELD_PIPE, HELD_SAME, HELD_FIFO, HELD_PTY, HELD_UNNAMED, HELD_TWIN };
+#define HELD_LOCKS 4096
+struct held { int kind,index; uint32_t flags,lock,at,size,records; uint64_t pos; };
+static struct saved {
+	unsigned char fp[576] __attribute__((aligned(64)));
+	struct context frame;
+	uint64_t heap,end,tls,clock,cpu_ticks,child_ticks;
+	int pid,parent,pgid,sid,session,state,retrying,heldby,status,waitstatus,jobevent,didexec,nice;
+	int held,sigdepth,sleeping,poll_active,poll_timed,alarm_active,tty,fg,ready,eof,tail;
+	uint32_t sigpending,sigmask,heldmask,umask,sleep_left,poll_left,alarm_left,alarm_every,typed,shown,rings;
+	uint32_t uid,gid,ruid,rgid,suid,sgid,ngroups,groups[NGROUPS];
+	struct mxtermios term;
+	struct sigact sigaction[32];
+	struct sigctx sigctx[4];
+	uint16_t fdstate[NFD];
+	struct held file[NFD];
+	char cwd[192],cmdline[192],name[32];
+} saved;
+static uint64_t *shot_slot(uint64_t *table,uint64_t n,int create)
+{
+	for (int shift=18;shift;shift-=9) {
+		uint64_t *next=table+((n>>shift)&511);
+		if (!*next && (!create || !(*next=alloc_table()))) return 0;
+		table=(uint64_t *)*next;
+	}
+	return table+(n&511);
+}
+static int shot_put(uint64_t *shot,uint64_t pos,const void *src,size_t len)
+{
+	for (size_t done=0,n;done<len;done+=n) {
+		uint64_t at=pos+done,*page=shot_slot(shot,at/PAGE,1);
+		if (!page || (!*page && !(*page=alloc_table()))) return -12;
+		n=PAGE-at%PAGE;
+		if (n>len-done) n=len-done;
+		__builtin_memcpy((char *)*page+at%PAGE,(const char *)src+done,n);
+	}
+	return 0;
+}
+void image_free(void *shot)
+{
+	uint64_t *top=shot;
+	if (!top) return;
+	for (unsigned i=0;i<512 && top[i];i++) {
+		uint64_t *next=(uint64_t *)top[i];
+		for (unsigned j=0;j<512 && next[j];j++) {
+			uint64_t *pages=(uint64_t *)next[j];
+			for (unsigned k=0;k<512;k++) if (pages[k]) free_page(pages[k]);
+			free_page(next[j]);
+		}
+		free_page(top[i]);
+	}
+	free_page((uintptr_t)top);
+}
+void image_read(void *shot,uint64_t pos,char *out,size_t len)
+{
+	for (size_t done=0,n;done<len;done+=n) {
+		uint64_t at=pos+done,*page=shot_slot(shot,at/PAGE,0);
+		n=PAGE-at%PAGE;
+		if (n>len-done) n=len-done;
+		if (page && *page) __builtin_memcpy(out+done,(char *)physical_window(*page,0)+at%PAGE,n);
+		else __builtin_memset(out+done,0,n);
+	}
+}
+static uint32_t page_flags(uint64_t pte)
+{
+	uint32_t w=pte&(2|SHARED) ? PF_W : 0;
+	return !(pte&1) ? 0 : PF_R|w|((noexec ? !(pte&noexec) : !w) ? PF_X : 0);
+}
+static int next_run(struct task *p,Elf64_Phdr *run)
+{
+	uint64_t va=run->p_vaddr+run->p_memsz;
+	if (va<BASE) va=BASE;
+	run->p_memsz=run->p_flags=0;
+	for (;va<TOP;va+=PAGE) {
+		if (va==HEAP_LIMIT) {
+			if (run->p_flags) break;
+			va=STACK;
+		}
+		uint64_t *pte=slot(p,va,0);
+		uint32_t flags=pte ? page_flags(*pte) : 0;
+		if (run->p_flags && flags!=run->p_flags) break;
+		if (!pte) va+=511*PAGE;
+		if (!flags) continue;
+		if (!run->p_flags) { run->p_vaddr=va; run->p_flags=flags; }
+		run->p_memsz+=PAGE;
+	}
+	return !!run->p_flags;
+}
+static struct task *find_task(int pid)
+{
+	struct task *p=tasks;
+	while (p && (!task_live(p) || p->pid!=pid)) p=p->next;
+	return p;
+}
+static int may_copy(struct task *p)
+{
+	return !current->uid || (!p->guarded && p->uid==current->uid && p->ruid==current->uid && p->suid==current->uid);
+}
+int image_access(int pid,uint32_t *owner)
+{
+	struct task *p=find_task(pid);
+	if (!p) return -2;
+	*owner=p->guarded ? 0 : p->uid;
+	return may_copy(p) ? 0 : -13;
+}
+static int left_out(struct task *p)
+{
+	return p==current || p->state==DEAD || !may_copy(p);
+}
+static struct task *member(unsigned index)
+{
+	struct task *p=tasks;
+	while (p && p->index!=index) p=p->next;
+	return p;
+}
+static unsigned family(struct task *root)
+{
+	unsigned n=1;
+	for each(p) p->index=0;
+	root->index=1;
+	for (unsigned i=1;i<=n;i++) {
+		struct task *q=member(i);
+		if (left_out(q)) continue;
+		for each(p) if (!p->index && p->state!=UNUSED && p->parent==q->pid) p->index=++n;
+	}
+	return n;
+}
+static void thaw(struct task *p)
+{
+	p->freezing=0;
+	if (p->state!=FROZEN) return;
+	p->state=p->thawed;
+	if (p->state==RUNNABLE || p->state==IO_WAIT || p->state==WAITING || (p->sigpending&~p->sigmask)) ready(p);
+}
+static int freeze(unsigned n)
+{
+	int waiting=0;
+	for (unsigned i=1;i<=n;i++) {
+		struct task *p=member(i);
+		if (left_out(p)) continue;
+		p->thaw_at=uptime+SHOT_WAIT;
+		if (p->cpu) { p->freezing=waiting=1; cpu_send(p->cpu->apic,34); }
+		else if (p->state!=FROZEN) { p->thawed=p->state; p->state=FROZEN; }
+	}
+	return waiting;
+}
+static uint32_t left_ns(int active,uint64_t at)
+{
+	uint64_t now=clock_ns();
+	return active && at>now ? (at-now+TICK-1)/TICK : 0;
+}
+static uint32_t left(int active,uint32_t at)
+{
+	return active && (int32_t)(at-(uint32_t)uptime)>0 ? at-(uint32_t)uptime : 0;
+}
+static struct pty *terminal(struct task *p)
+{
+	for (struct pty *t=ptys;t<ptys+nptys;t++) if (t->used && t->sid==p->sid) return t;
+	for (int i=0;i<3;i++) {
+		int h=tty_of(p->fd[i]-1);
+		if (h>=0 && (h&1)) return PTY_OF(h);
+	}
+	return 0;
+}
+static int same_file(struct task *p,int fd,int twin)
+{
+	for (unsigned i=1;i<=p->index;i++) {
+		struct task *q=member(i);
+		if (left_out(q)) continue;
+		for (int j=0;j<(q==p ? fd : NFD);j++) if (twin ? file_same(q->fd[j]-1,p->fd[fd]-1) : q->fd[j]==p->fd[fd]) return (i-1)*NFD+j;
+	}
+	return -1;
+}
+static int save_ring(uint64_t *shot,uint64_t at,struct ring *r)
+{
+	for (unsigned i=0;i<r->count;i++) if (shot_put(shot,at+i,r->data+(r->head+i)%PTY_SIZE,1)) return -12;
+	return 0;
+}
+static int save_pipe(uint64_t *shot,uint64_t at,struct pipe *p)
+{
+	for (unsigned done=0,n;done<p->count;done+=n) {
+		unsigned from=(p->start+done)%PIPE_SIZE;
+		n=PAGE-from%PAGE;
+		if (n>p->count-done) n=p->count-done;
+		if (shot_put(shot,at+done,p->page[from/PAGE]+from%PAGE,n)) return -12;
+	}
+	return 0;
+}
+static long save_pty(uint64_t *shot,uint64_t at,struct pty *p)
+{
+	struct pty t=*p;
+	t.in.data=t.out.data=0; t.in.head=t.out.head=0;
+	if (shot_put(shot,at,&t,sizeof(t)) || save_ring(shot,at+sizeof(t),&p->in) || save_ring(shot,at+sizeof(t)+t.in.count,&p->out)) return -12;
+	return sizeof(t)+t.in.count+t.out.count;
+}
+static int save_unnamed(uint64_t *shot,uint64_t at,int fd,uint64_t size)
+{
+	static uint8_t part[PAGE];
+	for (uint64_t done=0;done<size;done+=PAGE) {
+		size_t n=size-done<PAGE ? size-done : PAGE;
+		if (file_contents(fd,done,part,n)!=(int)n) return -5;
+		if (shot_put(shot,at+done,part,n)) return -12;
+	}
+	return 0;
+}
+static long save_files(uint64_t *shot,uint64_t at,struct task *p,struct pty *tty)
+{
+	uint64_t data=at+sizeof(saved);
+	for (int i=0;i<NFD;i++) {
+		struct held *f=saved.file+i;
+		int h=p->fd[i]-1,same,rc;
+		int64_t size,lock[4];
+		char path[192];
+		if (h<0 || i==p->fifo-1) continue;
+		f->kind=HELD_LOST;
+		f->at=data-at;
+		if (tty_of(h)>=0) {
+			struct pty *t=PTY_OF(tty_of(h));
+			if (t==tty && (tty_of(h)&1)) f->kind=HELD_TTY;
+			else if (t->saved) {
+				f->kind=HELD_PTY; f->index=t-ptys; f->flags=h&1;
+				if (t->saved==1 && (size=save_pty(shot,data,t))<0) return size;
+				else if (t->saved==1) f->size=size;
+				t->saved=2;
+			}
+		} else if (dev_handle(h)) {
+			struct fbstate screen;
+			int raw=rawkeys;
+			f->kind=HELD_DEVICE; f->index=h-DEV_HANDLE;
+			f->size=h==FB_HANDLE ? sizeof(screen) : h==KBD_HANDLE ? sizeof(raw) : 0;
+			fb_device_save(&screen);
+			if (shot_put(shot,data,h==FB_HANDLE ? (void *)&screen : (void *)&raw,f->size)) return -12;
+		}
+		else if (h>=PIPE_HANDLE && h<PTY_HANDLE) {
+			struct pipe *q=PIPE_OF(h);
+			if (q->file && !file_held(q->file,path,&f->flags,&f->lock,&f->pos)) {
+				f->kind=HELD_FIFO; f->size=sizeof(path);
+				if (shot_put(shot,data,path,sizeof(path))) return -12;
+			} else f->kind=HELD_PIPE;
+			f->index=q-pipes; f->flags=h&3;
+			if (!q->saved && save_pipe(shot,data+f->size,q)) return -12;
+			if (!q->saved) f->size+=q->count;
+			q->saved=1;
+		} else if (h<PIPE_HANDLE && (same=same_file(p,i,0))>=0) { f->kind=HELD_SAME; f->index=same; }
+		else if (h<PIPE_HANDLE && !file_held(h,path,&f->flags,&f->lock,&f->pos)) {
+			f->kind=HELD_FILE; f->size=__builtin_strlen(path)+1;
+			if (shot_put(shot,data,path,f->size)) return -12;
+		} else if (h<PIPE_HANDLE && (size=file_unlinked(h))>=0) {
+			if ((same=same_file(p,i,1))>=0) { f->kind=HELD_TWIN; f->index=same; }
+			else if ((uint64_t)size<=free_bytes()/4 && size<=INT32_MAX) {
+				f->kind=HELD_UNNAMED; f->size=size;
+				if ((rc=save_unnamed(shot,data,h,size))) return rc;
+			}
+		}
+		data+=f->size;
+		for (int k=0;h>=3 && h<PIPE_HANDLE && f->records<HELD_LOCKS && file_next_record(h,p->pid,&k,lock);data+=sizeof(lock),f->records++)
+			if (shot_put(shot,data,lock,sizeof(lock))) return -12;
+	}
+	return data;
+}
+static long save_note(uint64_t *shot,uint64_t at,struct task *p,struct pty *tty)
+{
+	__builtin_memset(&saved,0,sizeof(saved));
+	saved.pid=p->pid; saved.parent=p->parent; saved.pgid=p->pgid; saved.sid=p->sid; saved.session=p->session;
+	saved.uid=p->uid; saved.gid=p->gid; saved.ruid=p->ruid; saved.rgid=p->rgid; saved.suid=p->suid; saved.sgid=p->sgid;
+	saved.ngroups=p->ngroups; __builtin_memcpy(saved.groups,p->groups,sizeof(saved.groups));
+	copy(saved.name,p->name,sizeof(saved.name));
+	saved.state=DEAD; saved.cpu_ticks=p->cpu_ticks; saved.child_ticks=p->child_ticks;
+	if (p->state==DEAD) { saved.status=p->status; saved.waitstatus=p->waitstatus; }
+	else if (p!=current) { saved.status=137; saved.waitstatus=9; }
+	if (left_out(p)) return shot_put(shot,at,&saved,sizeof(saved)) ? -12 : (long)(at+sizeof(saved));
+	saved.state=p->thawed; saved.heldby=p->heldby; saved.retrying=p->retrying;
+	saved.jobevent=p->jobevent; saved.didexec=p->didexec; saved.nice=p->nice;
+	saved.frame=p->frame; saved.heap=p->heap; saved.end=p->end; saved.tls=p->tls; saved.clock=uptime+p->age;
+	__builtin_memcpy(saved.fp,p->fp,sizeof(saved.fp));
+	saved.sigpending=p->sigpending; saved.sigmask=p->sigmask; saved.held=p->held; saved.heldmask=p->heldmask; saved.umask=p->umask;
+	for each(q) if (q->index && q->parent==p->pid && q->state!=DEAD && left_out(q)) saved.sigpending|=SIGBIT(17);
+	saved.sleeping=p->sleeping; saved.sleep_left=left_ns(p->sleeping,p->wake);
+	saved.poll_active=p->poll_active; saved.poll_timed=p->poll_timed; saved.poll_left=left_ns(p->poll_timed,p->poll_at);
+	saved.alarm_active=p->alarm_active; saved.alarm_every=p->alarm_every; saved.alarm_left=left(p->alarm_active,p->alarm_at);
+	saved.sigdepth=p->sigdepth;
+	__builtin_memcpy(saved.sigaction,p->sigaction,sizeof(saved.sigaction));
+	__builtin_memcpy(saved.sigctx,p->sigctx,sizeof(saved.sigctx));
+	__builtin_memcpy(saved.fdstate,p->fdstate,sizeof(saved.fdstate));
+	copy(saved.cwd,p->cwd,sizeof(saved.cwd)); copy(saved.cmdline,p->cmdline,sizeof(saved.cmdline));
+	long end=save_files(shot,at,p,tty);
+	if (end>=0 && p->index==1 && tty) {
+		saved.tty=1; saved.term=tty->term; saved.fg=tty->fg; saved.ready=tty->ready; saved.eof=tty->eof; saved.tail=tty->tail;
+		saved.typed=tty->in.count; saved.rings=end-at;
+		if (save_ring(shot,end,&tty->in)) return -12;
+		end+=saved.typed;
+		if (tty!=console) {
+			saved.shown=tty->out.count;
+			if (save_ring(shot,end,&tty->out)) return -12;
+			end+=saved.shown;
+		}
+	}
+	return end<0 || shot_put(shot,at,&saved,sizeof(saved)) ? -12 : end;
+}
+static int save_pages(uint64_t *shot,struct task *p,const Elf64_Phdr *run)
+{
+	for (uint64_t off=0;off<run->p_memsz;off+=PAGE) {
+		uint64_t *pte=slot(p,run->p_vaddr+off,0),*page=shot_slot(shot,(run->p_offset+off)/PAGE,1);
+		if (!page || share_page(*pte&FRAME_MASK,0)) return -12;
+		if (*pte&2) *pte=(*pte&~2ULL)|SHARED;
+		*page=*pte&FRAME_MASK;
+	}
+	return 0;
+}
+static long save_family(uint64_t *shot,unsigned n)
+{
+	struct pty *tty=terminal(member(1));
+	unsigned parts=n;
+	int last=0;
+	for (struct pty *t=ptys;t<ptys+nptys;t++) t->saved=0;
+	for (unsigned i=1;i<=n;i++) {
+		Elf64_Phdr run={0};
+		struct task *p=member(i);
+		int ids[]={p->pid,p->pgid,p->sid};
+		for (int j=0;j<3;j++) if (last<ids[j]) last=ids[j];
+		if (left_out(p)) continue;
+		while (next_run(p,&run)) parts++;
+		for (int j=0;j<NFD;j++) if (p->fd[j]>PTY_HANDLE+2 && p->fd[j]<=DEV_HANDLE && (p->fd[j]&1)==1) PTY_OF(p->fd[j]-1)->saved=1;
+	}
+	if (tty && tty->saved) tty=0;
+	for (struct pipe *q=pipes;q<pipes+npipes;q++) q->saved=0;
+	if (parts>65535) return -27;
+	Elf64_Ehdr h={.e_type=ET_CORE,.e_machine=EM_X86_64,.e_version=1,
+		.e_phoff=sizeof(h),.e_flags=last,.e_ehsize=sizeof(h),.e_phentsize=sizeof(Elf64_Phdr),.e_phnum=parts};
+	uint64_t entry=sizeof(h),at=(sizeof(h)+parts*sizeof(Elf64_Phdr)+PAGE-1)&-PAGE;
+	__builtin_memcpy(h.e_ident,ident,sizeof(ident));
+	if (shot_put(shot,0,&h,sizeof(h))) return -12;
+	for (unsigned i=1;i<=n;i++) {
+		struct task *p=member(i);
+		Elf64_Phdr run={0};
+		long end=save_note(shot,at,p,tty);
+		if (end<0) return end;
+		Elf64_Phdr note={.p_type=PT_NOTE,.p_flags=IMAGE_NOTE,.p_offset=at,.p_filesz=end-at};
+		if (shot_put(shot,entry,&note,sizeof(note))) return -12;
+		entry+=sizeof(note); at=(end+PAGE-1)&-PAGE;
+		if (!left_out(p)) while (next_run(p,&run)) {
+			run.p_type=PT_LOAD; run.p_offset=at; run.p_filesz=run.p_memsz; run.p_align=PAGE;
+			if (shot_put(shot,entry,&run,sizeof(run)) || save_pages(shot,p,&run)) return -12;
+			entry+=sizeof(run); at+=run.p_memsz;
+		}
+	}
+	return at;
+}
+long image_take(int pid,void **shot)
+{
+	struct task *root=find_task(pid);
+	if (!root) return -3;
+	if (root==current || root==tasks) return -22;
+	if (!may_copy(root)) return -13;
+	unsigned n=family(root);
+	if (freeze(n)) return RETRY_IO;
+	uint64_t *top=(uint64_t *)alloc_table();
+	long size=top ? save_family(top,n) : -12;
+	for (unsigned i=1;i<=n;i++) thaw(member(i));
+	if (size<0) { image_free(top); return size; }
+	*shot=top;
+	return size;
+}
+static int code(uint64_t va) { return va>=BASE && va<HEAP_LIMIT; }
+static int clean_frame(struct context *f,unsigned char *fp)
+{
+	f->cs=35; f->ss=27; f->irq=0; f->flags=(f->flags&0xcd5)|0x202;
+	fp[26]=fp[27]=0; fp[512]&=3;
+	__builtin_memset(fp+513,0,63);
+	return code(f->ip) && f->sp<=TOP;
+}
+static int check_note(void)
+{
+	if (saved.pid<2 || saved.pid>=1<<30 || saved.pgid<0 || saved.pgid>=1<<30 || saved.sid<0 || saved.sid>=1<<30 ||
+	    saved.nice<-20 || saved.nice>19 || saved.ngroups>NGROUPS || saved.state<RUNNABLE || saved.state>PARKED) return 0;
+	saved.cwd[sizeof(saved.cwd)-1]=saved.cmdline[sizeof(saved.cmdline)-1]=saved.name[sizeof(saved.name)-1]=0;
+	if (saved.state==DEAD) return 1;
+	if (!clean_frame(&saved.frame,saved.fp) || saved.tls>TOP || saved.heap<BASE || saved.heap%PAGE || saved.heap>saved.end ||
+	    saved.end>HEAP_LIMIT-PAGE || (unsigned)saved.sigdepth>4 || (unsigned)saved.held>2) return 0;
+	for (int i=0;i<saved.sigdepth;i++) if (!clean_frame(&saved.sigctx[i].frame,saved.sigctx[i].fp)) return 0;
+	for (int i=1;i<32;i++) {
+		struct sigact *a=saved.sigaction+i;
+		if (a->handler>1 && (!code(a->handler) || !code(a->restorer))) return 0;
+		a->flags&=7;
+	}
+	return 1;
+}
+static int pid_taken(int pid)
+{
+	for each(p) if (p->state!=UNUSED && !p->index && (p->pid==pid || p->pgid==pid || p->sid==pid)) return 1;
+	return 0;
+}
+static void blank(struct task *p)
+{
+	struct task *next=p->next;
+	uint64_t *pages=p->pages,*stack=p->stack_pt;
+	__builtin_memset(p,0,sizeof(*p));
+	p->next=next; p->pages=pages; p->stack_pt=stack;
+}
+static struct task *new_task(void)
+{
+	struct task *p=tasks;
+	while (p->state!=UNUSED) if (!p->next && !(p->next=alloc_block(sizeof(*p)))) return 0; else p=p->next;
+	blank(p);
+	return p;
+}
+static int read_at(long fd,uint64_t pos,void *dst,size_t len)
+{
+	return file_seek(fd,pos,0)<0 || file_read(fd,dst,len)!=(long)len ? -5 : 0;
+}
+static int fill_pipe(long fd,struct pipe *p,unsigned size,uint64_t at)
+{
+	int rc=0;
+	p->start=0; p->count=size;
+	for (unsigned done=0,n;done<size && !rc;done+=n) {
+		n=size-done<PAGE ? size-done : PAGE;
+		if (!p->page[done/PAGE] && !(p->page[done/PAGE]=(uint8_t *)alloc_table())) rc=-12;
+		else rc=read_at(fd,at+done,p->page[done/PAGE],n);
+	}
+	return rc;
+}
+static int wake_pipe(long fd,struct held *f,uint64_t at)
+{
+	struct pipe *p=pipes;
+	if (f->index<0) return -8;
+	while (p<pipes+npipes && ((!p->readers && !p->writers) || p->saved!=f->index+1)) p++;
+	if (p<pipes+npipes) return PIPE_HANDLE+(p-pipes)*4;
+	if (f->size>PIPE_SIZE) return -8;
+	if (!(p=pipe_slot())) return -23;
+	int h=PIPE_HANDLE+(p-pipes)*4,rc=fill_pipe(fd,p,f->size,at);
+	p->saved=f->index+1;
+	if (!rc) return h;
+	reference(h|PIPE_READ,1); reference(h|PIPE_READ,-1);
+	return rc;
+}
+static int wake_fifo(long fd,struct held *f,uint64_t at)
+{
+	char path[192];
+	int mode=(f->flags&3)==PIPE_READ ? RD : (f->flags&3)==PIPE_WRITE ? WR : RW,rc=0;
+	unsigned size=f->size-sizeof(path);
+	if (f->size<sizeof(path) || size>PIPE_SIZE || read_at(fd,at,path,sizeof(path))) return -8;
+	path[sizeof(path)-1]=0;
+	int h=file_open_options(path,mode,0,0);
+	if (h<0) return LOST_HANDLE;
+	if (!file_fifo(h)) { file_close(h); return LOST_HANDLE; }
+	if ((h=fifo_open(h,mode))<0) return h;
+	if (size && !PIPE_OF(h)->count) rc=fill_pipe(fd,PIPE_OF(h),size,at+sizeof(path));
+	if (rc) reference(h,-1);
+	return rc ? rc : h;
+}
+static void wake_ring(long fd,uint64_t at,unsigned len,struct ring *r)
+{
+	if (!r->data || r->count || len>PTY_SIZE || read_at(fd,at,r->data,len)) return;
+	r->head=0; r->count=len;
+}
+static int wake_pty(long fd,struct held *f,uint64_t at)
+{
+	struct pty s,*t=ptys;
+	int h=0;
+	if (f->index<0) return -8;
+	while (t<ptys+nptys && (!t->used || t->saved!=f->index+1)) t++;
+	if (t==ptys+nptys) {
+		if (f->size<sizeof(s) || read_at(fd,at,&s,sizeof(s))) return -8;
+		if ((h=pty_new())<0) return h;
+		t=PTY_OF(h);
+		t->saved=f->index+1; t->oldsid=s.sid; t->oldfg=s.fg;
+		t->mode=s.mode&0777; t->win=s.win; t->term=s.term;
+		t->term.ispeed=t->term.ospeed=115200;
+		wake_ring(fd,at+sizeof(s),s.in.count,&t->in);
+		wake_ring(fd,at+sizeof(s)+s.in.count,s.out.count,&t->out);
+		t->ready=s.ready<t->in.count ? s.ready : t->in.count; t->eof=!!s.eof; t->tail=s.tail&3;
+	}
+	h=PTY_HANDLE_OF(t)|(f->flags&1);
+	reference(h,1);
+	return h;
+}
+static void wake_sessions(struct task *root)
+{
+	for (struct pty *t=ptys;t<ptys+nptys;t++) {
+		int sid=0,fg=0;
+		if (!t->used || !t->saved) continue;
+		for each(q) if (q->index>1 && q->state!=DEAD && q->sid==t->oldsid && q->sid!=root->sid) {
+			sid=q->sid;
+			if (q->pgid==t->oldfg) fg=q->pgid;
+		}
+		for (struct pty *o=ptys;o<ptys+nptys;o++) if (o->sid==sid) sid=0;
+		t->sid=sid; t->fg=sid && fg ? fg : sid;
+	}
+}
+static int wake_unnamed(long fd,struct held *f,uint64_t at)
+{
+	static uint8_t part[PAGE];
+	int h=file_unnamed(0);
+	if (h<0) return LOST_HANDLE;
+	for (uint64_t done=0;done<f->size;done+=PAGE) {
+		size_t n=f->size-done<PAGE ? f->size-done : PAGE;
+		int rc=read_at(fd,at+done,part,n);
+		if (!rc && file_write(h,part,n)!=(long)n) rc=-28;
+		if (rc) { file_close(h); return rc; }
+	}
+	return h;
+}
+static int wake_device(long fd,struct held *f,uint64_t at,unsigned need)
+{
+	int h=DEV_HANDLE+f->index,raw;
+	struct fbstate screen;
+	if ((unsigned)f->index>=DEVICES || dev_access(h,need,current->uid,current->gid) || (h=open_device(h,need==2 ? WR : need==6 ? RW : RD))<0) return LOST_HANDLE;
+	if (h==FB_HANDLE && !read_at(fd,at,&screen,sizeof(screen))) fb_device_restore(&screen);
+	if (h==KBD_HANDLE && !read_at(fd,at,&raw,sizeof(raw))) kbdraw(raw);
+	return h;
+}
+static int wake_file(long fd,struct held *f,uint64_t at)
+{
+	char path[192];
+	if (!f->size || f->size>sizeof(path) || read_at(fd,at,path,f->size)) return -8;
+	path[f->size-1]=0;
+	int h=file_open_options(path,f->flags&(3|APPEND),0,0);
+	if (h<0) return LOST_HANDLE;
+	if (file_fifo(h)) { file_close(h); return LOST_HANDLE; }
+	file_flags(h,f->flags,1);
+	file_seek(h,f->pos,0);
+	if (f->lock) file_lock(h,(f->lock&3)|4);
+	return h;
+}
+static int wake_files(long fd,uint64_t at,struct task *p,int tty,struct task *root)
+{
+	for (int i=0;i<NFD;i++) {
+		struct held *f=saved.file+i;
+		struct task *q;
+		unsigned mode=saved.fdstate[i]&3;
+		int h=LOST_HANDLE;
+		switch (f->kind) {
+		case HELD_NONE: continue;
+		case HELD_TTY:
+			h=i<3 && slot_fd(i)>=0 ? slot_fd(i) : tty<0 ? LOST_HANDLE : tty;
+			reference(h,1);
+			break;
+		case HELD_PIPE:
+			if ((h=wake_pipe(fd,f,at+f->at))>=0) reference(h|=f->flags&PIPE_READ ? PIPE_READ : PIPE_WRITE,1);
+			break;
+		case HELD_SAME: case HELD_TWIN:
+			q=f->index<0 ? 0 : f->index<NFD ? root : member(f->index/NFD+1);
+			if (!q || !q->fd[f->index%NFD]) break;
+			if (f->kind==HELD_SAME) reference(h=q->fd[f->index%NFD]-1,1);
+			else if ((h=file_unnamed(q->fd[f->index%NFD]-1))<0) h=LOST_HANDLE;
+			break;
+		case HELD_FIFO: h=wake_fifo(fd,f,at+f->at); break;
+		case HELD_PTY: h=wake_pty(fd,f,at+f->at); break;
+		case HELD_UNNAMED: h=wake_unnamed(fd,f,at+f->at); break;
+		case HELD_DEVICE: h=wake_device(fd,f,at+f->at,mode==WR ? 2 : mode==RW ? 6 : 4); break;
+		case HELD_FILE: h=wake_file(fd,f,at+f->at);
+		}
+		if (h<0) return h;
+		p->fd[i]=h+1;
+		if ((f->kind==HELD_UNNAMED || f->kind==HELD_TWIN) && h!=LOST_HANDLE) {
+			file_resume(h,f->flags,f->pos);
+			if (f->lock) file_lock(h,(f->lock&3)|4);
+		}
+		if (f->records>HELD_LOCKS) return -8;
+		for (unsigned k=0;k<f->records && h>=3 && h<PIPE_HANDLE;k++) {
+			int64_t lock[4];
+			if (read_at(fd,at+f->at+f->size+k*sizeof(lock),lock,sizeof(lock))) return -8;
+			file_record(h,1,lock,p->pid);
+		}
+		p->fdstate[i]=saved.fdstate[i]&(3|FD_NONBLOCK|FD_CLOEXEC|FD_APPEND);
+	}
+	return 0;
+}
+static int wake_name(int id,int was,int now)
+{
+	return id==was ? now : pid_taken(id) ? -1 : id;
+}
+static int wake_names(struct task *p,struct task *old,const struct saved *first)
+{
+	int lead=old->pid==old->sid && first->pid==first->sid,pid=lead ? first->pid : old->pid;
+	if (p->index==1) {
+		p->pid=pid; p->parent=old->parent;
+		p->pgid=lead ? pid : old->pgid; p->sid=lead ? pid : old->sid;
+		p->session=saved.session==saved.pid ? pid : old->session;
+		return lead && pid!=old->pid && pid_taken(pid) ? -16 : 0;
+	}
+	int found=saved.parent==first->pid;
+	for each(q) if (q->index && q!=p) {
+		if (q->pid==saved.pid) return -8;
+		found|=q->pid==saved.parent && q->state!=DEAD;
+	}
+	if (!found || saved.pid==first->pid) return -8;
+	p->pid=saved.pid; p->parent=saved.parent==first->pid ? pid : saved.parent;
+	p->pgid=wake_name(saved.pgid,first->pgid,lead ? pid : old->pgid);
+	p->sid=wake_name(saved.sid,first->sid,lead ? pid : old->sid);
+	p->session=saved.session==first->pid ? pid : saved.session==first->session ? old->session : saved.session;
+	return pid_taken(p->pid) || p->pgid<0 || p->sid<0 ? -16 : 0;
+}
+static void wake_state(struct task *p,struct task *old)
+{
+	int root=!old->uid;
+	p->uid=root ? saved.uid : old->uid; p->gid=root ? saved.gid : old->gid;
+	p->ruid=root ? saved.ruid : old->uid; p->rgid=root ? saved.rgid : old->gid;
+	p->suid=root ? saved.suid : old->uid; p->sgid=root ? saved.sgid : old->gid;
+	p->ngroups=root ? saved.ngroups : old->ngroups;
+	__builtin_memcpy(p->groups,root ? saved.groups : old->groups,sizeof(p->groups));
+	p->nice=!root && saved.nice<old->nice ? old->nice : saved.nice;
+	p->root=old->root; p->guarded=old->guarded;
+	copy(p->name,saved.name,sizeof(p->name));
+	p->status=saved.status; p->waitstatus=saved.waitstatus;
+	p->cpu_ticks=saved.cpu_ticks; p->child_ticks=saved.child_ticks;
+	if (saved.state==DEAD) { p->state=DEAD; return; }
+	p->state=FROZEN; p->thaw_at=uptime+SHOT_WAIT;
+	p->thawed=saved.state; p->heldby=saved.heldby; p->retrying=!!saved.retrying;
+	p->jobevent=saved.jobevent; p->didexec=saved.didexec;
+	p->frame=saved.frame; p->heap=saved.heap; p->end=saved.end; p->tls=saved.tls; p->age=saved.clock-uptime;
+	__builtin_memcpy(p->fp,saved.fp,sizeof(p->fp));
+	p->sigpending=saved.sigpending&~STOP_SIGNALS; p->sigmask=saved.sigmask&~(SIGBIT(9)|SIGBIT(19));
+	p->held=saved.held; p->heldmask=saved.heldmask&~(SIGBIT(9)|SIGBIT(19)); p->umask=saved.umask&0777; p->sigdepth=saved.sigdepth;
+	p->sleeping=!!saved.sleeping; p->wake=clock_ns()+saved.sleep_left*TICK;
+	p->poll_active=saved.poll_active; p->poll_timed=saved.poll_timed; p->poll_at=clock_ns()+saved.poll_left*TICK;
+	p->alarm_active=saved.alarm_active; p->alarm_every=saved.alarm_every; p->alarm_at=uptime+saved.alarm_left;
+	__builtin_memcpy(p->sigaction,saved.sigaction,sizeof(p->sigaction));
+	__builtin_memcpy(p->sigctx,saved.sigctx,sizeof(p->sigctx));
+	copy(p->cmdline,saved.cmdline,sizeof(p->cmdline));
+	char path[192];
+	struct mxstatx x;
+	copy(path,saved.cwd,sizeof(path));
+	int lost=file_statx_path(path,&x,0,0) || x.st.type!=DIR || file_access_path(path,1,0,old->uid,old->gid);
+	copy(p->cwd,lost ? old->cwd : path,sizeof(p->cwd));
+}
+static int wake_pages(long fd,const Elf64_Phdr *p,size_t size)
+{
+	uint64_t limit=p->p_vaddr>=STACK ? TOP : HEAP_LIMIT;
+	if (p->p_vaddr<BASE || p->p_vaddr%PAGE || p->p_memsz%PAGE || p->p_filesz!=p->p_memsz || p->p_vaddr>=limit ||
+	    p->p_memsz>limit-p->p_vaddr || !within(p->p_offset,p->p_filesz,size) || (p->p_flags&3)==3) return -8;
+	for (uint64_t va=p->p_vaddr;va<p->p_vaddr+p->p_memsz;va+=PAGE) if (!new_page(va)) return -12;
+	if (read_at(fd,p->p_offset,(void *)p->p_vaddr,p->p_filesz)) return -5;
+	for (uint64_t va=p->p_vaddr;va<p->p_vaddr+p->p_memsz;va+=PAGE) {
+		uint64_t *pte=slot(current,va,0);
+		if (!(p->p_flags&PF_W)) *pte&=~2ULL;
+		if (p->p_flags&PF_X) *pte&=~noexec;
+		flush(va);
+	}
+	return 0;
+}
+static int whole_heap(struct task *p)
+{
+	for (uint64_t va=p->heap;va<p->end;va+=PAGE) {
+		uint64_t *pte=slot(p,va,0);
+		if (!pte || !*pte) return 0;
+	}
+	return 1;
+}
+static void wake_held(struct task *p)
+{
+	int found=0;
+	for each(q) found|=q->index>p->index && q->state!=DEAD && q->pid==p->heldby;
+	if (!found) {
+		p->heldby=0;
+		if (p->thawed==PARKED) p->thawed=RUNNABLE;
+	}
+	p->resume=found ? PARKED : RUNNABLE;
+	if (p->index==1 && p->thawed==SUSPENDED) p->thawed=p->resume;
+}
+static void wake_terminal(long fd,uint64_t at,const struct saved *s,struct pty *tty,struct task *old)
+{
+	if (tty->sid!=old->sid || tty->fg!=old->pgid) return;
+	tty->term=s->term;
+	tty->term.ispeed=tty->term.ospeed=115200;
+	wake_ring(fd,at,s->typed,&tty->in);
+	if (tty!=console) wake_ring(fd,at+s->typed,s->shown,&tty->out);
+	tty->ready=(unsigned)s->ready<tty->in.count ? (unsigned)s->ready : tty->in.count; tty->eof=!!s->eof; tty->tail=s->tail&3;
+	for each(p) if (p->index && task_live(p)) {
+		if (p->pgid==s->fg && p->sid==tty->sid) tty->fg=s->fg;
+		if (p->sigaction[MX_SIGWINCH].handler>1) sig_queue(p,MX_SIGWINCH);
+	}
+	wakeio();
+}
+static void rename_task(int was,int now)
+{
+	for each(p) {
+		if (p->parent==was) p->parent=now;
+		if (p->pgid==was) p->pgid=now;
+		if (p->sid==was) p->sid=now;
+		if (p->session==was) p->session=now;
+	}
+	for (struct pty *t=ptys;t<ptys+nptys;t++) {
+		if (t->sid==was) t->sid=now;
+		if (t->fg==was) t->fg=now;
+	}
+}
+static void scrap(struct task *p)
+{
+	for (int i=0;i<NFD;i++) if (p->fd[i]) { file_unrecord(p->fd[i]-1,p->pid); reference(p->fd[i]-1,-1); }
+	if (p->pages && p->stack_pt) clear_pages(p);
+	drop_tables(p);
+	p->state=UNUSED;
+}
+static int wake_family(long fd,struct task *temp)
+{
+	static struct saved first;
+	struct task *old=current,*p=0;
+	struct pty *term=terminal(old);
+	int tty=!term ? -1 : term==console ? 0 : PTY_HANDLE+(term-ptys)*2+1,last=0,rc=-8;
+	uint64_t top=0;
+	unsigned n=0;
+	size_t size=file_seek(fd,0,2);
+	Elf64_Ehdr h;
+	if (read_at(fd,0,&h,sizeof(h)) || h.e_phentsize!=sizeof(Elf64_Phdr) ||
+	    !within(h.e_phoff,(uint64_t)h.e_phnum*sizeof(Elf64_Phdr),size)) return -8;
+	for each(q) q->index=0;
+	for (struct pipe *q=pipes;q<pipes+npipes;q++) q->saved=0;
+	for (struct pty *t=ptys;t<ptys+nptys;t++) t->saved=0;
+	blank(temp);
+	for (unsigned i=0;i<h.e_phnum;i++) {
+		Elf64_Phdr ph;
+		if ((rc=read_at(fd,h.e_phoff+i*sizeof(ph),&ph,sizeof(ph)))) goto fail;
+		rc=-8;
+		if (ph.p_type==PT_LOAD) {
+			if (!p || p->state==DEAD) goto fail;
+			switch_to(p);
+			rc=wake_pages(fd,&ph,size);
+			switch_to(old);
+			if (rc) goto fail;
+			continue;
+		}
+		if (ph.p_type!=PT_NOTE || ph.p_flags!=IMAGE_NOTE || ph.p_filesz<sizeof(saved) || !within(ph.p_offset,ph.p_filesz,size) ||
+		    read_at(fd,ph.p_offset,&saved,sizeof(saved)) || !check_note() || (!n && saved.state==DEAD)) goto fail;
+		if (!n) { first=saved; top=ph.p_offset; }
+		rc=-12;
+		if (!(p=n ? new_task() : temp)) goto fail;
+		p->index=++n;
+		if (saved.state!=DEAD && !task_tables(p)) { drop_tables(p); goto fail; }
+		wake_state(p,old);
+		if ((rc=wake_names(p,old,&first))) goto fail;
+		if (saved.state!=DEAD && (rc=wake_files(fd,ph.p_offset,p,tty,temp))) goto fail;
+		if (saved.pid>last) last=saved.pid;
+		if (saved.pgid>last) last=saved.pgid;
+		if (saved.sid>last) last=saved.sid;
+	}
+	rc=-8;
+	if (!n || !whole_heap(temp)) goto fail;
+	for each(q) if (q->index && q->state!=DEAD && !whole_heap(q)) goto fail;
+	wake_held(temp);
+	for each(q) if (q->index && q->state!=DEAD) wake_held(q);
+	wake_sessions(temp);
+	task_nextpid(last+1);
+	clear_pages(old);
+	unhold(old);
+	for (int i=0;i<NFD;i++) close_fd(i);
+	if (temp->pid!=old->pid) rename_task(old->pid,temp->pid);
+	uint64_t *pages=old->pages,*stack=old->stack_pt;
+	temp->next=old->next; temp->cpu=old->cpu; temp->quantum=old->quantum; temp->state=temp->thawed;
+	*old=*temp;
+	temp->pages=pages; temp->stack_pt=stack;
+	if (old->state==WAITING || old->state==IO_WAIT) old->state=RUNNABLE;
+	switch_to(old);
+	restore_fp(old->fp);
+	if (first.tty && term) wake_terminal(fd,top+first.rings,&first,term,old);
+	for each(q) if (q->index>1) thaw(q);
+	return 1;
+	fail:
+	for each(q) if (q->index) scrap(q);
+	if (n) scrap(temp);
+	return rc;
+}
+static int saved_image(long fd)
+{
+	Elf64_Ehdr h;
+	return !read_at(fd,0,&h,sizeof(h)) && !__builtin_memcmp(h.e_ident,ident,sizeof(ident)) &&
+		h.e_type==ET_CORE && h.e_machine==EM_X86_64;
+}
 static int load(long fd)
 {
 	static union { Elf64_Ehdr header; unsigned char byte[PAGE]; } image;
@@ -2335,8 +3098,7 @@ static int load(long fd)
 	size_t size = file_seek(fd,0,2);
 	long got = file_seek(fd,0,0) ? -5 : file_read(fd,&image,sizeof(image));
 	if (got < (long)sizeof(*h)) return -8;
-	const unsigned char ident[] = {0x7f,'E','L','F',2,1,1,ELFOSABI_STANDALONE,1};
-	for (size_t i = 0; i < sizeof(ident); i++) if (ident[i] != h->e_ident[i]) return -8;
+	if (__builtin_memcmp(h->e_ident,ident,sizeof(ident))) return -8;
 	if (h->e_machine != EM_X86_64 || h->e_type != ET_EXEC || h->e_version != 1 ||
 	    h->e_ehsize != sizeof(*h) || h->e_phentsize != sizeof(Elf64_Phdr) ||
 	    !within(h->e_phoff,h->e_phnum*sizeof(Elf64_Phdr),got)) return -8;
@@ -2445,6 +3207,14 @@ static int replace_image(uint64_t pathname,uint64_t argv,uint64_t env)
 	if (fd<0) return fd;
 	struct task *old=current;
 	if (!task_tables(&temp)) { file_close(fd); return -12; }
+	int guarded=(program_file.st.mode&06000) ||
+		file_mode_access(program_file.st.mode,program_file.uid,program_file.gid,4,old->uid,old->gid);
+	if (saved_image(fd)) {
+		rc=wake_family(fd,&temp);
+		file_close(fd);
+		if (rc>0) old->guarded=guarded;
+		return rc;
+	}
 	switch_to(&temp);
 	rc=load(fd);
 	file_close(fd);
@@ -2458,9 +3228,13 @@ static int replace_image(uint64_t pathname,uint64_t argv,uint64_t env)
 		__builtin_memcpy(old->cmdline,temp.cmdline,sizeof(old->cmdline));
 		__builtin_memcpy(old->name,temp.name,sizeof(old->name));
 		for (unsigned i=1;i<32;i++) if (old->sigaction[i].handler>1) old->sigaction[i]=(struct sigact){0};
-		old->sigdepth=0; old->didexec=1;
+		old->sigdepth=0; old->didexec=1; old->guarded=guarded;
 		if (program_file.st.mode&04000) old->uid=program_file.uid;
 		if (program_file.st.mode&02000) old->gid=program_file.gid;
+		if (program_file.st.mode&06000) for (int i=0,h;i<NFD;i++) {
+			h=old->fd[i]-1;
+			if (h==STORE_HANDLE || file_control(h)) old->fdstate[i]|=FD_STALE;
+		}
 		old->suid=old->uid; old->sgid=old->gid;
 		reset_fp();
 	} else clear_pages(&temp);

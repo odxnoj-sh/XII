@@ -33,8 +33,8 @@ class Guest:
         self.until()
         while 'lease bound' not in self.command('ifconfig ether0'):time.sleep(.2)
         for name,target in (('ca.der','/etc/ca.der'),('key','/etc/cpkg/keys/test'),('repos.conf','/etc/cpkg/repos.conf')):
-            self.command(f'httpget -o {target} http://10.0.2.2:{plain}/{name}')
-            self.command(f'chmod 644 {target}')
+            text=self.command(f'httpget -o {target} http://10.0.2.2:{plain}/{name} && chmod 644 {target} && echo fetched')
+            assert '\nfetched\n' in text,text
         self.command('mkdir /home/test && cd /home/test')
     def until(self,timeout=60,ending=rb'# $'):
         out=b''
@@ -105,7 +105,9 @@ def check(guest,name,entry):
     text=guest.command(f'cpkg remove {name}')
     if re.search(rf'^{re.escape(name)} ',guest.command('cpkg list'),re.M):
         return 'remove failed: '+text[-300:]
-    guest.command('cpkg clean')
+    left=re.findall(r'^(\S+) \S+ [MA]$',guest.command('cpkg list'),re.M)
+    if left:guest.command('cpkg remove '+' '.join(left))
+    guest.command('cpkg clean; cd /; rm -rf /home/test; mkdir /home/test; cd /home/test')
 
 def main():
     shots=os.environ.get('SHOTS')
@@ -149,7 +151,8 @@ def main():
                         name=queue.pop()
                     if not guest:
                         guest=Guest(f'{number}-{name}',folder,plain.server_address[1],shots)
-                        guest.command('cpkg update')
+                        text=guest.command('cpkg update')
+                        assert ' packages for ' in text,text
                     result=check(guest,name,packages[name])
                     if result:
                         guest.close()

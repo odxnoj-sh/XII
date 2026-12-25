@@ -1,0 +1,14 @@
+copycat pid file
+Save a running program, and the programs it started, into a file.
+The program is not stopped. Run the file and it goes on from that moment,
+even after a reboot or on another machine: ./file
+Its memory, its place in open files, its pipes, its timers and the terminals
+it runs for others come back. So do files it had open after they were deleted.
+Other files are opened again by name, so what changed in them since then stays
+changed. File locks are taken again unless somebody else has them by then.
+Network connections do not come back.
+A program that started others needs its old process ids back and cannot
+wake up while they are taken.
+In a window of wm, copycat $PPID desk saves the whole desktop.
+Only the owner can save a program or read the save. It holds everything the
+program knew, passwords too.

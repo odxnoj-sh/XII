@@ -20,7 +20,7 @@ static struct drive {
 	struct command slots[32] __attribute__((aligned(4096)));
 	uint8_t received[256] __attribute__((aligned(256)));
 	struct table table __attribute__((aligned(128)));
-	uint16_t sector[2048] __attribute__((aligned(4096)));
+	uint16_t *sector;
 	uint64_t port,capacity;
 } drives[DRIVES];
 static unsigned count;
@@ -111,7 +111,7 @@ static int disk(struct drive *d)
 	if (!n || n>(1ULL<<48)) return 0;
 	d->capacity=n;
 	put("AHCI sectors="); hex(n); put("\n");
-	struct disk found={"ahci",n,sata_read,(id[83]&(1u<<13)) ? sata_write : NULL,sata_flush,d-drives,""};
+	struct disk found={"ahci",n,sata_read,(id[83]&(1u<<13)) ? sata_write : NULL,sata_flush,d-drives,"",BURST};
 	atastring(id,found.model);
 	probe_partitions(&found);
 	return 1;
@@ -135,6 +135,7 @@ void ahci_probe(const struct pcidev *dev)
 		uint64_t port=base+0x100+i*128;
 		if ((reg(port+0x28)&0xf0f)!=0x103 || reg(port+0x24)!=0x101 ||
 		    reg(port+0x38) || reg(port+0x34) || !stop(port)) continue;
+		if (!drives[count].sector && !(drives[count].sector=alloc_block(BURST*512))) return;
 		pcicommand(dev,4);
 		drives[count].port=port;
 		if (disk(drives+count)) count++;

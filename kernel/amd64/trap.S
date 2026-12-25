@@ -30,7 +30,7 @@ syscall_entry:
 	push %rcx
 	xor %r11d,%r11d
 	jmp save_context
-.global timer_entry, tick_entry, kick_entry, spurious_entry
+.global timer_entry, tick_entry, kick_entry, alarm_entry, spurious_entry
 spurious_entry:
 	iretq
 tick_entry:
@@ -40,6 +40,10 @@ tick_entry:
 kick_entry:
 	push %r11
 	pushq $34
+	jmp interrupt_entry
+alarm_entry:
+	push %r11
+	pushq $35
 	jmp interrupt_entry
 timer_entry:
 	push %r11

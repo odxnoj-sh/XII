@@ -56,8 +56,10 @@ directories to their cpkg equivalents; that migration requires root.
 The database records manual and automatic installs. A hard link records the
 identity of each managed executable. Installation stages files on the root
 filesystem. A per-package intent makes rename and unlink operations replayable
-by the next modifying command. Dependencies commit individually. A process
-interruption can leave staged files and already installed dependencies.
+by the next modifying command. A command downloads and unpacks every package
+it needs before it installs the first one, then commits them one at a time,
+dependencies first. A process interruption can leave staged files and already
+installed dependencies.
 The next modifying command finishes any committed intent. Use cpkg clean to
 remove unused staging files. Keep /var/db/cpkg and /usr/local on the same
 filesystem.
@@ -73,7 +75,7 @@ The x86_64 packages are described in ports/packages/packages.toml: a source
 with its URL, hash, version and license, and the programs built from it. After
 `make amd64`,
 
-    python3 tools/packages.py --url https://github.com/OWNER/xii-packages/releases/download/x86_64-1
+    python3 tools/packages.py --url https://github.com/OWNER/xii-packages/releases/download/x86_64-2
     python3 tests/packagestest.py
 
 downloads the sources, writes the assets to build/packages/assets and their
@@ -85,7 +87,7 @@ binaries under the GPL.
 One index serves both architectures. To keep the i686 packages that are
 already published, append their records before signing with a higher sequence:
 
-    curl -sL https://github.com/OWNER/xii-packages/releases/latest/download/index | grep -a '|i686|' >>build/packages/records
+    curl -sL https://github.com/OWNER/xii-packages/releases/latest/download/index2 | grep -a '|i686|' >>build/packages/records
     python3 tools/cpkg.py sign stable SEQUENCE build/packages/records /private/release.pem build/packages/index
 
 For the i686 samples in recipes/, build the isolated sbase programs with
@@ -118,9 +120,12 @@ administrator can generate and export the key as follows:
 Upload hash-named .cpkg files first, then publish the index. Never replace an
 existing package asset. One GitHub layout uses a versioned release for assets
 and its index, with the configured index URL ending in
-`/releases/latest/download/index`. Example commands for an authorized publisher:
+`/releases/latest/download/index2`. Systems older than 0.2 read the asset
+`index` and cannot run newer x86_64 programs: copy it to every new release
+unchanged. Example commands for an authorized publisher:
 
-    gh release create assets-1 build/packages/assets/*.cpkg build/packages/index --repo OWNER/xii-packages --title 'Repository sequence 1'
+    cp build/packages/index index2
+    gh release create assets-1 build/packages/assets/*.cpkg index index2 --repo OWNER/xii-packages --title 'Repository sequence 1'
 
 A static HTTPS server can serve precisely the same files. Publish a new index
 on that server by renaming it into place after uploading its assets.
@@ -137,5 +142,7 @@ The package test installs a fresh disk image, provisions a temporary CA and
 repository key, and serves packages over local HTTPS. It exercises explicit
 and automatic installs, data packages, offline files, upgrades, rollback, removal, interruption,
 reboot recovery, resource exhaustion and rejection of invalid packages. Its
-private keys and disk image are temporary. Run the package test with
+private keys and disk image are temporary. `tests/amd64cpkgtest.py` covers
+several packages at a time on x86_64: parallel downloads through redirects,
+damaged and missing archives, and Ctrl-C. Run the package test with
 `CPKG_RAM=16`; the 8 MiB shell and graphical tests do not run cpkg.

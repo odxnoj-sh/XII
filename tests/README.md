@@ -26,7 +26,17 @@ through the keyboard. `tests/bootkeystest.py` presses keys and moves the mouse
 while they boot. `tests/keepalivetest.py` runs the page fetcher of the
 browser against a local server on the host, and `tests/webguesttest.py` signs in
 to one with `web` in both guests. `tests/amd64usbtest.py` plugs USB keyboards,
-hubs and disks in and out.
+hubs and disks in and out. `tests/amd64cpkgtest.py` installs, upgrades and
+removes sixteen packages at a time from a server that redirects, damages and
+loses some of them.
+
+`tests/callstest.py` works the files behind the 12 system calls by hand from
+the shell, and checks that a set-user program does not take orders from them,
+that sleeps are exact and that nothing needs a free descriptor.
+
+`tests/copycattest.py` saves running programs, cuts the power, wakes them, and
+feeds the kernel damaged copies. `tests/livestest.py` does the same to windows
+and to the whole desktop.
 
 `tests/amd64wifitest.py` runs the wireless driver against `tests/wificard.py`,
 a model of an Intel 9260 and three access points that QEMU reaches through its

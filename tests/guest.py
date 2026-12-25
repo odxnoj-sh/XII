@@ -54,8 +54,8 @@ class Guest:
 
 
 class Keys:
-    names = {" ": "spc", "\n": "ret", "\t": "tab", "/": "slash", ".": "dot", "-": "minus", ";": "semicolon", "=": "equal", "'": "apostrophe", "[": "bracket_left", "]": "bracket_right"}
-    shifted = {">": ".", ":": ";", "|": "\\", "&": "7", "_": "-", "\"": "'", "{": "[", "}": "]", "$": "4", "#": "3"}
+    names = {" ": "spc", ",": "comma", "\n": "ret", "\t": "tab", "/": "slash", ".": "dot", "-": "minus", ";": "semicolon", "=": "equal", "'": "apostrophe", "[": "bracket_left", "]": "bracket_right"}
+    shifted = {">": ".", "(": "9", ")": "0", "+": "=", ":": ";", "|": "\\", "&": "7", "_": "-", "\"": "'", "{": "[", "}": "]", "$": "4", "#": "3"}
 
     def __init__(self, path):
         self.sock = socket.socket(socket.AF_UNIX)

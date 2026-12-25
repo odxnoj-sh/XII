@@ -5,12 +5,13 @@
 extern char **env;
 #ifdef XII_AMD64
 typedef unsigned long syscall_arg;
-long sys(int, syscall_arg, syscall_arg, syscall_arg);
+#include <mxabi.h>
+#define S(n,a,b,c) x_##n((long)(a),(long)(b),(long)(c))
 #else
 typedef uint syscall_arg;
 int sys(int, syscall_arg, syscall_arg, syscall_arg);
-#endif
 #define S(n,a,b,c) sys(n,(syscall_arg)(a),(syscall_arg)(b),(syscall_arg)(c))
+#endif
 #define open(p,f) S(OPEN,p,f,0)
 #define close(f) S(CLOSE,f,0,0)
 #define read(f,b,n) S(READ,f,b,n)

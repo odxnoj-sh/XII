@@ -1,0 +1,39 @@
+calls
+A program is memory, registers and open files. XII has 12 system calls:
+
+  open path flags mode     read fd buffer size     write fd buffer size
+  close fd                 seek fd offset from     stat path buffer flags
+  poll files count ms      remove path directory   fork borrow
+  exec path args env       wait pid status flags   exit code
+
+Everything else is text in a file. Modes are octal, other numbers decimal.
+
+/proc/PID/ctl is a program: its ids, limits, signals and directory.
+Read it, or write one line:
+  kill SIGNAL              nice N                  pgid GROUP
+and only a program itself, which finds the file always open as fd -12:
+  cd PATH      root PATH   umask MODE   uid N      gid N
+  euid N       egid N      groups N N   session    job
+  mask BITS    signal N HANDLER MASK FLAGS RETURN  return
+  alarm TICKS EVERY        break ADDRESS           end PID
+
+/dev/fd/N is open file N, /dev/fd/N/name is a name inside directory N.
+/dev/fd/Nctl is what the system knows about it:
+  cloexec 0|1  flags N     flock N      lock WAIT TYPE FROM TO
+  a terminal:  term, size, pgrp, control, drain, flush
+  a socket:    bind, connect, to IP PORT, listen N, shutdown N, nodelay 0|1
+It is always open as fd -256-N.
+
+/dev/storectl, always open as fd -13, changes names:
+  mkdir MODE PATH    chmod MODE PATH    chown UID GID PATH    sync
+  mkfifo MODE PATH   times ATIME NS MTIME NS PATH
+  rename OLD NEW     link OLD NEW       symlink TARGET PATH
+The last three have a zero byte between the names.
+
+/dev/pipe and /dev/pty open one end. /dev/tcp and /dev/udp are sockets.
+Write a host name to /dev/dns and read its address.
+
+By hand:
+  echo chmod 0600 /tmp/notes > /dev/storectl
+  exec 3<>/dev/tcp
+  echo connect 10.0.2.2 80 > /dev/fd/3ctl

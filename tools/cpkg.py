@@ -21,8 +21,8 @@ def build(args):
         raise ValueError('invalid ELF header')
     elif data[4]==1 and data[16:20]==bytes((2,0,3,0)):
         arch,default_abi='i686',84
-    elif len(data)>=64 and data[4]==2 and data[7:9]==bytes((255,1)) and data[16:20]==bytes((2,0,62,0)):
-        arch,default_abi='x86_64',1
+    elif len(data)>=64 and data[4]==2 and data[7:9]==bytes((255,2)) and data[16:20]==bytes((2,0,62,0)):
+        arch,default_abi='x86_64',2
     else:
         raise ValueError('unsupported executable architecture or ABI')
     if args.abi is None:

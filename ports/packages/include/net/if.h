@@ -1,0 +1,5 @@
+#ifndef XII_PORT_NET_IF_H
+#define XII_PORT_NET_IF_H
+#define IF_NAMESIZE 16
+#define IFNAMSIZ IF_NAMESIZE
+#endif

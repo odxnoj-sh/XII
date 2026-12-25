@@ -4,14 +4,20 @@
 #define BS 1024u
 #define PTRS (BS/4)
 
+static const uchar *view(struct minixfs *fs,uint sector,uchar buf[512])
+{
+    const uchar *at=fs->peek?fs->peek(sector):0;
+    return at?at:fs->sector(sector,buf)<0?0:buf;
+}
 static int bytes(struct minixfs *fs,uint block,uint off,void *dst,uint n)
 {
     uchar buf[512]; uchar *d=dst;
     if(block>=fs->sectors/2 || off>BS || n>BS-off)return -5;
     while(n){
         uint k=off%512,m=512-k;if(m>n)m=n;
-        if(fs->sector(block*2+off/512,buf)<0)return -5;
-        memcpy(d,buf+k,m);d+=m;off+=m;n-=m;
+        const uchar *from=view(fs,block*2+off/512,buf);
+        if(!from)return -5;
+        memcpy(d,from+k,m);d+=m;off+=m;n-=m;
     }
     return 0;
 }
@@ -356,27 +362,36 @@ static uint namelen(const char *name)
     while(n<=60 && name[n]) n++;
     return n;
 }
+int minixfind(struct minixfs *fs,const struct minixino *dir,const char *name,uint n,uint *id,uint *off,uint *spare)
+{
+    uchar buf[512];uint z=0;
+    *id=0;*spare=dir->size;
+    for(uint at=0;at<dir->size;at+=512){
+        if(at%BS==0&&zone(fs,dir,at/BS,&z)<0)return -5;
+        const uchar *ent=z?view(fs,z*2+at%BS/512,buf):memset(buf,0,sizeof(buf));
+        if(!ent)return -5;
+        for(uint i=0;i<512&&dir->size-at-i>=64;i+=64,ent+=64){
+            if(!le32(ent)){if(*spare==dir->size)*spare=at+i;continue;}
+            if(ent[4]!=(uchar)*name||memcmp(ent+4,name,n)||(n<60&&ent[4+n]))continue;
+            *id=le32(ent);*off=at+i;return 0;
+        }
+    }
+    return 0;
+}
 int minixdiradd(struct minixfs *fs,struct minixino *dir,const char *name,uint id)
 {
-    uchar ent[64];uint n=namelen(name),off=0,freeoff=dir->size;
+    uchar ent[64];uint n=namelen(name),found,off,spare;
     if(!n||n>60||!id||dir->size%64)return -22;
-    for(;off<dir->size;off+=64){
-        if(minixread(fs,dir,off,ent,64)!=64)return -5;
-        if(!le32(ent)){if(freeoff==dir->size)freeoff=off;continue;}
-        if(!memcmp(ent+4,name,n)&&(n==60||!ent[4+n]))return -17;
-    }
+    if(minixfind(fs,dir,name,n,&found,&off,&spare)<0)return -5;
+    if(found)return -17;
     memset(ent,0,sizeof(ent));put32(ent,id);memcpy(ent+4,name,n);
-    return minixwrite(fs,dir,freeoff,ent,64);
+    return minixwrite(fs,dir,spare,ent,64);
 }
 int minixdirdel(struct minixfs *fs,struct minixino *dir,const char *name,uint id)
 {
-    uchar ent[64];uint n=namelen(name);
+    uchar ent[64];uint n=namelen(name),found,off,spare;
     if(!n||n>60||dir->size%64)return -22;
-    for(uint off=0;off<dir->size;off+=64){
-        if(minixread(fs,dir,off,ent,64)!=64)return -5;
-        if(le32(ent)==id&&!memcmp(ent+4,name,n)&&(n==60||!ent[4+n])){
-            memset(ent,0,sizeof(ent));return minixwrite(fs,dir,off,ent,64);
-        }
-    }
-    return -2;
+    if(minixfind(fs,dir,name,n,&found,&off,&spare)<0)return -5;
+    if(!found||found!=id)return -2;
+    memset(ent,0,sizeof(ent));return minixwrite(fs,dir,off,ent,64);
 }

@@ -18,6 +18,11 @@ struct addrinfo {
     char *ai_canonname;
     struct addrinfo *ai_next;
 };
+struct hostent {char *h_name,**h_aliases;int h_addrtype,h_length;char **h_addr_list;};
+#define h_addr h_addr_list[0]
+#define HOST_NOT_FOUND 1
+extern int h_errno;
+struct hostent *gethostbyname(const char *);
 int getaddrinfo(const char *,const char *,const struct addrinfo *,struct addrinfo **);
 void freeaddrinfo(struct addrinfo *);
 const char *gai_strerror(int);

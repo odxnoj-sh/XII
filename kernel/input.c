@@ -138,7 +138,8 @@ void inputinit(void)
 
 static uchar keys[128];
 static uint kr, kw;
-static int shift,ctrl,extended,rawkeys;
+int rawkeys;
+static int shift,ctrl,extended;
 static uchar wmheld[128],extheld[128];
 static int wmkey(int c,int shifted){
 	int n=-1;

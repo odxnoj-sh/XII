@@ -151,7 +151,7 @@ size: all
 	python3 tools/size.py
 test: all amd64-test
 	python3 tests/test.py
-SOURCEFILES=$(wildcard kernel/amd64/* kernel/* user/amd64/* user/* tools/*.py tools/*.sh tests/*.py tests/README.md font/* screenshots/*.png) $(shell find root -type f) Makefile abi.h netabi.h .gitignore LICENSE README.md ROADMAP.md KERNEL-CAPACITY $(shell find libc -type f)
+SOURCEFILES=$(wildcard kernel/amd64/* kernel/* user/amd64/* user/* tools/*.py tools/*.sh tests/*.py tests/README.md font/* screenshots/*.png) $(shell find root -type f) Makefile abi.h calls.h netabi.h .gitignore LICENSE README.md ROADMAP.md KERNEL-CAPACITY $(shell find libc -type f)
 SOURCEFILES += $(shell find libc ports vendor port user/amd64/include -type f)
 
 all: dist/xii-source.tar.gz
@@ -229,7 +229,7 @@ build/diskboot.bin: kernel/boot.S build/kernel.bin
 .PHONY: diskboot
 diskboot: build/mbr.bin build/diskboot.bin
 
-AMD64_FLAGS = -m64 -mno-red-zone -mgeneral-regs-only -ffreestanding -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables -Os -Wall -Wextra -Werror
+AMD64_FLAGS = -m64 -mno-red-zone -mgeneral-regs-only -ffreestanding -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables -O2 -Wall -Wextra -Werror
 build/amd64:
 	mkdir -p $@
 build/amd64/%.o: kernel/amd64/%.S | build/amd64
@@ -281,19 +281,23 @@ amd64-test: amd64 iso
 	python3 tests/amd64wifitest.py
 	python3 tests/amd64smptest.py
 	python3 tests/amd64shelltest.py
+	python3 tests/callstest.py
+	python3 tests/copycattest.py
+	python3 tests/livestest.py
 	python3 tests/webguesttest.py
 	python3 tests/wmkeystest.py
 	python3 tests/logintest.py
 	python3 tests/bootkeystest.py
 	python3 tests/keepalivetest.py
+	python3 tests/amd64cpkgtest.py
 	python3 tests/amd64powertest.py
-build/amd64/sysroot/lib/libc.a: tools/amd64-libc.sh ports/picolibc/amd64.cmake $(wildcard ports/picolibc/*.patch) $(addprefix libc/include/,poll.h termios.h dirent.h glob.h netdb.h pty.h syslog.h xii.h mxabi.h sys/ioctl.h sys/sysmacros.h sys/utsname.h sys/socket.h netinet/in.h netinet/tcp.h arpa/inet.h) $(wildcard user/amd64/include/*.h user/amd64/include/sys/*.h)
+build/amd64/sysroot/lib/libc.a: tools/amd64-libc.sh ports/picolibc/amd64.cmake $(wildcard ports/picolibc/*.patch) $(addprefix libc/include/,poll.h termios.h utime.h dirent.h glob.h netdb.h pty.h syslog.h xii.h mxabi.h sys/ioctl.h sys/sysmacros.h sys/utsname.h sys/socket.h netinet/in.h netinet/tcp.h arpa/inet.h) $(wildcard user/amd64/include/*.h user/amd64/include/sys/*.h) calls.h
 	sh tools/amd64-libc.sh
 .PHONY: amd64-libc
 amd64-libc: build/amd64/sysroot/lib/libc.a
 
 AMD64_USER_FLAGS = -m64 -ffreestanding -fno-pie -fno-stack-protector -fno-builtin -Os -ffunction-sections -fdata-sections -nostdinc -isystem build/amd64/sysroot/include -isystem $(shell $(CC) -print-file-name=include)
-AMD64_LIBC = user/amd64/posix.c $(addprefix libc/src/,dirent.c glob.c pty.c realpath.c select.c socket.c syslog.c termios.c)
+AMD64_LIBC = user/amd64/posix.c user/amd64/calls.c user/amd64/spawn.c $(addprefix libc/src/,dirent.c glob.c pty.c realpath.c select.c socket.c syslog.c termios.c)
 AMD64_SDK = build/amd64/sdk/crt0.o build/amd64/sdk/libc.a
 $(AMD64_SDK) &: tools/amd64-sdk.sh user/amd64/crt.S user/amd64/runtime.c $(AMD64_LIBC) build/amd64/sysroot/lib/libc.a
 	CC=$(CC) sh tools/amd64-sdk.sh $(AMD64_LIBC)
@@ -334,15 +338,15 @@ build/amd64/sbase.a: $(AMD64_SBASE_OBJECTS)
 	ar rcs $@ $^
 $(AMD64_SBASE_GLUE): build/amd64/%.elf: ports/sbase/glue/%.c
 $(filter-out $(AMD64_SBASE_GLUE),$(AMD64_SBASE)): build/amd64/%.elf: ports/sbase/%.c
-AMD64_HOSTED = $(AMD64_SBASE) build/amd64/make.elf build/amd64/sntp.elf
+AMD64_HOSTED = $(AMD64_SBASE) $(addprefix build/amd64/,make.elf sntp.elf copycat.elf)
 build/amd64/make.elf: $(wildcard ports/sbase/make/*.c)
 build/amd64/sntp.elf: user/amd64/sntp.c
+build/amd64/copycat.elf: user/amd64/copycat.c
 $(AMD64_HOSTED): AMD64_USER_FLAGS += -Iports/sbase -Iuser/amd64/include -w -D_GNU_SOURCE -DNZERO=20 '-Dmakedev(a,b)=((a)<<8|(b))'
 $(AMD64_HOSTED): build/amd64/sbase.a $(AMD64_RUNTIME)
 build/amd64/check.elf $(AMD64_APPS) $(AMD64_HOSTED):
 	$(CC) $(AMD64_USER_FLAGS) -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-s,-T,user/amd64/link.ld $(filter %.S %.c %.o,$^) $(filter %.a,$^) -lgcc -o $@
-	python3 -c 'import sys; f=open(sys.argv[1],"r+b"); f.seek(7); f.write(bytes((255,1)))' $@
-build/amd64/task.o: libc/include/mxabi.h
+	python3 -c 'import sys; f=open(sys.argv[1],"r+b"); f.seek(7); f.write(bytes((255,2)))' $@
 build/amd64/font.o: build/font
 	$(LD) -m elf_x86_64 -r -b binary build/font -o $@
 build/amd64/consolefont.o: build/consolefont
@@ -358,12 +362,12 @@ build/amd64/disk.o build/amd64/install.o build/amd64/gpt.o: abi.h kernel/minixfs
 build/amd64/format.o: kernel/minixfs.h
 build/amd64/info.o build/amd64/firmware.o build/amd64/ahci.o build/amd64/nvme.o build/amd64/xhci.o: abi.h kernel/pci.h
 build/amd64/framebuffer.o: abi.h font/unicode.h font/vt.h
-build/amd64/%.o: kernel/%.c kernel/k.h abi.h | build/amd64
+build/amd64/%.o: kernel/%.c kernel/k.h abi.h calls.h | build/amd64
 	$(CC) $(AMD64_FLAGS) -I. -ffunction-sections -c $< -o $@
 build/amd64/pci.o build/amd64/ata.o: kernel/pci.h
 build/amd64/hda.o: kernel/pci.h
 build/amd64/net.o build/amd64/rtl8139.o: kernel/nic.h kernel/pci.h
-build/amd64/port.o build/amd64/ide.o build/amd64/gpt.o build/amd64/install.o build/amd64/netfs.o build/amd64/info.o build/amd64/task.o build/amd64/irq.o build/amd64/ahci.o build/amd64/nvme.o build/amd64/firmware.o: kernel/k.h abi.h netabi.h
+build/amd64/port.o build/amd64/ide.o build/amd64/gpt.o build/amd64/install.o build/amd64/netfs.o build/amd64/info.o build/amd64/task.o build/amd64/irq.o build/amd64/ahci.o build/amd64/nvme.o build/amd64/firmware.o: kernel/k.h abi.h calls.h netabi.h
 build/amd64/minixfs.o: kernel/minixfs.h
 build/amd64/root.minix: build/amd64/check.elf $(AMD64_APPS) $(AMD64_HOSTED) $(shell find root -type f) tools/amd64-root.py tools/install.py $(wildcard user/amd64/man/*)
 	python3 tools/amd64-root.py $@ $(filter build/amd64/%.elf,$^)

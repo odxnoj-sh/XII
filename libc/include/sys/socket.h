@@ -12,6 +12,7 @@ struct sockaddr_storage {sa_family_t ss_family; char __pad[6]; unsigned long lon
 #define SOMAXCONN 8
 #define AF_INET 2
 #define PF_INET AF_INET
+#define PF_UNIX AF_UNIX
 #define PF_UNSPEC AF_UNSPEC
 #define SOCK_STREAM 1
 #define SOCK_DGRAM 2
@@ -25,6 +26,7 @@ struct sockaddr_storage {sa_family_t ss_family; char __pad[6]; unsigned long lon
 #define SHUT_WR 1
 #define SHUT_RDWR 2
 int socket(int,int,int);
+int socketpair(int,int,int,int *);
 int bind(int,const struct sockaddr *,socklen_t);
 int connect(int,const struct sockaddr *,socklen_t);
 int listen(int,int);

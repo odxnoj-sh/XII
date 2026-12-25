@@ -1,0 +1,112 @@
+diff -ru a/libc/posix/getgrgid_r.c b/libc/posix/getgrgid_r.c
+--- a/libc/posix/getgrgid_r.c
++++ b/libc/posix/getgrgid_r.c
+@@ -45,15 +45,21 @@
+ {
+     FILE         *file;
+     struct group *grp;
+-    int           ret;
++    int           ret, saved = errno;
+ 
++    *grbufp = NULL;
+     file = fopen(_PATH_GROUP, "r");
+-    if (!file)
+-        return errno;
++    if (!file) {
++        if (errno != ENOENT)
++            return errno;
++        errno = saved;
++        return 0;
++    }
+     while ((ret = fgetgrent_r(file, grbuf, buf, size, &grp)) == 0)
+         if (grp->gr_gid == gid)
+             break;
+     fclose(file);
++    errno = saved;
+     if (ret == 0)
+         *grbufp = grp;
+     return 0;
+diff -ru a/libc/posix/getgrnam_r.c b/libc/posix/getgrnam_r.c
+--- a/libc/posix/getgrnam_r.c
++++ b/libc/posix/getgrnam_r.c
+@@ -45,15 +45,21 @@
+ {
+     FILE         *file;
+     struct group *grp;
+-    int           ret;
++    int           ret, saved = errno;
+ 
++    *grbufp = NULL;
+     file = fopen(_PATH_GROUP, "r");
+-    if (!file)
+-        return errno;
++    if (!file) {
++        if (errno != ENOENT)
++            return errno;
++        errno = saved;
++        return 0;
++    }
+     while ((ret = fgetgrent_r(file, grbuf, buf, size, &grp)) == 0)
+         if (strcmp(name, grp->gr_name) == 0)
+             break;
+     fclose(file);
++    errno = saved;
+     if (ret == 0)
+         *grbufp = grp;
+     return 0;
+diff -ru a/libc/posix/getpwnam_r.c b/libc/posix/getpwnam_r.c
+--- a/libc/posix/getpwnam_r.c
++++ b/libc/posix/getpwnam_r.c
+@@ -45,15 +45,21 @@
+ {
+     FILE          *file;
+     struct passwd *pwd;
+-    int            ret;
++    int            ret, saved = errno;
+ 
++    *pwbufp = NULL;
+     file = fopen(_PATH_PASSWD, "r");
+-    if (!file)
+-        return errno;
++    if (!file) {
++        if (errno != ENOENT)
++            return errno;
++        errno = saved;
++        return 0;
++    }
+     while ((ret = fgetpwent_r(file, pwbuf, buf, size, &pwd)) == 0)
+         if (strcmp(name, pwd->pw_name) == 0)
+             break;
+     fclose(file);
++    errno = saved;
+     if (ret == 0)
+         *pwbufp = pwd;
+     return 0;
+diff -ru a/libc/posix/getpwuid_r.c b/libc/posix/getpwuid_r.c
+--- a/libc/posix/getpwuid_r.c
++++ b/libc/posix/getpwuid_r.c
+@@ -45,15 +45,21 @@
+ {
+     FILE          *file;
+     struct passwd *pwd;
+-    int            ret;
++    int            ret, saved = errno;
+ 
++    *pwbufp = NULL;
+     file = fopen(_PATH_PASSWD, "r");
+-    if (!file)
+-        return errno;
++    if (!file) {
++        if (errno != ENOENT)
++            return errno;
++        errno = saved;
++        return 0;
++    }
+     while ((ret = fgetpwent_r(file, pwbuf, buf, size, &pwd)) == 0)
+         if (pwd->pw_uid == uid)
+             break;
+     fclose(file);
++    errno = saved;
+     if (ret == 0)
+         *pwbufp = pwd;
+     return 0;

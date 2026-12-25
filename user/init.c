@@ -42,6 +42,38 @@ static void endsession(void)
     }
     close(f);
 }
+static int newestpid(const char *home)
+{
+    char dir[128],path[192];
+    struct dirent60 d;
+    struct stat st;
+    uint head[16];
+    int best=0,f=join(dir,sizeof(dir),home,".lives")<0?-1:open(dir,RD);
+    while (f>=0&&readdir(f,&d)>0) {
+        if (join(path,sizeof(path),dir,d.name)<0||stat(path,&st)<0||st.type!=REG) continue;
+        int in=open(path,RD);
+        if (in>=0&&readn(in,head,sizeof(head))==sizeof(head)&&head[0]==0x464c457f&&head[12]<1u<<30&&(int)head[12]>best) best=head[12];
+        if (in>=0) close(in);
+    }
+    if (f>=0) close(f);
+    return best;
+}
+static void reservepids(void)
+{
+    char *text=readfile("/etc/passwd",0),*p=text,*line,number[16];
+    int best=newestpid("/home"),f;
+    while (text&&(line=acc_line(&p))) {
+        for (int i=0;i<5;i++) acc_tok(&line);
+        char *home=acc_tok(&line);
+        int pid=home?newestpid(home):0;
+        if (pid>best) best=pid;
+    }
+    free(text);
+    if (best&&(f=open("/kern/nextpid",WR))>=0) {
+        send(f,number,fmtint(number,best+1));
+        close(f);
+    }
+}
 int main(int ac,char **av)
 {
     (void)ac;(void)av;
@@ -60,7 +92,8 @@ int main(int ac,char **av)
         for(int i=0;i<n;i++)if((uchar)host[i]<33||(uchar)host[i]>126)ok=0;
         if(ok)S(HOSTNAME,host,n,1);
     }
-    if(have_tty)put(1,"XII 0.1\nType help for available commands.\n");
+    if(have_tty)put(1,"XII 0.2\nType help for available commands.\n");
+    reservepids();
     struct stat st;
     int rc=stat("/etc/rc",&st)?-1:fork();
     if(!rc){char *startup[]={"/bin/sh","/etc/rc",0};exec(startup[0],startup,environment);exit(127);}
