@@ -38,28 +38,25 @@
 
 <p>XII 0.1, 2026/12/25</p>
 
-<p><img src="../../img/the_source.jpeg" width="640" border="1" alt="two people at two teletypes in front of a wall of computer"><br>
-<small>two guys, two teletypes, no framework.</small></p>
+<p><img src="../../img/the_source.jpeg" width="640" border="1" alt="the_source"></p>
 
-<p>everything is new, so there is no changelog.</p>
+<p>first release.</p>
 
 <ul>
-<li><b>kernel</b>: two of them, i686 and x86_64. they share what they can and
-don't talk about the rest.
-<li><b>fs</b>: minix v3 with a journal. pull the plug on x86_64, you lose the
-last fifth of a second.
-<li><b>wm</b>: sweep your windows like it's 1989. grey, on purpose.
-<li><b>apex</b>: tag lines, three buttons, no icons. you know who you are.
-<li><b>web</b>: reads github and 4chan. no javascript, not now, not later.
+<li><b>kernel</b>: i686 and x86_64
+<li><b>fs</b>: minix v3 with a journal
+<li><b>wm</b>: like rio but grey
+<li><b>apex</b>: like acme
+<li><b>web</b>: no javascript
 <li><b>ed</b>: ?
-<li><b>wifi</b>: openbsd's drivers, their names still on them.
-<li><b>cpkg</b>: 128 signed packages. nethack, zork, lua, sqlite, ssh. doom, obviously.
-<li><b>font</b>: sun gallant. your eyes will adjust.
+<li><b>wifi</b>: drivers from openbsd
+<li><b>cpkg</b>: 128 packages, doom is one of them
+<li><b>font</b>: sun gallant
 </ul>
 
 <h3>get it</h3>
 
-<p>there is no iso here. it's called the_source.</p>
+<p>no iso, you build it:</p>
 
 <pre>
 git clone https://github.com/odxnoj-sh/XII
@@ -68,17 +65,16 @@ make amd64
 make run
 </pre>
 
-<p><small>the i686 one comes out at three floppies. the x86_64 one needs
-thirty-three. progress.</small></p>
+<p>the i686 iso (<tt>make iso</tt>) fits on 3 floppies.</p>
 
 <h3>known problems</h3>
 
 <ul>
-<li>it has only ever booted in qemu. put it on a real machine and you are
-either the first or the reason we have <a href="https://github.com/odxnoj-sh/XII/issues">/issues</a>.
-<li>the keyboard speaks ascii. so do you, probably.
-<li>your usb 3 hub is invisible.
-<li>no bluetooth. use a wire.
+<li>only tested in qemu. if you boot it on a real pc tell me in
+<a href="https://github.com/odxnoj-sh/XII/issues">/issues</a>
+<li>you can only type ascii
+<li>usb 3 hubs don't work
+<li>no bluetooth
 </ul>
 </td>
 </tr>
