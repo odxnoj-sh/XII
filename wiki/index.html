@@ -1,0 +1,121 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=us-ascii">
+<title>XII: wiki</title>
+<link rel="shortcut icon" href="../favicon.ico">
+</head>
+<body bgcolor="#ffffff" text="#000000" link="#000000" vlink="#000000" alink="#000000">
+
+<p><small>
+<a href="../">xii</a> |
+<a href="https://github.com/odxnoj-sh/XII">code</a> |
+<a href="https://github.com/odxnoj-sh/XII/issues">bugs</a> |
+<a href="https://github.com/odxnoj-sh/xii-packages">packages</a> |
+<a href="https://github.com/odxnoj-sh/XII/blob/main/ROADMAP.md">plan</a>
+</small></p>
+
+<h1>XII <small><i>X11 WAS TAKEN</i></small></h1>
+
+<table border="0" cellpadding="4" width="100%">
+<tr>
+<td valign="top" width="130">
+<p><b>about:</b><br>
+<a href="../copycat/">/copycat</a><br>
+<a href="../propaganda/">/propaganda</a><br>
+<a href="../releases/">/releases</a><br>
+<a href="../who/">/who</a><br>
+</p>
+<p><b>howto:</b><br>
+&raquo; <i>/wiki</i><br>
+</p>
+<p><b>complain:</b><br>
+<a href="https://github.com/odxnoj-sh/XII/issues">/issues</a><br>
+</p>
+</td>
+<td valign="top">
+<h2>wiki</h2>
+
+<p>anyone can edit it. save the page, open it in ed.</p>
+
+<h3>build</h3>
+
+<pre>
+git clone https://github.com/odxnoj-sh/XII
+cd XII
+make amd64
+</pre>
+
+<p>what it wants installed is in the
+<a href="https://github.com/odxnoj-sh/XII#build">readme</a>. it downloads a few pinned things the first
+time. go make tea.</p>
+
+<h3>boot</h3>
+
+<pre>
+qemu-system-x86_64 -m 512M -cdrom dist/xii-amd64-dev.iso -boot d \
+    -serial stdio -monitor none -nic user,model=e1000 \
+    -audiodev pa,id=a -device intel-hda -device hda-output,audiodev=a
+</pre>
+
+<p>or <tt>make run</tt>, which types that for you.</p>
+
+<h3>first five minutes</h3>
+
+<pre>
+fetch                 look at the cat
+wm                    windows
+web 4chan.org         regret
+apex /etc/rc          acme, sort of
+cpkg update
+cpkg install doom     the reason you came
+man web               there is a manual
+</pre>
+
+<h3>windows</h3>
+
+<p>button 3 is the menu. pick New, sweep a rectangle, that's your window. if you
+have used rio you can stop reading.</p>
+
+<pre>
+Super+Enter           new
+Super+Q               gone
+Super+M               hidden
+Super+J  Super+K      next, previous
+Super+R               read the config again
+Super+Shift+Q         leave
+</pre>
+
+<p>the config is <tt>.wmrc</tt> in your home. <tt>man wm</tt> has the rest.</p>
+
+<h3>install</h3>
+
+<pre>
+setup-xii
+</pre>
+
+<p>it asks which disk. read the question. then take the cd out.</p>
+
+<h3>questions</h3>
+
+<p><b>is it linux?</b><br>no.</p>
+<p><b>is it unix?</b><br>ask the open group, they have the paperwork.</p>
+<p><b>is it plan 9?</b><br>no, but it has the poster on its wall.</p>
+<p><b>why twelve?</b><br>see <a href="../">the front page</a>, second line.</p>
+<p><b>does it run doom?</b><br>with sound.</p>
+<p><b>will the browser get javascript?</b><br>get out.</p>
+<p><b>can i use it every day?</b><br>nobody will stop you.</p>
+</td>
+</tr>
+</table>
+
+<hr>
+<table border="0" width="100%">
+<tr>
+<td align="left"><small>powered by cat(1)</small></td>
+<td align="right"><small>ages: 12 &amp; up</small></td>
+</tr>
+</table>
+
+</body>
+</html>
