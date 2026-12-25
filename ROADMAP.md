@@ -3,7 +3,7 @@
 
 ## 1. Window manager and login
 
-- done The login screen looks like the desktop of whoever logged in last
+- [done] The login screen looks like the desktop of whoever logged in last
 - [done] `reload` applies the whole config, not only key bindings
 - [done] No fixed number of windows, menu entries or key bindings
 - [done] Scrollback that grows instead of 128 lines
