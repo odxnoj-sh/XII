@@ -1,0 +1,108 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=us-ascii">
+<title>XII: make_it_work</title>
+<link rel="shortcut icon" href="../../favicon.ico">
+</head>
+<body bgcolor="#ffffff" text="#000000" link="#000000" vlink="#000000" alink="#000000">
+
+<p><small>
+<a href="../../">xii</a> |
+<a href="https://github.com/odxnoj-sh/XII">code</a> |
+<a href="https://github.com/odxnoj-sh/XII/issues">bugs</a> |
+<a href="https://github.com/odxnoj-sh/xii-packages">packages</a> |
+<a href="https://github.com/odxnoj-sh/XII/blob/main/ROADMAP.md">plan</a>
+</small></p>
+
+<h1>XII <small><i>X11 WAS TAKEN</i></small></h1>
+
+<table border="0" cellpadding="4" width="100%">
+<tr>
+<td valign="top" width="130">
+<p><b>about:</b><br>
+<a href="../../copycat/">/copycat</a><br>
+<a href="../../propaganda/">/propaganda</a><br>
+<a href="../../releases/">/releases</a><br>
+<a href="../../twelve/">/twelve</a><br>
+<a href="../../who/">/who</a><br>
+</p>
+<p><b>howto:</b><br>
+<a href="../../wiki/">/wiki</a><br>
+</p>
+<p><b>complain:</b><br>
+<a href="https://github.com/odxnoj-sh/XII/issues">/issues</a><br>
+</p>
+</td>
+<td valign="top">
+<h2>make_it_work</h2>
+
+<p>XII 0.2, 2026/12/26</p>
+
+<p><img src="../../img/make_it_work.jpeg" width="640" height="436" border="1" alt="make_it_work"></p>
+
+<h3>get it</h3>
+
+<p>
+<a href="https://github.com/odxnoj-sh/XII/releases/download/0.2/xii-0.2-amd64.iso">xii-0.2-amd64.iso</a> (49 MB) the cd<br>
+<a href="https://github.com/odxnoj-sh/XII/releases/download/0.2/xii-0.2-amd64.img">xii-0.2-amd64.img</a> (82 MB) a disk with XII on it
+</p>
+
+<p>to try it:</p>
+
+<pre>
+qemu-system-x86_64 -m 512M -cdrom xii-0.2-amd64.iso -boot d \
+    -nic user,model=e1000
+</pre>
+
+<p>you are root and there is no password. type <tt>wm</tt> for the windows and
+<tt>setup-xii</tt> to install it.</p>
+
+<p>sha256:</p>
+
+<pre>
+839c10bdcde60ba8e0bb9c4a7f2986f081b29d8e5cff6888b7b9597fb213fd42  xii-0.2-amd64.iso
+54368d42bab2a0bf7b3b9b949e2dad409656e654ce3fc5012e2881708aaa57b0  xii-0.2-amd64.img
+</pre>
+
+<h3>what's new</h3>
+
+<ul>
+<li><b>kernel</b>: <a href="../../twelve/">12 system calls</a>, there were more than 80
+<li><b>copycat</b>: <a href="../../copycat/">saves a program while it runs</a>
+<li><b>wm</b>: Super+C saves a window, Super+Z brings it back. after a power
+cut they come back by themselves
+<li><b>cpkg</b>: 172 packages. git, vim, bash, curl, rsync and micropython are new.
+it downloads 6 at a time, so 20 packages take 1 second and not 10
+<li><b>speed</b>: starting programs, opening files and local connections are a
+lot faster
+</ul>
+
+<p>this is for x86_64. the i686 version still builds, but it doesn't get the new
+things.</p>
+
+<h3>known problems</h3>
+
+<ul>
+<li>still only tested in qemu. if you boot it on a real pc tell me in
+<a href="https://github.com/odxnoj-sh/XII/issues">/issues</a>
+<li>you can't upgrade from 0.1, install it again. programs from 0.1 don't run
+<li>copycat can't save network connections
+<li>you can only type ascii
+<li>usb 3 hubs don't work
+<li>no bluetooth
+</ul>
+</td>
+</tr>
+</table>
+
+<hr>
+<table border="0" width="100%">
+<tr>
+<td align="left"><small>powered by cat(1)</small></td>
+<td align="right"><small>ages: 12 &amp; up</small></td>
+</tr>
+</table>
+
+</body>
+</html>
