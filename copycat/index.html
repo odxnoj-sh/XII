@@ -24,6 +24,7 @@
 &raquo; <i>/copycat</i><br>
 <a href="../propaganda/">/propaganda</a><br>
 <a href="../releases/">/releases</a><br>
+<a href="../twelve/">/twelve</a><br>
 <a href="../who/">/who</a><br>
 </p>
 <p><b>howto:</b><br>
@@ -40,6 +41,38 @@
 
 <p>the mascot of XII. i like plan 9 and i wanted my own
 <a href="http://9p.io/plan9/glenda.html">glenda</a>. mine is a cat.</p>
+
+<h3>copycat(1)</h3>
+
+<p>it is also a program. it copies other programs while they run:</p>
+
+<pre>
+copycat 57 save
+./save
+</pre>
+
+<p>the first line writes program 57 and everything it started into a file. the
+second line goes on from that moment. you can reboot in between, or carry the
+file to another machine.</p>
+
+<p>it works because a program in XII is only its memory, its registers and its
+open files.</p>
+
+<p>the window manager uses it too:</p>
+
+<pre>
+Super+C               save this window
+Super+Z               bring the last one back
+copycat $PPID desk    save the whole desktop
+</pre>
+
+<p>if the power goes out, your windows come back where they were.</p>
+
+<p>network connections don't come back. the other side didn't wait.</p>
+
+<p>x86_64 only, newer than 0.1. see <tt>man copycat</tt>.</p>
+
+<p><a href="../img/the_copycat.jpeg"><img src="../img/the_copycat.jpeg" width="640" height="429" border="1" alt="the_copycat"></a></p>
 </td>
 </tr>
 </table>

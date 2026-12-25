@@ -1,0 +1,87 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=us-ascii">
+<title>XII: twelve</title>
+<link rel="shortcut icon" href="../favicon.ico">
+</head>
+<body bgcolor="#ffffff" text="#000000" link="#000000" vlink="#000000" alink="#000000">
+
+<p><small>
+<a href="../">xii</a> |
+<a href="https://github.com/odxnoj-sh/XII">code</a> |
+<a href="https://github.com/odxnoj-sh/XII/issues">bugs</a> |
+<a href="https://github.com/odxnoj-sh/xii-packages">packages</a> |
+<a href="https://github.com/odxnoj-sh/XII/blob/main/ROADMAP.md">plan</a>
+</small></p>
+
+<h1>XII <small><i>X11 WAS TAKEN</i></small></h1>
+
+<table border="0" cellpadding="4" width="100%">
+<tr>
+<td valign="top" width="130">
+<p><b>about:</b><br>
+<a href="../copycat/">/copycat</a><br>
+<a href="../propaganda/">/propaganda</a><br>
+<a href="../releases/">/releases</a><br>
+&raquo; <i>/twelve</i><br>
+<a href="../who/">/who</a><br>
+</p>
+<p><b>howto:</b><br>
+<a href="../wiki/">/wiki</a><br>
+</p>
+<p><b>complain:</b><br>
+<a href="https://github.com/odxnoj-sh/XII/issues">/issues</a><br>
+</p>
+</td>
+<td valign="top">
+<h2>twelve</h2>
+
+<p><a href="../img/the_great_X.jpeg"><img src="../img/the_great_X.jpeg" width="640" height="482" border="1" alt="the_great_X"></a></p>
+
+<p>XII has 12 system calls:</p>
+
+<pre>
+open    read    write   close
+seek    stat    poll    remove
+fork    exec    wait    exit
+</pre>
+
+<p>linux has more than 300. here the rest is text that you read and write in
+files. there is no call for chmod or kill, you write a line:</p>
+
+<pre>
+echo chmod 0600 /tmp/notes &gt; /dev/storectl
+echo nice 5 &gt; /proc/57/ctl
+echo kill 9 &gt; /proc/57/ctl
+</pre>
+
+<p>the network works the same way:</p>
+
+<pre>
+exec 3&lt;&gt;/dev/tcp
+echo connect 10.0.2.2 80 &gt; /dev/fd/3ctl
+</pre>
+
+<p>what the kernel knows about a program is in <tt>/proc/PID/ctl</tt>, and you
+can read it. that is why <a href="../copycat/">copycat</a> can save one.</p>
+
+<p>normal unix programs still run. the C library turns the old calls into these
+12, so git, vim and doom don't notice.</p>
+
+<p><tt>man calls</tt> has the whole list. this is x86_64 only and newer than
+0.1.</p>
+</td>
+</tr>
+</table>
+
+<hr>
+<table border="0" width="100%">
+<tr>
+<td align="left"><small>powered by cat(1)</small></td>
+<td align="right"><small>ages: 12 &amp; up</small></td>
+</tr>
+</table>
+
+</body>
+</html>
