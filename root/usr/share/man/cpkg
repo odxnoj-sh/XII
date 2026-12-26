@@ -1,4 +1,4 @@
-cpkg update | search [text] | info name | list | verify | clean
+cpkg update | list | search [text] | info name | installed | verify | clean
 cpkg install name ... | install file.cpkg | upgrade
 cpkg rollback name | remove name ...
 
@@ -12,7 +12,10 @@ Upgrade installs newer versions. Rollback returns a package to the version
 installed before the current one, from the cache or the repository; the next
 upgrade moves it forward again. Remove takes any order of names and
 refuses packages that others need.
-List marks explicit installs M and dependencies A. Verify checks installed
+List shows the names of all packages in columns with a * before the installed
+ones, or one name per line into a pipe. Search shows version and description of
+the packages whose name or description has the text, in upper or lower case.
+Installed marks explicit installs M and dependencies A. Verify checks installed
 files against their recorded hashes. Clean empties the download cache.
 
 An interrupted change is finished by the next command that changes packages.

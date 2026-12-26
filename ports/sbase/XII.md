@@ -40,6 +40,25 @@ Current glue
   It also consumes C/S/I/L suffixes, rejects widths beyond 64 bits,
   uses unsigned accumulation, sign extends decimal values and zero-pads
   hexadecimal/octal fields.
+  It prints `-c`, collapses repeated lines unless `-v`, and lines
+  fields up like other `od` programs.
+
+The x86_64 build also uses these copies:
+
+* `glue/grep.c` adds `-r -o -A -B -C -m -L`, names files in `-c`, and
+  applies `-w`, `-x` and `-F` wherever they stand on the command line.
+* `glue/head.c` adds `-c` and negative counts, `glue/cat.c` adds
+  `-A -b -E -e -n -s -T -t -v`, `glue/sleep.c` accepts fractions and
+  units.
+* `glue/tail.c` flushes the file header before it writes the lines.
+* `glue/tr.c` accepts `\0` in a set.
+* `glue/sed.c` adds `-i`, the `I` flag and `\t`, rejects unknown `s`
+  flags and prints the last line when `N` finds no next one.
+* `glue/find.c` adds `-iname -maxdepth -mindepth -empty -delete -not`
+  and starts at `.` without a path.
+* `glue/expr.c` adds `length`, `index` and `substr`, and returns 1 for
+  the string `0`.
+* `glue/date.c` reads dates and `@seconds` after `-d` and adds `-r`.
 
 Build exclusions
 ----------------

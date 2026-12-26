@@ -1,6 +1,7 @@
 #include <bearssl.h>
 #include <sys/stat.h>
 #include <sys/file.h>
+#include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <dirent.h>
 #include <poll.h>
@@ -11,6 +12,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #define DB "/var/db/cpkg/"
 #define CACHE "/var/cache/cpkg/"
@@ -493,6 +495,39 @@ static void info(const char *name){
     for(i=0;i<12;i++)printf("%-14s%s%s\n",label[i],p->v[i],i==8?" bytes":"");
     if(j<0)puts("Installed     no");else printf("Installed     %s-%s\n",installed[j].v[1],installed[j].v[2]);
 }
+static int byname(const void *a,const void *b){return strcmp((*(struct pkg **)a)->v[0],(*(struct pkg **)b)->v[0]);}
+static int has(const char *s,const char *text){int n=strlen(text);while(*s&&strncasecmp(s,text,n))s++;return *s||!n;}
+static void show(const char *text,int brief){
+    struct pkg **hit=malloc((nc+1)*sizeof(*hit));struct winsize w={0};
+    int hits=0,name=0,version=0,rows=1,tty=isatty(1);
+    if(!hit)fail("out of memory");
+    for(int i=0;i<nc;i++){
+        struct pkg *p=catalog+i;int a=strlen(p->v[0]),b=strlen(p->v[1]);
+        if(text&&!has(p->v[0],text)&&!has(p->v[7],text))continue;
+        hit[hits++]=p;if(a>name)name=a;if(b>version)version=b;
+    }
+    if(!hits)fail(nc?"no package matches":"no packages for "ARCH" in the catalog, try cpkg update");
+    qsort(hit,hits,sizeof(*hit),byname);
+    if(!brief){for(int i=0;i<hits;i++)printf("%-*s  %-*s  %s\n",name,hit[i]->v[0],version,hit[i]->v[1],hit[i]->v[7]);free(hit);return;}
+    if(!tty){for(int i=0;i<hits;i++)puts(hit[i]->v[0]);free(hit);return;}
+    if(ioctl(1,TIOCGWINSZ,&w)||!w.ws_col)w.ws_col=80;
+    int *wide=malloc((hits+1)*sizeof(*wide));if(!wide)fail("out of memory");
+    for(;;rows++){
+        int total=0;
+        for(int c=0;c*rows<hits;c++){
+            wide[c]=0;
+            for(int i=c*rows;i<hits&&i<(c+1)*rows;i++){int n=strlen(hit[i]->v[0])+3;if(n>wide[c])wide[c]=n;}
+            total+=wide[c];
+        }
+        if(total<=w.ws_col||rows>=hits)break;
+    }
+    for(int r=0;r<rows;r++){
+        for(int c=0;c*rows+r<hits;c++){const char *s=hit[c*rows+r]->v[0];printf("%s%-*s",find(installed,ni,s)<0?" ":"*",(c+1)*rows+r<hits?wide[c]-1:0,s);}
+        putchar('\n');
+    }
+    printf("%d packages, * is installed\n",hits);
+    free(wide);free(hit);
+}
 static void migrate(const char *old,const char *new){
     struct stat a,b;
     if(lstat(new,&b)==0||lstat(old,&a))return;
@@ -500,7 +535,12 @@ static void migrate(const char *old,const char *new){
 }
 int main(int argc,char **argv){
     const char *cmd=argc>1?argv[1]:"help";char *arg=argc>2?argv[2]:0;
-    if(!strcmp(cmd,"help")){puts("cpkg update | search [text] | install NAME...|FILE.cpkg | remove NAME... | upgrade | rollback NAME | list | info NAME | verify | clean");return 0;}
+    if(!strcmp(cmd,"help")){puts("cpkg update            fetch the list of packages\n"
+        "cpkg list              show all packages\ncpkg search [text]     find packages by name or description\n"
+        "cpkg info name         show one package\ncpkg install name ...  install packages, or one local .cpkg file\n"
+        "cpkg installed         show what is installed\ncpkg upgrade           install newer versions\n"
+        "cpkg rollback name     go back to the version before\ncpkg remove name ...   remove packages\n"
+        "cpkg verify            check the installed files\ncpkg clean             empty the download cache");return 0;}
     int mutate=!strcmp(cmd,"update")||!strcmp(cmd,"install")||!strcmp(cmd,"remove")||!strcmp(cmd,"upgrade")||!strcmp(cmd,"rollback")||!strcmp(cmd,"clean");
     migrate("/etc/mxp","/etc/cpkg");migrate("/var/db/mxp","/var/db/cpkg");migrate("/var/cache/mxp","/var/cache/cpkg");
     const char *dirs[]={"/etc","/etc/cpkg","/etc/cpkg/keys","/var","/var/db","/var/db/cpkg","/var/cache","/var/cache/cpkg","/usr","/usr/local","/usr/local/bin","/usr/local/share",0};
@@ -513,7 +553,7 @@ int main(int argc,char **argv){
     }else if(exists(DB".journal"))fail("pending transaction");
     inventory();
     if(!strcmp(cmd,"update")&&!arg){repos(1);return 0;}
-    if(!strcmp(cmd,"list")&&!arg){for(int i=0;i<ni;i++)printf("%s %s-%s %c\n",installed[i].v[0],installed[i].v[1],installed[i].v[2],installed[i].visit);return 0;}
+    if(!strcmp(cmd,"installed")&&!arg){for(int i=0;i<ni;i++)printf("%s %s-%s %c\n",installed[i].v[0],installed[i].v[1],installed[i].v[2],installed[i].visit);return 0;}
     if(!strcmp(cmd,"verify")&&!arg){for(int i=0;i<ni;i++){names(installed[i].v[0],installed[i].v[3]);if(!same(path,owner)||!intact(path,-1,installed[i].v[10]))fail(path);}return 0;}
     if(!strcmp(cmd,"clean")&&!arg){
         DIR *d=opendir(CACHE);if(!d)fail(CACHE);struct dirent *e;
@@ -541,12 +581,8 @@ int main(int argc,char **argv){
         return 0;
     }
     repos(0);
-    if(!strcmp(cmd,"search")&&argc<=3){
-        int hits=0;
-        for(int i=0;i<nc;i++)if(!arg||strstr(catalog[i].v[0],arg)||strstr(catalog[i].v[7],arg)){hits++;printf("%s %s %s\n",catalog[i].v[0],catalog[i].v[1],catalog[i].v[7]);}
-        if(!hits)fail(nc?"no package matches":"no packages for "ARCH" in the catalog, try cpkg update");
-        return 0;
-    }
+    if(!strcmp(cmd,"list")&&!arg){show(0,1);return 0;}
+    if(!strcmp(cmd,"search")&&argc<=3){show(arg,0);return 0;}
     if(!strcmp(cmd,"info")&&argc==3){info(arg);return 0;}
     if(!strcmp(cmd,"rollback")&&argc==3){rollback(arg);return 0;}
     if(!strcmp(cmd,"install")&&arg){

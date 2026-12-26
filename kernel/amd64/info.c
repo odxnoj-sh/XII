@@ -46,7 +46,7 @@ int info_text(const char *name,char *out,size_t cap)
 {
 	struct buf buf={out,0,cap-1},*b=&buf;
 	uint32_t seconds;
-	if (eq(name,"version")) word(b,"XII 0.2\n");
+	if (eq(name,"version")) word(b,"XII 0.2.1\n");
 	else if (eq(name,"arch")) word(b,"x86_64\n");
 	else if (eq(name,"hostname")) { word(b,hostname); word(b,"\n"); }
 	else if (eq(name,"cpu")) {

@@ -477,7 +477,7 @@ static int dev_of(const char *);
 static int dev_access(int,unsigned,uint32_t,uint32_t);
 static int dev_handle(int);
 static void reference(int,int);
-static int audio_refs,mic_refs,fb_refs;
+static int audio_refs,mic_refs,fb_refs,kbd_refs;
 static int sock_refs[NETSLOTS];
 static int sock_handle(int h)
 {
@@ -703,7 +703,7 @@ static int open_device(int h,unsigned flags)
 		h+=SOCK_HANDLE;
 	}
 	if (h==FB_HANDLE) {
-		if (fb_refs) return -1;
+		if (fb_refs) return -16;
 		fb_device_open();
 	}
 	if ((h==AUDIO_HANDLE && audioopen()<0) || (h==MIC_HANDLE && micopen()<0)) return -16;
@@ -882,8 +882,8 @@ static long dev_write(int h,const char *buf,size_t len,int nowait)
 {
 	switch (h) {
 	case KBD_HANDLE:
-		if (len!=1 || (*buf!='0' && *buf!='1')) return -22;
-		kbdraw(*buf=='1'); return 1;
+		if (len!=1 || *buf<'0' || *buf>'2') return -22;
+		kbdraw(*buf-'0'); return 1;
 	case FB_HANDLE: return fb_device_write(buf,len);
 	case SERIAL_HANDLE: for (size_t i=0;i<len;i++) serial_out(buf[i]); return len;
 	case VGA_HANDLE: if (graphics) return -1; for (size_t i=0;i<len;i++) framebuffer_put(buf[i]); return len;
@@ -902,7 +902,7 @@ static void reference(int handle,int delta)
 		return;
 	}
 	if (handle>=DEV_HANDLE) {
-		if (handle==KBD_HANDLE && delta<0) kbdraw(0);
+		if (handle==KBD_HANDLE && !(kbd_refs+=delta)) kbdraw(0);
 		if (handle==AUDIO_HANDLE && !(audio_refs+=delta)) audioclose();
 		if (handle==MIC_HANDLE && !(mic_refs+=delta)) micclose();
 		if (handle==FB_HANDLE) {
@@ -1097,7 +1097,7 @@ static long pty_io(int handle,uint8_t *buf,size_t len,int write,int nowait)
 	}
 	if (canon && p->eof && !p->ready) { p->eof=0; wake(handle); return 0; }
 	unsigned avail=canon && peer ? p->ready : r->count;
-	if (!avail) return peer ? wait_on(handle) : 0;
+	if (!avail) return peer ? wait_on(handle) : master ? -5 : 0;
 	if (len>avail) len=avail;
 	for (size_t i=0;i<len;i++) if ((buf[i]=r->data[(r->head+i)%PTY_SIZE])=='\n' && canon && peer) len=i+1;
 	r->head=(r->head+len)%PTY_SIZE; r->count-=len;
@@ -1211,6 +1211,7 @@ static int pty_new(void)
 	if (!(p->out.data=(uint8_t *)alloc_table())) { free_page((uintptr_t)p->in.data); return -12; }
 	p->used=1; p->uid=current->uid; p->gid=current->gid; p->mode=0620;
 	p->term=cooked;
+	p->term.oflag=MX_OPOST|MX_ONLCR;
 	p->win.rows=25; p->win.cols=80;
 	return PTY_HANDLE+slot*2;
 }
@@ -1227,10 +1228,10 @@ static int handle_status(int h,struct mxstatx *x,struct mxtime *times)
 	__builtin_memset(x,0,sizeof(*x));
 	if (times) __builtin_memset(times,0,3*sizeof(*times));
 	if (h<3) dev_status(CONS_HANDLE,x);
-	else if (h<PTY_HANDLE) x->st=(struct stat){.type=FIFO,.mode=0600,.size=PIPE_OF(h)->count,.links=1};
+	else if (h<PTY_HANDLE) x->st=(struct stat){.type=FIFO,.mode=0600,.size=PIPE_OF(h)->count,.links=1,.ino=VIRTUAL|(PIPE_HANDLE+(PIPE_OF(h)-pipes)*4)};
 	else if (h<DEV_HANDLE) pty_status((h-PTY_HANDLE)/2,x);
 	else if (h<SOCK_HANDLE) dev_status(h,x);
-	else x->st=(struct stat){.type=SOCK,.mode=0600,.links=1};
+	else x->st=(struct stat){.type=SOCK,.mode=0600,.links=1,.ino=VIRTUAL|h};
 	return 0;
 }
 static int path_status(char *path,struct mxstatx *x,struct mxtime *times,int nofollow)
@@ -1371,6 +1372,7 @@ static int sig_deliver(void)
 			else retire(128+sig,sig);
 			return 1;
 		}
+		while (current->sigdepth && current->frame.sp>=current->sigctx[current->sigdepth-1].frame.sp) current->sigdepth--;
 		if (current->sigdepth==4) continue;
 		if (current->sleeping) {
 			current->frame.ax=-4;
@@ -2037,7 +2039,8 @@ static int fork_task(int lend)
 	for (size_t i=0;i<sizeof(p->fp);i++) p->fp[i]=0;
 	fp_save(p->fp);
 	p->frame=current->frame; p->frame.ax=0;
-	p->sigpending=0; p->sigmask=current->sigmask; p->sigdepth=0;
+	p->sigpending=0; p->sigmask=current->sigmask; p->sigdepth=current->sigdepth;
+	for (int i=0;i<p->sigdepth;i++) p->sigctx[i]=current->sigctx[i];
 	for (unsigned i=1;i<32;i++){p->sigaction[i]=current->sigaction[i];}
 
 	p->wake=p->cpu_ticks=p->child_ticks=p->poll_at=0;
@@ -2276,12 +2279,20 @@ struct context *exception(struct context *f,uint64_t error)
 	int user=(f->cs&3)==3;
 	if (user) lock();
 	if (user && f->irq==14 && ((error&3)==3 ? own_page(addr&-PAGE) : !(error&1) && addr>=STACK && addr<TOP && new_page(addr&-PAGE))) { unlock(); return f; }
+	int sig=!f->irq || f->irq==16 || f->irq==19 ? 8 : f->irq==1 || f->irq==3 ? 5 : f->irq==6 ? 4 : 11;
+	if (user && current->sigaction[sig].handler>1 && !(current->sigmask&SIGBIT(sig))) {
+		current->frame=*f;
+		sig_queue(current,sig);
+		f=sig_deliver() ? schedule() : &current->frame;
+		unlock();
+		return f;
+	}
 	put("exception vector="); hex(f->irq); put(" rip="); hex(f->ip);
 	put(" error="); hex(error); put(" cr2="); hex(addr); put(" cs="); hex(f->cs); put(" fl="); hex(f->flags);
 	uint64_t c0,c4; asm volatile("mov %%cr0,%0":"=r"(c0)); asm volatile("mov %%cr4,%0":"=r"(c4));
 	put(" cr0="); hex(c0); put(" cr4="); hex(c4); put("\n");
 	if (user) {
-		f=finish(current==tasks ? 256+f->irq : 128+11,11);
+		f=finish(current==tasks ? 256+(int)f->irq : 128+sig,sig);
 		unlock();
 		return f;
 	}

@@ -101,7 +101,7 @@ def main():
                 return out
 
             def installed():
-                return re.findall(r"^(pack\w) (\S+) ([MA])$", cpkg("list"), re.M)
+                return re.findall(r"^(pack\w) (\S+) ([MA])$", cpkg("installed"), re.M)
 
             cpkg("update")
             for fault, message in (("damaged", "asset hash or size mismatch"), ("long", "download failed"), ("short", "asset hash or size mismatch|download failed"),

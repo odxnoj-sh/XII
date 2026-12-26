@@ -909,23 +909,6 @@ int file_unlink(const char *path)
 	if (!rc) { inode_stamp(&at.parent,6); rc=minixsave(&mounted,at.dir,&at.parent); }
 	return obj.links ? commit(rc) : commit_orphan(rc,at.ino);
 }
-int file_rmdir(const char *path)
-{
-	if (!mounted.write) return -30;
-	struct minixino obj; struct place at;
-	int rc=path_dir(path,&at);
-	if (rc) return rc;
-	if (!at.ino) return -2;
-	if (minixinode(&mounted,at.ino,&obj)<0) return -5;
-	if ((obj.mode&0170000)!=0040000) return -20;
-	if (!sticky_delete(&at.parent,&obj)) return -1;
-	if (obj.links!=2) return -39;
-	if (task_root_used(at.ino)) return -16;
-	rc=minixdirdel(&mounted,&at.parent,at.leaf,at.ino);
-	if (!rc) { obj.links=0; inode_stamp(&obj,4); rc=minixsave(&mounted,at.ino,&obj); }
-	if (!rc) { at.parent.links--; inode_stamp(&at.parent,6); rc=minixsave(&mounted,at.dir,&at.parent); }
-	return commit_orphan(rc,at.ino);
-}
 static int directory_parent(uint id,uint *parent_id)
 {
 	struct minixino dir,parent;
@@ -968,6 +951,24 @@ static int directory_empty(uint id,uint expected_parent)
 		return -39;
 	}
 	return dir.links==2 ? 0 : -5;
+}
+int file_rmdir(const char *path)
+{
+	if (!mounted.write) return -30;
+	struct minixino obj; struct place at;
+	int rc=path_dir(path,&at);
+	if (rc) return rc;
+	if (!at.ino) return -2;
+	if (minixinode(&mounted,at.ino,&obj)<0) return -5;
+	if ((obj.mode&0170000)!=0040000) return -20;
+	if (!sticky_delete(&at.parent,&obj)) return -1;
+	if (task_root_used(at.ino)) return -16;
+	rc=directory_empty(at.ino,at.dir);
+	if (rc) return rc;
+	rc=minixdirdel(&mounted,&at.parent,at.leaf,at.ino);
+	if (!rc) { obj.links=0; inode_stamp(&obj,4); rc=minixsave(&mounted,at.ino,&obj); }
+	if (!rc) { at.parent.links--; inode_stamp(&at.parent,6); rc=minixsave(&mounted,at.dir,&at.parent); }
+	return commit_orphan(rc,at.ino);
 }
 static int directory_move_cycle(uint id,uint destination_parent)
 {
@@ -1068,7 +1069,7 @@ int file_link(const char *oldpath,const char *newpath,int follow)
 	uint id=from.ino;
 	if (!id) return -2;
 	if (minixinode(&mounted,id,&obj)<0) return -5;
-	if ((obj.mode&0170000)==0040000) return -21;
+	if ((obj.mode&0170000)==0040000) return -1;
 	rc=path_dir(newpath,&to);
 	if (rc) return rc;
 	if (to.ino) return -17;
@@ -1157,7 +1158,8 @@ int file_statx(long fd,void *out,struct mxtime *times)
 static int lstat_as(char path[192],void *out,struct minixino *obj,uint32_t uid,uint32_t gid)
 {
 	struct place at;
-	int rc=walk(path,0,&at,uid,gid);
+	size_t n=__builtin_strlen(path);
+	int rc=walk(path,n && path[n-1]=='/',&at,uid,gid);
 	if (rc<0) return rc;
 	if (rc) {
 		long fd=open_as(path,0,0,0,1,uid,gid);

@@ -1,0 +1,785 @@
+diff -ru a/libc/include/stdio-bufio.h b/libc/include/stdio-bufio.h
+--- a/libc/include/stdio-bufio.h
++++ b/libc/include/stdio-bufio.h
+@@ -45,6 +45,7 @@
+ #define __BFALL 0x0004 /* FILE is allocated by stdio */
+ #define __BFPTR 0x0008 /* funcs need pointers instead of ints */
+ #define __BPIPE 0x0010 /* FILE is opened with popen */
++#define __BCALL 0x0020 /* bufio is flushed after every call */
+ 
+ union __file_bufio_cookie {
+     int   fd;
+diff -ru a/libc/posix/engine.c b/libc/posix/engine.c
+--- a/libc/posix/engine.c
++++ b/libc/posix/engine.c
+@@ -380,6 +380,7 @@
+         case OEOL:
+         case OBOW:
+         case OEOW:
++        case OWBND:
+             break;
+         case OANY:
+         case OANYOF:
+@@ -579,6 +580,10 @@
+             } else
+                 return (NULL);
+             break;
++        case OWBND:
++            if ((sp > m->beginp && ISWORD(*(sp - 1))) == (sp < m->endp && ISWORD(*sp)))
++                return (NULL);
++            break;
+         case OEOW:
+             if (((sp == m->endp && !(m->eflags & REG_NOTEOL))
+                  || (sp < m->endp && *sp == '\n' && (m->g->cflags & REG_NEWLINE))
+@@ -917,6 +922,10 @@
+             if (ch == EOL || ch == BOLEOL)
+                 FWD(aft, bef, 1);
+             break;
++        case OWBND:
++            if (ch == BOW || ch == EOW)
++                FWD(aft, bef, 1);
++            break;
+         case OBOW:
+             if (ch == BOW)
+                 FWD(aft, bef, 1);
+diff -ru a/libc/posix/execvpe.c b/libc/posix/execvpe.c
+--- a/libc/posix/execvpe.c
++++ b/libc/posix/execvpe.c
+@@ -34,28 +34,59 @@
+  */
+ 
+ #define _GNU_SOURCE
++#include <fcntl.h>
+ #include <unistd.h>
+ #include <limits.h>
+ #include <errno.h>
+ #include <string.h>
+ #include <stdlib.h>
+ 
++static int
++attempt(const char *path, char * const argv[], char * const env[])
++{
++    execve(path, argv, env);
++    if (errno != ENOEXEC)
++        return -1;
++
++    char magic[4] = "";
++    int  fd = open(path, O_RDONLY | O_CLOEXEC);
++    if (fd >= 0) {
++        read(fd, magic, sizeof(magic));
++        close(fd);
++    }
++    errno = ENOEXEC;
++    if (!memcmp(magic, "ELF", sizeof(magic)))
++        return -1;
++
++    int argc = 0;
++    while (argv[argc])
++        argc++;
++
++    char **shell = __builtin_alloca((argc + 3) * sizeof(*shell));
++    shell[0] = "sh";
++    shell[1] = (char *)path;
++    for (int i = 1; i < argc; i++)
++        shell[i + 1] = argv[i];
++    shell[argc > 1 ? argc + 1 : 2] = NULL;
++    return execve("/bin/sh", shell, env);
++}
++
+ int
+ execvpe(const char *file, char * const argv[], char * const env[])
+ {
+     if (strchr(file, '/'))
+-        return execve(file, argv, env);
++        return attempt(file, argv, env);
+ 
+     char        path[PATH_MAX + 1];
+     char       *p, *colon;
+     size_t      file_len = strlen(file);
+     ptrdiff_t   dir_len;
+     const char *exec_path;
+-    int         ret;
++    int         ret, denied = 0;
+ 
+     p = getenv("PATH");
+     if (!p)
+-        p = "";
++        p = "/bin:/usr/local/bin";
+     for (;;) {
+         colon = strchrnul(p, ':');
+         dir_len = colon - p;
+@@ -69,12 +100,14 @@
+             } else {
+                 exec_path = file;
+             }
+-            ret = execve(exec_path, argv, env);
+-            if (errno != ENOENT)
++            ret = attempt(exec_path, argv, env);
++            if (errno == EACCES)
++                denied = 1;
++            else if (errno != ENOENT && errno != ENOTDIR)
+                 return ret;
+         }
+         if (!*colon) {
+-            errno = ENOENT;
++            errno = denied ? EACCES : ENOENT;
+             return -1;
+         }
+         p = colon + 1;
+diff -ru a/libc/posix/regcomp.c b/libc/posix/regcomp.c
+--- a/libc/posix/regcomp.c
++++ b/libc/posix/regcomp.c
+@@ -288,6 +288,40 @@
+     return (p->error);
+ }
+ 
++static int
++word(struct parse *p, int c)
++{
++    cset *cs;
++    int   i;
++
++    switch (c) {
++    case '<':
++        EMIT(OBOW, 0);
++        return 1;
++    case '>':
++        EMIT(OEOW, 0);
++        return 1;
++    case 'b':
++        EMIT(OWBND, 0);
++        return 1;
++    case 'w':
++    case 'W':
++    case 's':
++    case 'S':
++        cs = allocset(p);
++        if (p->error != 0)
++            return 1;
++        for (i = 0; i < p->g->csetsize; i++) {
++            int in = tolower(c) == 's' ? isspace(i) : (isalnum(i) || i == '_');
++            if (!in == !!isupper(c))
++                CHadd(cs, i);
++        }
++        EMIT(OANYOF, freezeset(p, cs));
++        return 1;
++    }
++    return 0;
++}
++
+ /*
+  - p_ere - ERE parser top level, concatenation and alternation
+  == static void p_ere(struct parse *p, int stop);
+@@ -307,7 +341,10 @@
+         conc = HERE();
+         while (MORE() && (c = PEEK()) != '|' && c != stop)
+             p_ere_exp(p);
+-        (void)REQUIRE(HERE() != conc, REG_EMPTY); /* require nonempty */
++        if (HERE() == conc) {
++            INSERT(OQUEST_, conc);
++            ASTERN(O_QUEST, conc);
++        }
+ 
+         if (!EAT('|'))
+             break; /* NOTE BREAK OUT */
+@@ -411,7 +448,8 @@
+     case '\\':
+         (void)REQUIRE(MORE(), REG_EESCAPE);
+         c = GETNEXT();
+-        ordinary(p, c);
++        if (!word(p, c))
++            ordinary(p, c);
+         break;
+     case '{': /* okay as ordinary except if digit follows */
+         (void)REQUIRE(!MORE() || !isdigit((uch)PEEK()), REG_BADRPT);
+@@ -508,27 +546,52 @@
+       int end2                   /* second terminating character */
+ )
+ {
+-    sopno start = HERE();
+-    int   first = 1; /* first subexpression? */
+-    int   wasdollar = 0;
++    sopno conc, prevback = 0, prevfwd = 0;
++    int   first; /* first subexpression? */
++    int   wasdollar;
++    int   choices = 0;
+ 
+-    if (EAT('^')) {
+-        EMIT(OBOL, 0);
+-        p->g->iflags |= USEBOL;
+-        p->g->nbol++;
+-    }
+-    while (MORE() && !SEETWO(end1, end2)) {
+-        wasdollar = p_simp_re(p, first);
+-        first = 0;
++    for (;;) {
++        conc = HERE();
++        first = 1;
++        wasdollar = 0;
++        if (EAT('^')) {
++            EMIT(OBOL, 0);
++            p->g->iflags |= USEBOL;
++            p->g->nbol++;
++        }
++        while (MORE() && !SEETWO(end1, end2) && !SEETWO('\\', '|')) {
++            wasdollar = p_simp_re(p, first);
++            first = 0;
++        }
++        if (wasdollar) { /* oops, that was a trailing anchor */
++            DROP(1);
++            EMIT(OEOL, 0);
++            p->g->iflags |= USEEOL;
++            p->g->neol++;
++        }
++        if (HERE() == conc) {
++            INSERT(OQUEST_, conc);
++            ASTERN(O_QUEST, conc);
++        }
++
++        if (!EATTWO('\\', '|'))
++            break;
++        if (!choices++) {
++            INSERT(OCH_, conc);
++            prevfwd = conc;
++            prevback = conc;
++        }
++        ASTERN(OOR1, prevback);
++        prevback = THERE();
++        AHEAD(prevfwd);
++        prevfwd = HERE();
++        EMIT(OOR2, 0);
+     }
+-    if (wasdollar) { /* oops, that was a trailing anchor */
+-        DROP(1);
+-        EMIT(OEOL, 0);
+-        p->g->iflags |= USEEOL;
+-        p->g->neol++;
++    if (choices) {
++        AHEAD(prevfwd);
++        ASTERN(O_CH, prevback);
+     }
+-
+-    (void)REQUIRE(HERE() != start, REG_EMPTY); /* require nonempty */
+ }
+ 
+ /*
+@@ -615,7 +678,8 @@
+         (void)REQUIRE(starordinary, REG_BADRPT);
+         __fallthrough;
+     default:
+-        ordinary(p, (char)c);
++        if (!(c & BACKSL) || !word(p, c & ~BACKSL))
++            ordinary(p, (char)c);
+         break;
+     }
+ 
+@@ -625,6 +689,10 @@
+         ASTERN(O_PLUS, pos);
+         INSERT(OQUEST_, pos);
+         ASTERN(O_QUEST, pos);
++    } else if (EATTWO('\\', '+')) {
++        repeat(p, pos, 1, REGEX_INFINITY);
++    } else if (EATTWO('\\', '?')) {
++        repeat(p, pos, 0, 1);
+     } else if (EATTWO('\\', '{')) {
+         count = p_count(p);
+         if (EAT(',')) {
+@@ -1138,10 +1206,6 @@
+ {
+     if (p->error == 0) /* keep earliest error condition */
+         p->error = e;
+-    free(p->g->sets);
+-    free(p->g->setbits);
+-    p->g->sets = NULL;
+-    p->g->setbits = NULL;
+     p->next = regcomp_nuls; /* try to bring things to a halt */
+     p->end = regcomp_nuls;
+     return (0); /* make the return value well-defined */
+@@ -1659,6 +1723,7 @@
+             __fallthrough;
+         case OBOW: /* things that break a sequence */
+         case OEOW:
++        case OWBND:
+         case OBOL:
+         case OEOL:
+         case O_QUEST:
+@@ -1816,6 +1881,7 @@
+             try++;
+         case OBOW:
+         case OEOW:
++        case OWBND:
+         case OLPAREN:
+         case ORPAREN:
+         case OOR2:
+diff -ru a/libc/posix/regex2.h b/libc/posix/regex2.h
+--- a/libc/posix/regex2.h
++++ b/libc/posix/regex2.h
+@@ -102,6 +102,7 @@
+ #define O_CH    (18UL << OPSHIFT) /* end choice	back to OOR1		*/
+ #define OBOW    (19UL << OPSHIFT) /* begin word	-			*/
+ #define OEOW    (20UL << OPSHIFT) /* end word	-			*/
++#define OWBND   (21UL << OPSHIFT) /* word edge	-			*/
+ 
+ /*
+  * Structure for [] character-set representation.  Character sets are
+diff -ru a/libc/stdio/bufio_setvbuf.c b/libc/stdio/bufio_setvbuf.c
+--- a/libc/stdio/bufio_setvbuf.c
++++ b/libc/stdio/bufio_setvbuf.c
+@@ -46,7 +46,7 @@
+         ret = _FDEV_ERR;
+         goto bail;
+     }
+-    bf->bflags &= ~__BLBF;
++    bf->bflags &= ~(__BLBF | __BCALL);
+     switch (mode) {
+     case _IONBF:
+         buf = NULL;
+diff -ru a/libc/stdio/CMakeLists.txt b/libc/stdio/CMakeLists.txt
+--- a/libc/stdio/CMakeLists.txt
++++ b/libc/stdio/CMakeLists.txt
+@@ -220,7 +220,6 @@
+   picolibc_sources(
+     atod_ryu.c
+     atof_ryu.c
+-    dtoa_ryu.c
+     ftoa_ryu.c
+     ryu_divpow2.c
+     ryu_log10.c
+diff -ru a/libc/stdio/dtoa.h b/libc/stdio/dtoa.h
+--- a/libc/stdio/dtoa.h
++++ b/libc/stdio/dtoa.h
+@@ -75,7 +75,7 @@
+ #define PRINTF_LONG_DOUBLE_TYPE    uint64_t
+ #elif __SIZEOF_LONG_DOUBLE__ > 8
+ #define _NEED_IO_FLOAT_LARGE
+-#define LONG_FLOAT_MAX_DIG         LDTOA_MAX_DIG
++#define LONG_FLOAT_MAX_DIG         DTOA_DIGITS
+ #define __lfloat_d_engine          __ldtoa_engine
+ #define __lfloat_x_engine          __ldtox_engine
+ #define PRINTF_LONG_DOUBLE_ARG(ap) va_arg(ap, long double)
+@@ -92,7 +92,7 @@
+ #define PRINTF_FLOAT_ARG(ap) (asuint(va_arg(ap, double)))
+ #elif __SIZEOF_DOUBLE__ == 8
+ #define _NEED_IO_FLOAT64
+-#define FLOAT_MAX_DIG        DTOA_MAX_DIG
++#define FLOAT_MAX_DIG        DTOA_DIGITS
+ #define __float_d_engine     __dtoa_engine
+ #define __float_x_engine     __dtox_engine
+ #define PRINTF_FLOAT_ARG(ap) (asuint64(va_arg(ap, double)))
+@@ -107,10 +107,8 @@
+ #define __float_x_engine     __ftox_engine
+ #endif
+ 
+-#ifdef _NEED_IO_FLOAT_LARGE
+-#define DTOA_DIGITS LDTOA_MAX_DIG
+-#elif defined(_NEED_IO_FLOAT64)
+-#define DTOA_DIGITS DTOA_MAX_DIG
++#if defined(_NEED_IO_FLOAT_LARGE) || defined(_NEED_IO_FLOAT64)
++#define DTOA_DIGITS 800
+ #elif defined(_NEED_IO_FLOAT32)
+ #define DTOA_DIGITS FTOA_MAX_DIG
+ #else
+diff -ru a/libc/stdio/ldtoa_engine.c b/libc/stdio/ldtoa_engine.c
+--- a/libc/stdio/ldtoa_engine.c
++++ b/libc/stdio/ldtoa_engine.c
+@@ -34,122 +34,121 @@
+  */
+ 
+ #define _NEED_IO_LONG_DOUBLE
++#define _NEED_IO_DOUBLE
+ 
+ #include "dtoa.h"
+ 
+-#ifdef _NEED_IO_FLOAT_LARGE
+-
+-#define max(a, b)           \
+-    ({                      \
+-        __typeof(a) _a = a; \
+-        __typeof(b) _b = b; \
+-        _a > _b ? _a : _b;  \
+-    })
+-
+-#define min(a, b)           \
+-    ({                      \
+-        __typeof(a) _a = a; \
+-        __typeof(b) _b = b; \
+-        _a < _b ? _a : _b;  \
+-    })
++#define BASE  1000000000
++#define WORDS (LDBL_MANT_DIG / 29 + 3 + (LDBL_MAX_EXP + LDBL_MANT_DIG + 36) / 9)
+ 
+ int
+ __ldtoa_engine(long double x, struct dtoa *dtoa, int max_digits, bool fmode, int max_decimals)
+ {
+-    int i;
++    uint32_t  words[WORDS];
++    uint32_t *first, *last, *unit, *w;
++    uint32_t  place;
++    int       expo, decexp, i, next = 0, dropped = 0, kept = 0;
++    bool      rest = false;
+ 
+     dtoa->flags = 0;
+-
+     if (signbit(x)) {
+         dtoa->flags |= DTOA_MINUS;
+         x = -x;
+     }
+-    if (isnan(x)) {
+-        dtoa->flags |= DTOA_NAN;
+-        return max_digits;
+-    } else if (isinf(x)) {
+-        dtoa->flags |= DTOA_INF;
+-        return max_digits;
+-    }
+-
+-    int expo;
+-    int decexp = 0;
+-
+-    x = frexpl(x, &expo);
+-
+-    /* move into [1-2) range */
+-    x *= 2.0l;
+-    expo--;
+-
+-    while (expo <= -2) {
+-
+-        /* Make room to allow multiplication by 5 without overflow */
+-        do {
+-            expo++;
+-            x *= 0.5l;
+-        } while (x >= 2.0l);
+-
+-        x *= 5.0l;
+-        expo++;
+-        decexp--;
+-    }
++    if (isnan(x) || isinf(x)) {
++        dtoa->flags |= isnan(x) ? DTOA_NAN : DTOA_INF;
++        return 0;
++    }
++    if (x == 0)
++        goto zero;
++
++    x = frexpl(x, &expo) * 0x1p29L;
++    expo -= 29;
++    first = last = unit = expo < 0 ? words : words + WORDS - LDBL_MANT_DIG;
++    do {
++        *last = (uint32_t)x;
++        x = (x - *last++) * BASE;
++    } while (x != 0);
+ 
+     while (expo > 0) {
+-        /* divide by 10 */
+-        x *= 0.2l;
+-        expo--;
+-        decexp++;
++        int      shift = expo < 29 ? expo : 29;
++        uint32_t carry = 0;
+ 
+-        /* get the value back in range */
+-        do {
+-            x *= 2.0l;
+-            expo--;
+-        } while (x < 1.0l);
++        for (w = last; w-- > first;) {
++            uint64_t v = ((uint64_t)*w << shift) + carry;
++            *w = v % BASE;
++            carry = v / BASE;
++        }
++        if (carry)
++            *--first = carry;
++        while (last > first && !last[-1])
++            last--;
++        expo -= shift;
+     }
+-
+     while (expo < 0) {
+-        x *= 0.5l;
+-        expo++;
+-    }
+-
+-    if (x < 1.0l) {
+-        x *= 10.0l;
+-        decexp--;
+-    }
+-
+-    /* x is now in the range 1 <= x < 10 */
+-
+-    int save_max_digits = max_digits;
++        int      shift = -expo < 9 ? -expo : 9;
++        uint32_t carry = 0;
+ 
+-    if (fmode)
+-        max_digits = min(max_digits, max(1, max_decimals + decexp + 1));
+-
+-    int         decimals = max_digits;
+-
+-    long double round = 0.5l;
+-    while (decimals--) {
+-        round *= 0.1l;
++        for (w = first; w < last; w++) {
++            uint32_t low = *w & ((1u << shift) - 1);
++            *w = (*w >> shift) + carry;
++            carry = (BASE >> shift) * low;
++        }
++        if (carry)
++            *last++ = carry;
++        while (!*first)
++            first++;
++        expo += shift;
+     }
+-    x += round;
+ 
+-    if (x >= 10.0l) {
+-        x *= 0.1l;
++    decexp = 9 * (int)(unit - first);
++    for (place = 1; *first / place >= 10; place *= 10)
+         decexp++;
+-        max_digits = min(save_max_digits, max(1, max_decimals + decexp + 1));
+-    }
+ 
+-    /* convert to decimal */
+-
+-    for (i = 0; i < max_digits; i++) {
+-        int digit = (int)x;
+-        dtoa->digits[i] = '0' + digit;
+-        x -= digit;
+-        x *= 10.0l;
++    if (max_digits > DTOA_DIGITS)
++        max_digits = DTOA_DIGITS;
++    if (fmode && max_digits > max_decimals + decexp + 1)
++        max_digits = max_decimals + decexp + 1;
++    if (max_digits < 0)
++        goto zero;
++
++    for (w = first; w < last && !rest; w++, place = BASE / 10)
++        for (; place; place /= 10) {
++            int digit = *w / place % 10;
++            if (kept < max_digits)
++                dtoa->digits[kept++] = '0' + digit;
++            else if (!dropped++)
++                next = digit;
++            else if (digit)
++                rest = true;
++        }
++
++    if (next > 5 || (next == 5 && (rest || (kept && dtoa->digits[kept - 1] & 1)))) {
++        for (i = kept; i && dtoa->digits[i - 1] == '9';)
++            dtoa->digits[--i] = '0';
++        if (i)
++            dtoa->digits[i - 1]++;
++        else {
++            dtoa->digits[0] = '1';
++            decexp++;
++            if (!kept)
++                kept = 1;
++        }
+     }
+-
++    if (!kept)
++        goto zero;
+     dtoa->exp = decexp;
++    return kept;
+ 
+-    return max_digits;
++zero:
++    dtoa->flags |= DTOA_ZERO;
++    dtoa->digits[0] = '0';
++    dtoa->exp = 0;
++    return 1;
+ }
+ 
+-#endif
++int
++__dtoa_engine(uint64_t bits, struct dtoa *dtoa, int max_digits, bool fmode, int max_decimals)
++{
++    return __ldtoa_engine(asfloat64(bits), dtoa, max_digits, fmode, max_decimals);
++}
+diff -ru a/libc/stdio/local-stdio.h b/libc/stdio/local-stdio.h
+--- a/libc/stdio/local-stdio.h
++++ b/libc/stdio/local-stdio.h
+@@ -313,6 +313,10 @@
+ static inline void
+ __funlockfile(FILE *f) __stdio_release_file(f) __no_thread_safety_analysis
+ {
++    if ((f->flags & (__SBUF | __SWR)) == (__SBUF | __SWR)
++        && (((struct __file_bufio *)f)->bflags & __BCALL)
++        && ((struct __file_bufio *)f)->dir == __SWR)
++        __bufio_flush_locked(f);
+     (void)f;
+ #ifdef __STDIO_LOCKING
+     if (f->lock != __LOCK_NONE)
+diff -ru a/libc/stdio/sflags.c b/libc/stdio/sflags.c
+--- a/libc/stdio/sflags.c
++++ b/libc/stdio/sflags.c
+@@ -57,6 +57,12 @@
+             ret |= (__SRD | __SWR);
+             o = (o & ~O_ACCMODE) | O_RDWR;
+             break;
++        case 'x':
++            o |= O_EXCL;
++            break;
++        case 'e':
++            o |= O_CLOEXEC;
++            break;
+         default:
+             break;
+         }
+diff -ru a/libc/stdio/vfprintf_float.c b/libc/stdio/vfprintf_float.c
+--- a/libc/stdio/vfprintf_float.c
++++ b/libc/stdio/vfprintf_float.c
+@@ -31,7 +31,7 @@
+ */
+ {
+     uint8_t       sign;         /* sign character (or 0)	*/
+-    uint8_t       ndigs;        /* number of digits to convert */
++    int           ndigs;       /* number of digits to convert */
+     unsigned char case_convert; /* subtract to correct case */
+     int           n;            /* total width */
+     uint8_t       ndigs_exp;    /* number of digis in exponent */
+diff -ru a/libc/stdlib/getopt.c b/libc/stdlib/getopt.c
+--- a/libc/stdlib/getopt.c
++++ b/libc/stdlib/getopt.c
+@@ -335,12 +335,12 @@
+                 fputc(argv[data->optind][data->optwhere], stderr);
+                 fputs("'\n", stderr);
+             }
+-            data->optwhere++;
++            data->optopt = argv[data->optind][data->optwhere++];
+             if (argv[data->optind][data->optwhere] == '\0') {
+                 data->optind++;
+                 data->optwhere = 1;
+             }
+-            return (data->optopt = '?');
++            return '?';
+         }
+         has_arg = ((cp[1] == ':') ? ((cp[2] == ':') ? OPTIONAL_ARG : REQUIRED_ARG) : NO_ARG);
+         possible_arg = argv[data->optind] + data->optwhere + 1;
+@@ -351,13 +351,13 @@
+     arg_next = 0;
+     switch (has_arg) {
+     case OPTIONAL_ARG:
+-        if (*possible_arg == '=')
++        if (longopt_match >= 0 && *possible_arg == '=')
+             possible_arg++;
+         data->optarg = (*possible_arg != '\0') ? possible_arg : 0;
+         data->optwhere = 1;
+         break;
+     case REQUIRED_ARG:
+-        if (*possible_arg == '=')
++        if (longopt_match >= 0 && *possible_arg == '=')
+             possible_arg++;
+         if (*possible_arg != '\0') {
+             data->optarg = possible_arg;
+diff -ru a/libc/string/strerror.c b/libc/string/strerror.c
+--- a/libc/string/strerror.c
++++ b/libc/string/strerror.c
+@@ -138,7 +138,7 @@
+     [EDEADLOCK] = "File locking deadlock error",
+ #endif
+ #if defined(EPERM) && (!defined(EACCES) || (EPERM != EACCES))
+-    [EPERM] = "Not owner",
++    [EPERM] = "Operation not permitted",
+ #endif
+ #ifdef ENOENT
+     [ENOENT] = "No such file or directory",
+@@ -150,13 +150,13 @@
+     [EINTR] = "Interrupted system call",
+ #endif
+ #ifdef EIO
+-    [EIO] = "I/O error",
++    [EIO] = "Input/output error",
+ #endif
+ #if defined(ENXIO) && (!defined(ENODEV) || (ENXIO != ENODEV))
+     [ENXIO] = "No such device or address",
+ #endif
+ #ifdef E2BIG
+-    [E2BIG] = "Arg list too long",
++    [E2BIG] = "Argument list too long",
+ #endif
+ #ifdef ENOEXEC
+     [ENOEXEC] = "Exec format error",
+@@ -165,19 +165,19 @@
+     [EALREADY] = "Operation already in progress",
+ #endif
+ #ifdef EBADF
+-    [EBADF] = "Bad file number",
++    [EBADF] = "Bad file descriptor",
+ #endif
+ #ifdef ECHILD
+-    [ECHILD] = "No children",
++    [ECHILD] = "No child processes",
+ #endif
+ #ifdef EDESTADDRREQ
+     [EDESTADDRREQ] = "Destination address required",
+ #endif
+ #ifdef EAGAIN
+-    [EAGAIN] = "No more processes",
++    [EAGAIN] = "Resource temporarily unavailable",
+ #endif
+ #ifdef ENOMEM
+-    [ENOMEM] = "Not enough space",
++    [ENOMEM] = "Cannot allocate memory",
+ #endif
+ #ifdef EACCES
+     [EACCES] = "Permission denied",
+@@ -195,7 +195,7 @@
+     [EEXIST] = "File exists",
+ #endif
+ #ifdef EXDEV
+-    [EXDEV] = "Cross-device link",
++    [EXDEV] = "Invalid cross-device link",
+ #endif
+ #ifdef ENODEV
+     [ENODEV] = "No such device",
+@@ -225,10 +225,10 @@
+     [ENFILE] = "Too many open files in system",
+ #endif
+ #ifdef EMFILE
+-    [EMFILE] = "File descriptor value too large",
++    [EMFILE] = "Too many open files",
+ #endif
+ #ifdef ENOTTY
+-    [ENOTTY] = "Not a character device",
++    [ENOTTY] = "Inappropriate ioctl for device",
+ #endif
+ #ifdef ETXTBSY
+     [ETXTBSY] = "Text file busy",
+@@ -258,10 +258,10 @@
+     [EPIPE] = "Broken pipe",
+ #endif
+ #ifdef EDOM
+-    [EDOM] = "Mathematics argument out of domain of function",
++    [EDOM] = "Numerical argument out of domain",
+ #endif
+ #ifdef ERANGE
+-    [ERANGE] = "Result too large",
++    [ERANGE] = "Numerical result out of range",
+ #endif
+ #ifdef ENOMSG
+     [ENOMSG] = "No message of desired type",
+diff -ru a/libc/time/strptime_l.c b/libc/time/strptime_l.c
+--- a/libc/time/strptime_l.c
++++ b/libc/time/strptime_l.c
+@@ -450,6 +450,21 @@
+                 buf = s;
+                 ymd |= SET_YEAR;
+                 break;
++            case 'z':
++                if (*buf == 'Z') {
++                    ++buf;
++                    break;
++                }
++                if (*buf != '+' && *buf != '-')
++                    return NULL;
++                for (ret = 0; ret < 4; ret++) {
++                    if (ret == 2 && buf[1] == ':')
++                        ++buf;
++                    if (!isdigit_l((unsigned char)*++buf, locale))
++                        return NULL;
++                }
++                ++buf;
++                break;
+             case 'Z':
+                 /* Unsupported. Just ignore.  */
+                 break;

@@ -82,7 +82,7 @@ def plain_text(data):
 
 def check(guest,name,entry):
     text=guest.command(f'cpkg install {name}',90)
-    if not re.search(rf'^{re.escape(name)} ',guest.command('cpkg list'),re.M):
+    if not re.search(rf'^{re.escape(name)} ',guest.command('cpkg installed'),re.M):
         return 'install failed: '+text[-300:]
     if 'test' in entry:
         line,*inputs,expected=entry['test']
@@ -103,9 +103,9 @@ def check(guest,name,entry):
         if not re.search(expected,text.partition('\n')[2],re.S):
             return f'expected {expected!r}: '+text[-600:]
     text=guest.command(f'cpkg remove {name}')
-    if re.search(rf'^{re.escape(name)} ',guest.command('cpkg list'),re.M):
+    if re.search(rf'^{re.escape(name)} ',guest.command('cpkg installed'),re.M):
         return 'remove failed: '+text[-300:]
-    left=re.findall(r'^(\S+) \S+ [MA]$',guest.command('cpkg list'),re.M)
+    left=re.findall(r'^(\S+) \S+ [MA]$',guest.command('cpkg installed'),re.M)
     if left:guest.command('cpkg remove '+' '.join(left))
     guest.command('cpkg clean; cd /; rm -rf /home/test; mkdir /home/test; cd /home/test')
 

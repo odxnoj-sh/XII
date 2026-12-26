@@ -133,9 +133,9 @@ void *sbrk(ptrdiff_t n) { return (void *)call(SBRK,n,0,0); }
 int brk(void *end) { return sbrk((char *)end-(char *)sbrk(0))==(void *)-1 ? -1 : 0; }
 pid_t vfork(void) { return call(FORK,1,0,0); }
 void _exit(int status) { call(EXIT,status,0,0); __builtin_trap(); }
-static char outbuf[4096],inbuf[4096],errbuf[128];
+static char outbuf[4096],inbuf[4096],errbuf[512];
 static struct __file_bufio out = FDEV_SETUP_BUFIO(1,outbuf,sizeof(outbuf),read,write,lseek,close,__SWR,0);
-static struct __file_bufio err = FDEV_SETUP_BUFIO(2,errbuf,sizeof(errbuf),read,write,lseek,close,__SWR,__BLBF);
+static struct __file_bufio err = FDEV_SETUP_BUFIO(2,errbuf,sizeof(errbuf),read,write,lseek,close,__SWR,__BCALL);
 static struct __file_bufio in = FDEV_SETUP_BUFIO(0,inbuf,sizeof(inbuf),read,write,lseek,close,__SRD,0);
 FILE *const stdout = &out.xfile.cfile.file, *const stderr = &err.xfile.cfile.file, *const stdin = &in.xfile.cfile.file;
 extern int main(int, char **, char **);
@@ -207,20 +207,30 @@ int nanosleep(const struct timespec *req,struct timespec *rem)
 
 #include <signal.h>
 struct sigwire { uint64_t handler,mask,restorer; uint32_t flags; };
+static void (*informed[NSIG])(int,siginfo_t *,void *);
 static void sig_restorer(void) { call(SIGRETURN,0,0,0); _exit(127); }
+static void inform(int sig)
+{
+	siginfo_t info={.si_signo=sig,.si_code=SI_USER};
+	informed[sig](sig,&info,NULL);
+}
 int sigaction(int sig,const struct sigaction *in,struct sigaction *out)
 {
 	struct sigwire w={0},o={0};
+	void (*told)(int,siginfo_t *,void *)=sig>0 && sig<NSIG ? informed[sig] : NULL;
 	if (in) {
-		w.handler=(uint64_t)in->sa_handler; w.mask=(uint32_t)(in->sa_mask>>1);
+		w.handler=(uint64_t)(in->sa_flags&SA_SIGINFO ? inform : in->sa_handler); w.mask=(uint32_t)(in->sa_mask>>1);
 		w.restorer=(uint64_t)sig_restorer;
 		if (in->sa_flags&SA_RESTART) w.flags|=1;
 		if (in->sa_flags&SA_NODEFER) w.flags|=2;
 		if (in->sa_flags&SA_RESETHAND) w.flags|=4;
 	}
+	if (in && in->sa_flags&SA_SIGINFO && sig>0 && sig<NSIG) informed[sig]=in->sa_sigaction;
 	if (call(SIGACTIONX,sig,in?(long)&w:0,out?(long)&o:0)<0) return -1;
 	if (out) {
-		out->sa_handler=(void (*)(int))o.handler; out->sa_mask=(sigset_t)o.mask<<1; out->sa_flags=0;
+		if (o.handler==(uint64_t)inform) { out->sa_sigaction=told; out->sa_flags=SA_SIGINFO; }
+		else { out->sa_handler=(void (*)(int))o.handler; out->sa_flags=0; }
+		out->sa_mask=(sigset_t)o.mask<<1;
 		if (o.flags&1) out->sa_flags|=SA_RESTART;
 		if (o.flags&2) out->sa_flags|=SA_NODEFER;
 		if (o.flags&4) out->sa_flags|=SA_RESETHAND;
@@ -238,6 +248,7 @@ int raise(int sig) { return call(SIGSEND,getpid(),sig,0)<0 ? -1 : 0; }
 int kill(pid_t pid,int sig) { return call(SIGSEND,pid,sig,0)<0 ? -1 : 0; }
 int sigprocmask(int how,const sigset_t *in,sigset_t *out)
 {
+	if (in && how!=SIG_BLOCK && how!=SIG_UNBLOCK && how!=SIG_SETMASK) { errno=EINVAL; return -1; }
 	uint32_t v=in?(uint32_t)(*in>>1):0,o=0;
 	int k=how==SIG_BLOCK?0:how==SIG_UNBLOCK?1:2;
 	if (call(SIGMASK,k,in?(long)&v:0,out?(long)&o:0)<0) return -1;
@@ -258,10 +269,39 @@ int rename(const char *old,const char *new) { return call(RENAME,(long)old,(long
 int link(const char *old,const char *new) { return call(LINK,(long)old,(long)new,0); }
 int symlink(const char *target,const char *path) { return call(SYMLINK,(long)path,(long)target,0); }
 ssize_t readlink(const char *path,char *buf,size_t cap) { return call(READLINK,(long)path,(long)buf,cap); }
+static int interpret(const char *path,char *const argv[],char *const envp[])
+{
+	char text[256];
+	int fd=open(path,O_RDONLY|O_CLOEXEC);
+	ssize_t size=fd<0 ? -1 : read(fd,text,sizeof(text)-1);
+	if (fd>=0) close(fd);
+	errno=ENOEXEC;
+	if (size<3 || memcmp(text,"#!",2)) return -1;
+	text[size]=0;
+	char *end=strchr(text,'\n');
+	if (!end) return -1;
+	while (end>text+2 && strchr(" \t\r",end[-1])) end--;
+	*end=0;
+	char *program=text+2+strspn(text+2," \t"),*option=strpbrk(program," \t");
+	if (option) {
+		*option++=0;
+		option+=strspn(option," \t");
+	}
+	int count=0,n=0;
+	while (argv[count]) count++;
+	char *args[count+3];
+	args[n++]=program;
+	if (option) args[n++]=option;
+	args[n++]=(char *)path;
+	for (int i=1;i<count;i++) args[n++]=argv[i];
+	args[n]=NULL;
+	call(EXEC,(long)program,(long)args,(long)envp);
+	return -1;
+}
 int execve(const char *path,char *const argv[],char *const envp[])
 {
 	call(EXEC,(long)path,(long)argv,(long)envp);
-	return -1;
+	return errno==ENOEXEC ? interpret(path,argv,envp) : -1;
 }
 char *getcwd(char *buf,size_t size)
 {

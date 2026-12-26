@@ -36,13 +36,16 @@ fi
 if ! grep -q 'saved = errno' "$src/libc/posix/getpwnam_r.c"; then
     patch -d "$src" -p1 <ports/picolibc/accounts.patch
 fi
+if ! grep -q __BCALL "$src/libc/include/stdio-bufio.h"; then
+    patch -d "$src" -p1 <ports/picolibc/fixes.patch
+fi
 sed -i 's/^#define BUFSIZ 512$/#define BUFSIZ 4096/' "$src/libc/include/stdio.h"
 cmake -S "$src" -B "$root/picolibc" \
     -DCMAKE_TOOLCHAIN_FILE="$PWD/ports/picolibc/amd64.cmake" \
     -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_C_FLAGS="-ffile-prefix-map=$PWD=. -D__FAST_BUFIO -U__OPTIMIZE_SIZE__" \
     -DCMAKE_ASM_FLAGS="-ffile-prefix-map=$PWD=." \
     -DCMAKE_INSTALL_PREFIX="$root/sysroot" -D__MB_CAPABLE=ON \
-    -D__IO_LONG_LONG=ON -D__IO_WCHAR=ON -D__SINGLE_THREAD=ON -D__PREFER_SIZE_OVER_SPEED=OFF
+    -D__IO_LONG_LONG=ON -D__IO_LONG_DOUBLE=ON -D__IO_POS_ARGS=ON -D__IO_PERCENT_N=ON -D__IO_WCHAR=ON -D__SINGLE_THREAD=ON -D__PREFER_SIZE_OVER_SPEED=OFF
 cmake --build "$root/picolibc" --parallel "${JOBS:-6}"
 cmake --install "$root/picolibc"
 sed -i "s/^#define FD_SETSIZE 64$/#define FD_SETSIZE 256/" "$root/sysroot/include/sys/_select.h"

@@ -1,4 +1,6 @@
 #include <pty.h>
+#include <stdio.h>
+#include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <xii.h>
@@ -19,6 +21,13 @@ int ioctl(int fd,unsigned long op,...)
     case TIOCSCTTY:return window(fd,0,2);
     case TIOCGPGRP:return (*(pid_t *)p=tcgetpgrp(fd))<0?-1:0;
     case TIOCSPGRP:return tcsetpgrp(fd,*(pid_t *)p);
+    case FIONREAD:{
+        struct stat st;
+        if(fstat(fd,&st)<0)return -1;
+        if(!S_ISFIFO(st.st_mode)&&!S_ISREG(st.st_mode))break;
+        *(int *)p=st.st_size-(S_ISREG(st.st_mode)?lseek(fd,0,SEEK_CUR):0);
+        return 0;
+    }
     }
     errno=EINVAL;
     return -1;

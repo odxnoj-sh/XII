@@ -166,14 +166,14 @@ static void bindings_test(void){
 }
 static void unicode_test(void){
  reset();fill(0,0,W,H,WHITE);
- termcell(2,2,0xff0f|WIDE,BLACK,WHITE);termcell(10,2,0xff0f|WIDE|RIGHT,BLACK,WHITE);
+ termcell(2,2,(struct vtcell){.cp=0xff0f,.attr=VT_WIDE},0);termcell(10,2,(struct vtcell){.cp=0xff0f,.attr=VT_WIDE|VT_RIGHT},0);
  int ink=0;for(int j=0;j<10;j++)for(int i=0;i<20;i++)if(pixels[j*W+i]==BLACK)ink++;
  assert(ink>0);
  reset();fill(0,0,W,H,WHITE);
- termcell(2,2,0xff0f|WIDE,BLACK,WHITE);
+ termcell(2,2,(struct vtcell){.cp=0xff0f,.attr=VT_WIDE},0);
  for(int j=0;j<16;j++)for(int i=10;i<30;i++)assert(pixels[j*W+i]==WHITE);
  reset();fill(0,0,W,H,WHITE);
- termcell(2,2,0xe9,BLACK,WHITE);
+ termcell(2,2,(struct vtcell){.cp=0xe9},0);
  ink=0;for(int j=0;j<10;j++)for(int i=0;i<8;i++)if(pixels[j*W+i]==BLACK)ink++;
  assert(ink>0);
  puts("unicode wide glyph clipping and compressed bounds: PASS");
@@ -184,7 +184,7 @@ static void history_test(void){
  assert(q->depth>H/CH&&q->depth<300);
  for(int i=0;i<2000;i++){char s[16];sprintf(s,"%d\n",i);say(q,s);}
  assert(q->depth==300&&q->row==2000&&q->firstrow==1701);
- for(int i=q->firstrow;i<2000;i++){char s[16];sprintf(s,"%d",i);for(int k=0;s[k];k++)assert(line(q,i)[k]==(uint)s[k]);assert(q->length[i%300]==strlen(s));}
+ for(int i=q->firstrow;i<2000;i++){char s[16];sprintf(s,"%d",i);for(int k=0;s[k];k++)assert(line(q,i)[k].cp==(uint)s[k]);assert(q->length[i%300]==strlen(s));}
  for(int i=0;i<3000;i++)output(q,8);
  assert(q->row==1701&&q->firstrow==1701);
  output(q,12);assert(q->row==0&&q->firstrow==0&&q->col==0);
@@ -203,11 +203,11 @@ static void escape_test(void){
  assert(q->row==0&&q->col==0&&q->firstrow==0&&q->scroll==0&&q->parser.state==0);
  for(int i=0;i<q->depth;i++)assert(q->length[i]==0);
  const char*prompt="# ";while(*prompt)output(q,*prompt++);
- assert(q->length[0]==2&&line(q,0)[0]=='#'&&line(q,0)[1]==' ');
+ assert(q->length[0]==2&&line(q,0)[0].cp=='#'&&line(q,0)[1].cp==' ');
  for(int k=0;k<10;k++){output(q,'a'+k);output(q,'\n');}
  const char*home="\033[5;10H";while(*home)output(q,*home++);
  output(q,'X');
- assert(q->row==4&&q->col==10&&q->length[4]==10&&line(q,4)[8]==BLANK&&line(q,4)[9]=='X');
+ assert(q->row==4&&q->col==10&&q->length[4]==10&&line(q,4)[8].cp==' '&&line(q,4)[9].cp=='X');
  q->col=3;const char*el="\033[K";while(*el)output(q,*el++);assert(q->length[4]==3);
  puts("terminal CSI clear, home and erase: PASS");
 }
@@ -234,7 +234,7 @@ static void select_test(void){
  reset();openwindow(0,0,0,TEXTX+FRAME+U(2)+10*CW,300);
  struct window*q=windows;assert(cols(q)==10);
  say(q,"hello w\303\266rld\nab\n");
- assert(q->soft[0]&&q->length[0]==10&&q->row==3&&line(q,0)[7]==0xf6);
+ assert(q->soft[0]&&q->length[0]==10&&q->row==3&&line(q,0)[7].cp==0xf6);
  draw(1);
  at(TEXTX+6*CW,TBAR+U(1)+CH/2,0);at(mx,my,1);assert(state==S_SELECT);
  at(TEXTX+CW,TBAR+U(1)+2*CH+CH/2,1);at(mx,my,0);assert(q->selected&&state==S_IDLE);
@@ -250,8 +250,8 @@ static void select_test(void){
  at(FRAME+2,TBAR,0);at(mx,my,4);assert(state==S_SCROLL);at(mx,my,0);draw(1);assert(q->first==0);
  int first=q->first;say(q,"more\n");draw(1);assert(q->first==first);
  q->autoscroll=1;say(q,"more\n");assert(!q->scroll);
- say(q,"\033[2J\346\227\245\346\234\254");assert(q->col==4&&(line(q,0)[1]&RIGHT)&&(line(q,0)[2]&0x1fffff)==0x672c);
- say(q,"\rx\033[7my");assert(line(q,0)[0]=='x'&&(line(q,0)[1]&INVERSE)&&q->length[0]==4);
+ say(q,"\033[2J\346\227\245\346\234\254");assert(q->col==4&&(line(q,0)[1].attr&VT_RIGHT)&&line(q,0)[2].cp==0x672c);
+ say(q,"\rx\033[7my");assert(line(q,0)[0].cp=='x'&&(line(q,0)[1].attr&VT_INVERSE)&&q->length[0]==4);
  puts("text selection, snarf, paste, send, scrollbar and wrapped cells: PASS");
 }
 static void image_test(void){
@@ -261,7 +261,7 @@ static void image_test(void){
  *(uint*)imagefile=IMAGE_MAGIC;*(ushort*)(imagefile+4)=200;*(ushort*)(imagefile+6)=30;
  for(int i=0;i<200*30;i++)imagefile[8+i]=i/200;
  say(q,"\033[4mu\033[24m\033[1mb\033[22mp\n");
- assert((line(q,0)[0]&UNDERLINE)&&(line(q,0)[1]&BOLD)&&!(line(q,0)[2]&(BOLD|UNDERLINE)));
+ assert((line(q,0)[0].attr&VT_UNDER)&&(line(q,0)[1].attr&VT_BOLD)&&!(line(q,0)[2].attr&(VT_BOLD|VT_UNDER)));
  say(q,"\033]image;10;50;/tmp/i\007ok");
  assert(q->imagecount==1&&q->images[0].row==1&&q->images[0].skip==10&&q->col==2);
  draw(1);
@@ -325,9 +325,9 @@ static void config_test(void){
  reload(1);
  assert(!notice&&W==640&&H==480&&CW==16&&CH==36&&COLS==40&&conf.wallpaper==wallcolor()-8&&eq(wallnames[conf.wallpaper],"wine"));
  assert(conf.scrollback==10000&&conf.palette.rgb[FACE][0]==170&&conf.bind[KEY_WM_BIND_BASE+23].action==BA_QUIT);
- assert(q->x+q->w<=W&&q->y+q->h<=H&&q->sizepending&&line(q,0)[0]=='k');
+ assert(q->x+q->w<=W&&q->y+q->h<=H&&q->sizepending&&line(q,0)[0].cp=='k');
  file(1,"font = gallant\nscale = 1\n");screen=(struct fbinfo){800,600,800,600};
- reload(1);assert(!notice&&W==800&&CH==22&&line(q,0)[3]=='t');
+ reload(1);assert(!notice&&W==800&&CH==22&&line(q,0)[3].cp=='t');
  file(2,"wallpaper = navy\nnonsense = 1\n");reload(1);
  assert(eq(notice,"/home/.wmrc:2: invalid setting")&&eq(wallnames[conf.wallpaper],"weave")==0&&CH==22);
  file(2,"resolution = 320x200\nscale = 2\n");reload(1);assert(notice&&W==800&&H==600&&running);
@@ -357,9 +357,9 @@ static void client_test(void){
  struct window*q=openwindow(0,100,100,400,300);
  const char*inv="\033[7mAB\033[27mC";
  while(*inv)output(q,*inv++);
- assert(line(q,0)[0]&INVERSE);
- assert(line(q,0)[1]&INVERSE);
- assert(!(line(q,0)[2]&INVERSE));
+ assert(line(q,0)[0].attr&VT_INVERSE);
+ assert(line(q,0)[1].attr&VT_INVERSE);
+ assert(!(line(q,0)[2].attr&VT_INVERSE));
  char seq[128];
  q->khead=q->ktail=0;
  const char*size="\033[18t";
@@ -391,13 +391,13 @@ static void gallant_test(void){
  assert(sizeof(_binary_build_gallant_start)==(95+2*n)*44u);
  for(int i=0;i<n;i++){
   const struct mxuglyph*g=mxu_entry(_binary_build_unicodefont_start,i);
-  gallant();termcell(100,100,g->cp|(g->cells==2?WIDE:0),BLACK,WHITE);
-  if(g->cells==2)termcell(112,100,g->cp|WIDE|RIGHT,BLACK,WHITE);
+  gallant();termcell(100,100,(struct vtcell){.cp=g->cp,.attr=g->cells==2?VT_WIDE:0},0);
+  if(g->cells==2)termcell(112,100,(struct vtcell){.cp=g->cp,.attr=VT_WIDE|VT_RIGHT},0);
   assert(inkcolumns(100,100,24,22)&&!inkcolumns(90,100,10,22)&&(g->cells==2||!inkcolumns(112,100,12,22)));
  }
- gallant();termcell(100,100,'A',BLACK,WHITE);assert(inkcolumns(100,103,12,1)==0x60&&!inkcolumns(100,100,12,3)&&!inkcolumns(100,117,12,5));
- gallant();termcell(100,100,0xfe59|WIDE,BLACK,WHITE);assert(inkcolumns(100,100,24,22)==0x70);
- gallant();struct rect r;cascaderect(&r);assert(r.w==W*3/5*12/8&&r.h==H*3/5*22/18);
+ gallant();termcell(100,100,(struct vtcell){.cp='A'},0);assert(inkcolumns(100,103,12,1)==0x60&&!inkcolumns(100,100,12,3)&&!inkcolumns(100,117,12,5));
+ gallant();termcell(100,100,(struct vtcell){.cp=0xfe59,.attr=VT_WIDE},0);assert(inkcolumns(100,100,24,22)==0x70);
+ gallant();struct rect r;cascaderect(&r);assert(r.w==W*3/5*12/8&&!((r.h-minh())%CH)&&r.h<=H*3/5*22/18&&r.h>H*3/5*22/18-CH);
  puts("Sun Gallant cells, extension glyphs, titles and window size: PASS");
 }
 int main(void){

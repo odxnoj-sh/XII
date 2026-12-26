@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <math.h>
+#include <regex.h>
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -338,6 +339,42 @@ static int fifo_test(void)
 	child=fork();
 	if (!child) { x_SLEEP(3,0,0); _exit(kill(getppid(),SIGUSR1)); }
 	if (open(path,O_RDONLY)!=-1 || errno!=EINTR || wait_success(child) || unlink(path)) return failed("fifo open EINTR");
+	return 0;
+}
+static sigjmp_buf escape;
+static void leap(int sig,siginfo_t *info,void *context) { (void)context; siglongjmp(escape,sig==info->si_signo ? sig : 99); }
+static int fault_test(void)
+{
+	struct sigaction action={.sa_sigaction=leap,.sa_flags=SA_SIGINFO},old;
+	volatile int times=0,zero=0;
+	if (sigaction(SIGSEGV,&action,0) || sigaction(SIGFPE,&action,0) || sigaction(SIGSEGV,0,&old) ||
+	    old.sa_sigaction!=leap || !(old.sa_flags&SA_SIGINFO)) return failed("fault handler");
+	while (times<6) {
+		int sig=sigsetjmp(escape,1);
+		if (!sig) *(volatile int *)16=1;
+		if (sig!=SIGSEGV) return failed("caught fault");
+		times++;
+	}
+	int sig=sigsetjmp(escape,1);
+	if (!sig) times/=zero;
+	if (sig!=SIGFPE) return failed("caught division");
+	signal(SIGSEGV,SIG_DFL); signal(SIGFPE,SIG_DFL);
+	return sigprocmask(99,&action.sa_mask,0)!=-1 || errno!=EINVAL;
+}
+static int behave_test(void)
+{
+	int a[2],b[2],pt[2]; struct stat x,y; char name[16],text[64]; regex_t re;
+	if (pipe(a) || pipe(b) || fstat(a[0],&x) || fstat(b[0],&y) || x.st_ino==y.st_ino ||
+	    close(a[0]) || close(a[1]) || close(b[0]) || close(b[1])) return failed("pipe identity");
+	if (mkdir("/tmp/.mx-full",0755) || mkdir("/tmp/.mx-full/in",0755) || rmdir("/tmp/.mx-full")!=-1 || errno!=ENOTEMPTY ||
+	    rmdir("/tmp/.mx-full/in") || (a[0]=open("/tmp/.mx-full/in",O_CREAT|O_WRONLY,0600))<0 || close(a[0]) ||
+	    rmdir("/tmp/.mx-full")!=-1 || errno!=ENOTEMPTY || unlink("/tmp/.mx-full/in") || rmdir("/tmp/.mx-full")) return failed("full directory");
+	if (x_PTYOPEN((long)pt,(long)name,sizeof(name)) || write(pt[1],"a\n",2)!=2 || close(pt[1]) || read(pt[0],text,9)!=3 ||
+	    memcmp(text,"a\r\n",3) || read(pt[0],text,9)!=-1 || errno!=EIO || close(pt[0])) return failed("terminal hangup");
+	snprintf(text,sizeof(text),"%.0f %.20f %.2f",1e23,0.1,2.675);
+	if (strcmp(text,"99999999999999991611392 0.10000000000000000555 2.67")) return failed("exact printf");
+	if (!regcomp(&re,"[",0)) return failed("bad pattern");
+	regfree(&re);
 	return 0;
 }
 static int chroot_test(void)
@@ -1055,7 +1092,7 @@ int main(int argc, char **argv)
 	if (unlinkat(dfd,".mx-at-dir",AT_REMOVEDIR)) { puts("ATOP rmdir fail"); return 51; }
 	if (close(dfd)) { puts("ATOP dir close fail"); return 51; }
 	puts("ELF64 ATOP PASS");
-	if (run_child(fifo_test) || run_child(chroot_test)) return 71;
+	if (run_child(fifo_test) || run_child(chroot_test) || run_child(fault_test) || run_child(behave_test)) return 71;
 	puts("ELF64 fifo and chroot PASS");
 	puts("ELF64 libc PASS");
 	puts("XII amd64 USER PASS");

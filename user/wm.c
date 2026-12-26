@@ -31,13 +31,6 @@ extern uchar _binary_build_gallant_start[];
 #define WHITE 7
 #define SBAR U(12)
 #define TEXTX (FRAME+SBAR+U(2))
-#define BLANK ' '
-#define COLORED (1u<<25)
-#define UNDERLINE (1u<<26)
-#define BOLD (1u<<27)
-#define INVERSE (1u<<28)
-#define WIDE (1u<<29)
-#define RIGHT (1u<<30)
 #define IMAGE_MAGIC 0x31474d49u
 #define CUBE 32
 static uchar *pixels;
@@ -61,18 +54,20 @@ struct window {
 	uint saveat;
 	char keys[KEYQ];
 	int depth,span,room,changed;
-	uint *lines,attr;
 	ushort *length;
 	uchar *soft;
-	struct vtcell *cells;
+	struct vtcell *lines,*cells;
 	char name[16];
 	int imagecount,imagecap;
 	struct image *images;
+	int keymode,owner,framew,frameh,frameleft;
+	uchar *frame;
 };
 static struct window *windows;
 static struct mxpollfd *polled;
 static int *order,capacity,count,focus=-1,mx,my,buttons;
 static int fwdwin=-1,fwdbuttons;
+static int keywin=-1,chord;
 static int dirty=1,running=1,failed;
 static int state;
 enum { S_IDLE,S_MENU,S_TEXTMENU,S_NEW,S_PICK,S_RESIZEBAND,S_MOVEDRAG,S_RESIZEDRAG,S_SELECT,S_SCROLL,S_LOGIN };
@@ -111,7 +106,7 @@ static struct settings conf;
 static struct fbpalette palette;
 static int reloadpending,plainlook,borrowed;
 static struct {int field,entered;char text[2][128];const char *why;struct account who;} login;
-static uint *line(struct window*q,int row){return q->lines+(row%q->depth)*q->span;}
+static struct vtcell *line(struct window*q,int row){return q->lines+(row%q->depth)*q->span;}
 static int oldest(struct window*q){return q->firstrow;}
 
 static void fill(int x,int y,int w,int h,int color){
@@ -157,17 +152,20 @@ static void text(int x,int y,const char*s,int color){
 	for(;*s;s++,x+=U(ui.cw))glyph(&ui,x,y,(uchar)*s,color,scale);
 }
 static int textw(const char *s){return len(s)*U(ui.cw);}
-static void termcell(int x,int y,uint cell,int color,int paper){
-	uint cp=cell&0x1fffff;
+static void termcell(int x,int y,struct vtcell e,int selected){
+	uint cp=e.cp?e.cp:' ';
+	int a=e.attr,bright=a&VT_BG&&a&VT_BOLD&&e.fg<8?8:0;
+	int color=a&VT_FG?shade[e.fg+bright]:BLACK,paper=a&VT_BG?shade[e.bg]:WHITE;
+	if(!!(a&VT_INVERSE)!=selected){int swap=color;color=paper;paper=swap;}
 	if(paper!=WHITE)fill(x,y,CW,CH,paper);
-	if(cell&UNDERLINE)fill(x,y+TS(term.ch-2),CW,termscale,color);
+	if(a&VT_UNDER)fill(x,y+TS(term.ch-2),CW,termscale,color);
 	if(cp<128){
 		glyph(&term,x,y,cp,color,termscale);
-		if(cell&BOLD)glyph(&term,x+termscale,y,cp,color,termscale);
+		if(a&VT_BOLD)glyph(&term,x+termscale,y,cp,color,termscale);
 		return;
 	}
 	const struct mxuglyph *g=mx_unicode_find(_binary_build_unicodefont_start,cp);
-	int half=!!(cell&RIGHT);
+	int half=!!(a&VT_RIGHT);
 	if(g&&term.bits==_binary_build_gallant_start){
 		const uchar *p=term.bits+(95+(g-mxu_entry(_binary_build_unicodefont_start,0))*2+half)*term.h*2;
 		for(int j=0;j<term.h;j++)bitmaprow(x,y+j*termscale,p+j*2,term.w,color,termscale);
@@ -177,7 +175,7 @@ static void termcell(int x,int y,uint cell,int color,int paper){
 		uchar bits;
 		if(g)bits=g->bits[j*2+half];
 		else if(!j||j==15)bits=0xff;
-		else bits=(half?0:0x80)|((cell&WIDE)&&!half?0:1);
+		else bits=(half?0:0x80)|((a&VT_WIDE)&&!half?0:1);
 		bitmaprow(x,y+j*termscale,&bits,8,color,termscale);
 	}
 }
@@ -274,15 +272,22 @@ static void drawimage(struct window*q,struct image*m,int y){
 	free(row);
 	close(fd);
 }
+static void drawframe(struct window*q){
+	int x=q->x+FRAME+SBAR+U(1),y=q->y+TBAR,w=q->x+q->w-FRAME-x,h=q->y+q->h-FRAME-y;
+	int wide=w*q->frameh<h*q->framew?w:h*q->framew/q->frameh,high=wide*q->frameh/q->framew;
+	uint step=wide?(q->framew<<16)/wide:0;
+	fill(x,y,w,h,BLACK);
+	x+=(w-wide)/2;y+=(h-high)/2;
+	int left=clamp(x,clip.l,clip.r),right=clamp(x+wide,clip.l,clip.r),bottom=clamp(y+high,clip.t,clip.b);
+	for(int row=clamp(y,clip.t,clip.b);row<bottom;row++){
+		uchar *from=q->frame+(row-y)*q->frameh/high*q->framew,*to=pixels+row*W;
+		for(int i=left;i<right;i++){uchar c=from[(i-x)*step>>16];to[i]=c<sizeof(cube)?cube[c]:BLACK;}
+	}
+}
 static void drawscreen(struct window*q){
 	struct vt*v=&q->vt;
-	for(int i=0;i<v->rows*v->cols;i++){
-		struct vtcell e=v->cell[i];int a=e.attr;
-		int ink=a&VT_FG?shade[e.fg]:BLACK,paper=a&VT_BG?shade[e.bg]:WHITE;
-		if(a&VT_INVERSE){int swap=ink;ink=paper;paper=swap;}
-		uint cell=(e.cp?e.cp:BLANK)|(a&VT_BOLD?BOLD:0)|(a&VT_UNDER?UNDERLINE:0)|(a&VT_WIDE?WIDE:0)|(a&VT_RIGHT?RIGHT:0);
-		termcell(q->x+TEXTX+i%v->cols*CW,q->y+TBAR+U(1)+i/v->cols*CH,cell,ink,paper);
-	}
+	for(int i=0;i<v->rows*v->cols;i++)
+		termcell(q->x+TEXTX+i%v->cols*CW,q->y+TBAR+U(1)+i/v->cols*CH,v->cell[i],0);
 	if(!v->hidden&&q==windows+focus)
 		fill(q->x+TEXTX+vt_clamp(v->pen.x,v->cols)*CW,q->y+TBAR+U(1)+v->pen.y*CH+TS(term.ch-2),TS(term.w),TS(1),ACTIVE);
 }
@@ -299,6 +304,7 @@ static void frame(int i){
 	char label[24];title(label,i);
 	label[clamp((w-2*FRAME-U(4))/U(ui.cw),0,(int)sizeof(label)-1)]=0;
 	text(x+(w-textw(label))/2,y+FRAME+U(2),label,active?WHITE:BLACK);
+	if(q->frame){q->total=q->first=0;scrollbar(q);drawframe(q);return;}
 	if(q->vt.alternate){q->total=q->vt.rows;q->first=q->scroll=0;scrollbar(q);drawscreen(q);return;}
 	int c=cols(q),nr=rows(q),total=visualrows(q),k=0;
 	q->scroll=clamp(q->scroll,0,total>nr?total-nr:0);
@@ -309,11 +315,7 @@ static void frame(int i){
 		for(int part=0;part<n;part++,k++){
 			if(k<q->first||k>=q->first+nr)continue;
 			int py=y+TBAR+U(1)+(k-q->first)*CH;
-			for(int j=0,at=part*c;j<c&&at<len;j++,at++){
-				uint cell=line(q,row)[at];
-				int ink=cell&COLORED?shade[cell>>21&15]:BLACK,flip=!!(cell&INVERSE)!=selectedcell(q,row,at);
-				termcell(x+TEXTX+j*CW,py,cell,flip?WHITE:ink,flip?ink:WHITE);
-			}
+			for(int j=0,at=part*c;j<c&&at<len;j++,at++)termcell(x+TEXTX+j*CW,py,line(q,row)[at],selectedcell(q,row,at));
 			if(active&&row==q->row&&q->col/c==part)
 				fill(x+TEXTX+q->col%c*CW,py+TS(term.ch-2),TS(term.w),TS(1),BLACK);
 			for(int j=0;!part&&j<q->imagecount;j++)if(q->images[j].row==row)drawimage(q,q->images+j,py);
@@ -818,7 +820,7 @@ static int makeroom(void){
 }
 static int deepen(struct window*q,int depth){
 	int span=q->span>COLS?q->span:COLS,kept=q->bottom-q->firstrow+1;
-	uint *lines=malloc(depth*(span*sizeof(uint)+sizeof(ushort)+1));
+	struct vtcell *lines=malloc(depth*(span*sizeof(*lines)+sizeof(ushort)+1));
 	if(!lines)return -1;
 	ushort *length=(ushort*)(lines+depth*span);uchar *soft=(uchar*)(length+depth);
 	for(int i=0;i<depth;i++)length[i]=soft[i]=0;
@@ -826,7 +828,7 @@ static int deepen(struct window*q,int depth){
 	if(kept>depth){kept=depth;q->firstrow=q->bottom-depth+1;}
 	for(int row=q->firstrow;row<q->firstrow+kept;row++){
 		length[row%depth]=q->length[row%q->depth];soft[row%depth]=q->soft[row%q->depth];
-		copybytes(lines+row%depth*span,line(q,row),length[row%depth]*sizeof(uint));
+		copybytes(lines+row%depth*span,line(q,row),length[row%depth]*sizeof(*lines));
 	}
 	free(q->lines);
 	q->lines=lines;q->length=length;q->soft=soft;q->depth=depth;q->span=span;
@@ -843,7 +845,7 @@ static int storage(struct window*q){
 	return q->span<COLS||q->depth<=H/CH?deepen(q,q->depth>H/CH?q->depth:clamp(deepest(),1,4*(H/CH+1))):0;
 }
 static void discard(struct window*q){
-	free(q->lines);free(q->cells);free(q->images);
+	free(q->lines);free(q->cells);free(q->images);free(q->frame);
 	*q=(struct window){.tty=-1};
 }
 static uint ticks(void){return (uint)S(MONOTICKS,0,0,0);}
@@ -893,6 +895,7 @@ static int newterm(struct rect r,const char *program){
 static void cascaderect(struct rect*r){
 	static int cascade;
 	int w=W*3/5*term.cw/8,h=H*3/5*term.ch/18;
+	h-=(h-minh())%CH;
 	if(w<minw())w=minw();if(h<minh())h=minh();
 	int span=TBAR;
 	int maxx=W-w,maxy=H-h;
@@ -938,17 +941,28 @@ static int termrow(struct window*q,int r){
 }
 static void erase(struct window*q,int row,int from,int to){
 	int slot=row%q->depth;
-	if(to>=q->length[slot]){if(from<q->length[slot])q->length[slot]=from;return;}
-	for(int i=from;i<to;i++)line(q,row)[i]=BLANK;
+	struct vtcell *cells=line(q,row);
+	if(q->pen.attr&VT_BG){
+		if(to>cols(q))to=cols(q);
+		while(q->length[slot]<to)cells[q->length[slot]++]=(struct vtcell){.cp=' '};
+	}else if(to>=q->length[slot]){if(from<q->length[slot])q->length[slot]=from;return;}
+	for(int i=from;i<to;i++)cells[i]=(struct vtcell){' ',q->pen.attr&VT_BG,0,q->pen.bg,0};
 }
-static void putcell(struct window*q,uint cell){
+static void putcell(struct window*q,uint cp,int attr){
 	int slot=q->row%q->depth;
-	uint *cells=line(q,q->row);
-	while(q->length[slot]<q->col)cells[q->length[slot]++]=BLANK;
-	cells[q->col++]=cell|q->attr;
+	struct vtcell *cells=line(q,q->row);
+	while(q->length[slot]<q->col)cells[q->length[slot]++]=(struct vtcell){.cp=' '};
+	cells[q->col++]=(struct vtcell){cp,q->pen.attr|attr,q->pen.fg,q->pen.bg,0};
 	if(q->col>q->length[slot])q->length[slot]=q->col;
 }
-static void report(struct window*q,int kind,int a,int b);
+static void report(struct window*q,int kind,int a,int b,int end);
+static void enqueue(struct window*q,uchar c);
+static void setkeymode(struct window*q,int on){
+	q->keymode=on;q->owner=S(TTYGETPGRP,q->tty,0,0);
+	if(on){enqueue(q,0xff);return;}
+	S(PTYWIN,q->tty,0,4);q->khead=q->ktail;
+	free(q->frame);q->frame=0;q->frameleft=0;q->changed=1;
+}
 static void termcsi(struct window*q){
 	const struct vtparser*p=&q->parser;
 	int f=p->final;
@@ -961,6 +975,7 @@ static void termcsi(struct window*q){
 				else if(v==1000)q->mousemode=on?(q->mousemode|1):(q->mousemode&~1);
 				else if(v==1006)q->mousemode=on?(q->mousemode|2):(q->mousemode&~2);
 				else if(v==9001)q->rawmode=on;
+				else if(v==9002)setkeymode(q,on);
 			}
 		}
 		return;
@@ -969,9 +984,10 @@ static void termcsi(struct window*q){
 	switch(f){
 	case 'H':case 'f':q->row=termrow(q,vt_arg(p,0,1)-1);q->col=clamp(vt_arg(p,1,1)-1,0,last);break;
 	case 'J':
-		if(mode==2){clearscreen(q);break;}
-		if(mode==1)for(int r=screentop(q);r<q->row;r++)emptyrow(q,r);
-		else for(int r=q->row+1;r<=q->bottom;r++)emptyrow(q,r);
+		if(mode==2){clearscreen(q);mode=0;}
+		if(!mode&&q->pen.attr&VT_BG)termrow(q,rows(q)-1);
+		if(mode==1)for(int r=screentop(q);r<q->row;r++){emptyrow(q,r);erase(q,r,0,q->span);}
+		else for(int r=q->row+1;r<=q->bottom;r++){emptyrow(q,r);erase(q,r,0,q->span);}
 		__attribute__((fallthrough));
 	case 'K':erase(q,q->row,mode?0:q->col,mode==1?q->col+1:q->span);break;
 	case 'A':q->row=termrow(q,at-vt_arg(p,0,1));break;
@@ -980,14 +996,15 @@ static void termcsi(struct window*q){
 	case 'D':q->col=clamp(q->col-vt_arg(p,0,1),0,last);break;
 	case 'G':q->col=clamp(vt_arg(p,0,1)-1,0,last);break;
 	case 'd':q->row=termrow(q,vt_arg(p,0,1)-1);break;
-	case 'm':
-		vt_style(&q->pen,p);
-		q->attr=(q->pen.attr&VT_BOLD?BOLD:0)|(q->pen.attr&VT_UNDER?UNDERLINE:0)|(q->pen.attr&VT_INVERSE?INVERSE:0)|
-			(q->pen.attr&VT_FG&&q->pen.fg<16?COLORED|q->pen.fg<<21:0);
+	case 'm':vt_style(&q->pen,p);break;
+	case 'n':
+		if(vt_arg(p,0,0)!=6)break;
+		if(q->vt.alternate)report(q,0,q->vt.pen.y+1,vt_clamp(q->vt.pen.x,q->vt.cols)+1,'R');
+		else report(q,0,at+1,vt_clamp(q->col,last+1)+1,'R');
 		break;
 	case 't':
-		if(vt_arg(p,0,0)==18){q->sizereport=1;report(q,8,rows(q),cols(q));}
-		else if(vt_arg(p,0,0)==16)report(q,6,term.ch,term.cw);
+		if(vt_arg(p,0,0)==18){q->sizereport=1;report(q,8,rows(q),cols(q),'t');}
+		else if(vt_arg(p,0,0)==16)report(q,6,term.ch,term.cw,'t');
 		break;
 	default:break;
 	}
@@ -1001,6 +1018,16 @@ static int oscnumber(char **p){
 static void osc(struct window*q){
 	char *p=q->parser.osc+6;
 	if(eq(q->parser.osc,"noimage")){q->imagecount=0;return;}
+	if(q->keymode&&starts(q->parser.osc,"frame;")){
+		int w=oscnumber(&p),h=oscnumber(&p);
+		if(w<1||h<1||w>4096||h>4096)return;
+		if(!q->frame||w!=q->framew||h!=q->frameh){
+			free(q->frame);q->framew=w;q->frameh=h;
+			if((q->frame=malloc(w*h)))for(int i=0;i<w*h;i++)q->frame[i]=0;
+		}
+		if(q->frame)q->frameleft=w*h;
+		return;
+	}
 	if(!starts(q->parser.osc,"image;"))return;
 	if(q->imagecount==q->imagecap){
 		int cap=q->imagecap?2*q->imagecap:4;
@@ -1016,7 +1043,7 @@ static void output(struct window*q,uchar c){
 	int event=vt_parse(&q->parser,c);
 	uint cp=q->parser.cp;
 	if(event==VT_OSC){osc(q);return;}
-	if(event==VT_CSI&&(q->parser.private||q->parser.final=='t'||!q->vt.alternate))termcsi(q);
+	if(event==VT_CSI&&(q->parser.private||q->parser.final=='t'||q->parser.final=='n'||!q->vt.alternate))termcsi(q);
 	if(q->vt.alternate||(event==VT_CSI&&q->parser.private)){vt_event(&q->vt,&q->parser,event);return;}
 	if(event!=VT_CHAR)return;
 	switch(cp){
@@ -1026,15 +1053,15 @@ static void output(struct window*q,uchar c){
 		if(q->col)q->col--;
 		else if(q->row>oldest(q)){q->row--;q->col=q->length[q->row%q->depth];}
 		return;
-	case '\t':{int n=8-q->col%8;while(n--&&q->col<cols(q))putcell(q,BLANK);return;}
+	case '\t':{int n=8-q->col%8;while(n--&&q->col<cols(q))putcell(q,' ',0);return;}
 	case 12:clearscreen(q);return;
 	}
 	if(cp<32||cp==127)return;
 	int width=mx_cpwidth(cp);
 	if(!width)return;
 	if(q->col+width>cols(q)){q->soft[q->row%q->depth]=1;newline(q);}
-	putcell(q,width==2?cp|WIDE:cp);
-	if(width==2&&cols(q)>1)putcell(q,cp|WIDE|RIGHT);
+	putcell(q,cp,width==2?VT_WIDE:0);
+	if(width==2&&cols(q)>1)putcell(q,cp,VT_WIDE|VT_RIGHT);
 }
 static void enqueue(struct window*q,uchar c){
 	int next=(q->ktail+1)%KEYQ;if(next==q->khead){notice="wm: input queue full";dirty=1;return;}q->keys[q->ktail]=c;q->ktail=next;
@@ -1066,8 +1093,8 @@ static void snarfselection(struct window*q){
 	for(int row=lo.row;row<=hi.row;row++){
 		int end=row==hi.row?hi.col:q->length[row%q->depth];
 		for(int col=row==lo.row?lo.col:0;col<end;col++){
-			uint cell=line(q,row)[col];
-			if(!(cell&RIGHT))snarfcp(cell&0x1fffff);
+			struct vtcell e=line(q,row)[col];
+			if(!(e.attr&VT_RIGHT))snarfcp(e.cp);
 		}
 		if(row<hi.row&&!q->soft[row%q->depth])snarfcp('\n');
 	}
@@ -1086,11 +1113,11 @@ static void textaction(int item,int i){
 	}
 	dirty=1;
 }
-static void report(struct window*q,int kind,int a,int b){
+static void report(struct window*q,int kind,int a,int b,int end){
 	char s[40]="\033[";int n=2;
-	n+=fmtint(s+n,kind);s[n++]=';';
+	if(kind){n+=fmtint(s+n,kind);s[n++]=';';}
 	n+=fmtint(s+n,a);s[n++]=';';
-	n+=fmtint(s+n,b);s[n++]='t';
+	n+=fmtint(s+n,b);s[n++]=end;
 	for(int k=0;k<n;k++)enqueue(q,(uchar)s[k]);
 }
 static void send_size(struct window*q){
@@ -1103,7 +1130,7 @@ static void send_size(struct window*q){
 		v->rows=size.rows;v->cols=size.cols;
 		vt_reset(v);vt_alternate(v,on);
 	}
-	if(q->sizereport)report(q,8,size.rows,size.cols);
+	if(q->sizereport)report(q,8,size.rows,size.cols,'t');
 }
 static void mousecell(struct window*q,int *x,int *y){
 	int ox=mx-(q->x+TEXTX),oy=my-(q->y+TBAR+U(1));
@@ -1136,7 +1163,7 @@ static void flush(struct window*q){
 	}
 }
 #define LIVES 9
-#define LIFE_MAGIC 0x3945464cu
+#define LIFE_MAGIC 0x4145464cu
 struct footer {uint magic,size,sum;char label[20];};
 enum {SAVE_AUTO,SAVE_LIFE,SAVE_CLOSE};
 static char lives[PATHMAX];
@@ -1173,18 +1200,18 @@ static void pushlife(const char *from){
 }
 static uchar *pack(struct window *q,struct footer *end){
 	struct vt *v=&q->vt;
-	int cells=v->rows*v->cols*sizeof(*v->cell),images=q->imagecount*sizeof(*q->images);
-	uint size=sizeof(*q)+cells+images,at=0;
-	for(int row=q->firstrow;row<=q->bottom;row++)size+=(1+q->length[row%q->depth])*sizeof(uint);
+	int cells=v->rows*v->cols*sizeof(*v->cell),images=q->imagecount*sizeof(*q->images),frame=q->frame?q->framew*q->frameh:0;
+	uint size=sizeof(*q)+cells+images+frame,at=0;
+	for(int row=q->firstrow;row<=q->bottom;row++)size+=sizeof(uint)+q->length[row%q->depth]*sizeof(struct vtcell);
 	uchar *b=malloc(size+sizeof(*end));
 	if(!b)return 0;
 #define PACK(p,n) (copybytes(b+at,p,n),at+=(n))
 	PACK(q,sizeof(*q));
 	for(int row=q->firstrow;row<=q->bottom;row++){
 		uint head=q->length[row%q->depth]|q->soft[row%q->depth]<<16;
-		PACK(&head,sizeof(head));PACK(line(q,row),(head&0xffff)*sizeof(uint));
+		PACK(&head,sizeof(head));PACK(line(q,row),(head&0xffff)*sizeof(struct vtcell));
 	}
-	PACK(v->cell,cells);PACK(q->images,images);
+	PACK(v->cell,cells);PACK(q->images,images);PACK(q->frame,frame);
 	end->magic=LIFE_MAGIC;end->size=size;end->sum=checksum(b,size);
 	PACK(end,sizeof(*end));
 	return b;
@@ -1192,9 +1219,9 @@ static uchar *pack(struct window *q,struct footer *end){
 static int unpack(struct window *q,const uchar *b,uint size){
 	struct window old;uint at=sizeof(old),head;
 	copybytes(&old,b,sizeof(old));
-	int kept=old.bottom-old.firstrow+1,cells=old.vt.rows*old.vt.cols,from=old.bottom-deepest()+1;
+	int kept=old.bottom-old.firstrow+1,cells=old.vt.rows*old.vt.cols,frame=old.frame?old.framew*old.frameh:0,from=old.bottom-deepest()+1;
 	*q=old;
-	q->tty=-1;q->lines=0;q->cells=0;q->images=0;q->depth=q->room=q->imagecap=0;
+	q->tty=-1;q->lines=0;q->cells=0;q->images=0;q->frame=0;q->depth=q->room=q->imagecap=0;
 	q->paste=-1;q->hidden=q->settling=q->savedfg=0;q->saveat=ticks()+100*conf.autosave;
 	if(from<old.firstrow)from=old.firstrow;
 	if(deepen(q,clamp(kept,clamp(deepest(),1,4*(H/CH+1)),deepest()))<0||storage(q)<0)return -1;
@@ -1204,17 +1231,19 @@ static int unpack(struct window *q,const uchar *b,uint size){
 		if(size-at<sizeof(head))return -1;
 		copybytes(&head,b+at,sizeof(head));at+=sizeof(head);
 		uint n=head&0xffff;
-		if(n>(uint)q->span||(size-at)/sizeof(uint)<n)return -1;
-		if(row>=from){q->length[row%q->depth]=n;q->soft[row%q->depth]=head>>16;copybytes(line(q,row),b+at,n*sizeof(uint));}
-		at+=n*sizeof(uint);
+		if(n>(uint)q->span||(size-at)/sizeof(struct vtcell)<n)return -1;
+		if(row>=from){q->length[row%q->depth]=n;q->soft[row%q->depth]=head>>16;copybytes(line(q,row),b+at,n*sizeof(struct vtcell));}
+		at+=n*sizeof(struct vtcell);
 	}
 	if(cells<0||(size-at)/sizeof(*q->cells)<(uint)cells)return -1;
 	if(cells<=q->room)copybytes(q->cells,b+at,cells*sizeof(*q->cells));
 	else q->vt.rows=q->vt.cols=0;
 	at+=cells*sizeof(*q->cells);
-	if(size-at!=q->imagecount*sizeof(*q->images))return -1;
-	if(q->imagecount&&!(q->images=malloc(size-at)))return -1;
-	copybytes(q->images,b+at,size-at);q->imagecap=q->imagecount;
+	int images=q->imagecount*sizeof(*q->images);
+	if(size-at!=(uint)(images+frame))return -1;
+	if((images&&!(q->images=malloc(images)))||(frame&&!(q->frame=malloc(frame))))return -1;
+	copybytes(q->images,b+at,images);q->imagecap=q->imagecount;
+	copybytes(q->frame,b+at+images,frame);
 	return 0;
 }
 static int store(struct window *q,int in,const char *temp,struct footer *end){
@@ -1594,6 +1623,13 @@ static void mouse(struct mouse_event e){
 	}
 }
 
+static void keyboard(int kb){
+	int want=state==S_IDLE&&focus>=0&&windows[focus].keymode?focus:-1;
+	if(want==keywin)return;
+	if(keywin>=0&&windows[keywin].keymode)enqueue(windows+keywin,0xff);
+	if((want<0)!=(keywin<0))write(kb,want<0?"0":"2",1);
+	keywin=want;chord=0;
+}
 static void keymenu(int k){
 	if(state==S_LOGIN){loginkey(k);return;}
 	if(state==S_MENU||state==S_TEXTMENU){
@@ -1834,7 +1870,7 @@ int main(int ac,char**av){
 		borrowed=0;
 	}
 	if(options()<0){usage(2);return 2;}
-	int kb=open("/dev/kbd",RD),ms=open("/dev/mouse",RD),fb=open("/dev/fb",RW);
+	int kb=open("/dev/kbd",RW),ms=open("/dev/mouse",RD),fb=open("/dev/fb",RW);
 	if(kb<0||ms<0||fb<0)return fail(fb,"display or input unavailable");
 	if(read(fb,&screen,sizeof(screen))!=sizeof(screen))return fail(fb,"display size unavailable");
 	if(makeroom()<0)return fail(fb,"out of memory");
@@ -1851,8 +1887,15 @@ int main(int ac,char**av){
 			if(n<=0)break;
 			for(int j=0;j<n/(int)sizeof(events[0]);j++)mouse(events[j]);
 		}
+		keyboard(kb);
 		char keys[64];int nk=S(READY,kb,RD,0)>0?read(kb,keys,sizeof(keys)):0;
 		for(int batch=0;batch<nk;batch++){uchar k=(uchar)keys[batch];
+			if(keywin>=0&&!chord){
+				if(k==0xff)chord=1;
+				else if(focus==keywin&&state==S_IDLE){enqueue(windows+keywin,k);windows[keywin].traffic=1;}
+				continue;
+			}
+			chord=0;
 			if(state!=S_IDLE){keymenu(k);continue;}
 			if(shortcut(k))continue;
 			if(focus>=0){struct window*q=windows+focus;
@@ -1867,11 +1910,18 @@ int main(int ac,char**av){
 		}
 		for(int i=0;i<capacity;i++)if(windows[i].pid>0)flush(windows+i);
 		for(int i=0;i<capacity;i++){struct window*q=windows+i;
-			if(q->pid<=0||S(READY,q->tty,RD,0)<=0)continue;
+			if(q->pid<=0)continue;
+			if(q->keymode&&S(TTYGETPGRP,q->tty,0,0)!=q->owner)setkeymode(q,0);
+			if(S(READY,q->tty,RD,0)<=0)continue;
 			char buf[4096];int n=read(q->tty,buf,sizeof(buf));
 			if(n<=0){retire(i,1);continue;}
-			for(int j=0;j<n;j++)output(q,buf[j]);
-			q->changed=q->traffic=1;
+			for(int j=0;j<n;){
+				int part=clamp(q->frameleft,0,n-j);
+				if(!part){output(q,buf[j++]);q->changed|=!q->frame;continue;}
+				copybytes(q->frame+q->framew*q->frameh-q->frameleft,buf+j,part);
+				q->frameleft-=part;j+=part;q->changed|=!q->frameleft;
+			}
+			q->traffic=1;
 		}
 		autosave();
 		if(running&&reloadpending)reload(fb);

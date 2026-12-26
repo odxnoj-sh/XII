@@ -286,6 +286,7 @@ amd64-test: amd64 iso
 	python3 tests/livestest.py
 	python3 tests/webguesttest.py
 	python3 tests/wmkeystest.py
+	python3 tests/wmtermtest.py
 	python3 tests/logintest.py
 	python3 tests/bootkeystest.py
 	python3 tests/keepalivetest.py
@@ -329,7 +330,7 @@ $(AMD64_APPS): AMD64_USER_FLAGS += -I. -DXII_AMD64
 $(AMD64_APPS): user/rt.c user/u.h abi.h $(AMD64_RUNTIME)
 build/amd64/wm.elf: user/wm.c user/account.h user/password.h font/vt.h build/amd64/font.o build/amd64/consolefont.o build/amd64/unicodefont.o build/amd64/gallant.o
 AMD64_SBASE = $(addsuffix .elf,$(addprefix build/amd64/,$(AMD64_SBASE_COMMANDS)))
-AMD64_SBASE_GLUE = $(addsuffix .elf,$(addprefix build/amd64/,cron od rev seq touch uniq))
+AMD64_SBASE_GLUE = $(addsuffix .elf,$(addprefix build/amd64/,cat cron date expr find grep head od rev sed seq sleep tail touch tr uniq))
 AMD64_SBASE_OBJECTS = $(patsubst ports/sbase/%.c,build/amd64/sbase/%.o,$(wildcard ports/sbase/libutil/*.c ports/sbase/libutf/*.c))
 build/amd64/sbase/%.o: ports/sbase/%.c $(wildcard ports/sbase/*.h) build/amd64/sysroot/lib/libc.a
 	mkdir -p $(dir $@)
@@ -338,9 +339,10 @@ build/amd64/sbase.a: $(AMD64_SBASE_OBJECTS)
 	ar rcs $@ $^
 $(AMD64_SBASE_GLUE): build/amd64/%.elf: ports/sbase/glue/%.c
 $(filter-out $(AMD64_SBASE_GLUE),$(AMD64_SBASE)): build/amd64/%.elf: ports/sbase/%.c
-AMD64_HOSTED = $(AMD64_SBASE) $(addprefix build/amd64/,make.elf sntp.elf copycat.elf)
+AMD64_HOSTED = $(AMD64_SBASE) $(addprefix build/amd64/,make.elf sntp.elf stty.elf copycat.elf)
 build/amd64/make.elf: $(wildcard ports/sbase/make/*.c)
 build/amd64/sntp.elf: user/amd64/sntp.c
+build/amd64/stty.elf: user/amd64/stty.c
 build/amd64/copycat.elf: user/amd64/copycat.c
 $(AMD64_HOSTED): AMD64_USER_FLAGS += -Iports/sbase -Iuser/amd64/include -w -D_GNU_SOURCE -DNZERO=20 '-Dmakedev(a,b)=((a)<<8|(b))'
 $(AMD64_HOSTED): build/amd64/sbase.a $(AMD64_RUNTIME)

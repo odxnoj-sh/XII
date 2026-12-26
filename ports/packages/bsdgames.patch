@@ -1,0 +1,11 @@
+--- a/factor/factor.c
++++ b/factor/factor.c
+@@ -343,7 +343,7 @@
+ 	buf = malloc(100);
+ 	if (!buf)
+ 		return buf;
+-	snprintf(buf, 100, "%ld", (long)*val);
++	snprintf(buf, 100, "%lu", *val);
+ 	return buf;
+ }
+ 

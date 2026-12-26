@@ -22,11 +22,12 @@ int main(int argc,char **argv)
 	}
 	int size=qrcodegen_getSize(code);
 	for (int y=-2;y<size+2;y+=2) {
+		fputs("\033[97;40m",stdout);
 		for (int x=-2;x<size+2;x++) {
 			int top=!qrcodegen_getModule(code,x,y),bottom=!qrcodegen_getModule(code,x,y+1);
 			fputs(top ? bottom ? "█" : "▀" : bottom ? "▄" : " ",stdout);
 		}
-		putchar('\n');
+		puts("\033[0m");
 	}
 	return 0;
 }

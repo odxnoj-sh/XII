@@ -759,32 +759,6 @@
   },
   "license": "MIT",
   "license_file": "LICENSE",
-  "xii_additions": {
-    "XII.md": {
-      "sha256": "f261409c1dac95ddc197424baef957b91c236fe57254fd09766844c957841caa"
-    },
-    "glue/cron.c": {
-      "sha256": "0e66d64b67922e97722f58a075813f5afdde64b42b9d20160468ac77ba77cd9b"
-    },
-    "glue/od.c": {
-      "sha256": "e044f57803f9f8fffc4293498c6d490c1e9f4f02746cc1b8de70b856e75b7ed5"
-    },
-    "glue/reallocarray.c": {
-      "sha256": "53f2f2c3a6292ea0ad3f1ed0ad74a2b995180223718653f0cd6c7b9222d14d6c"
-    },
-    "glue/rev.c": {
-      "sha256": "ff627001dafc8ad2ce9266791c1b624dc18cceaacbb288cc1e6ebe90b132e3bb"
-    },
-    "glue/seq.c": {
-      "sha256": "752ca001cafd58d131b125b3196c2d68d3033c938a474d5b8b48071b4cfeac3f"
-    },
-    "glue/touch.c": {
-      "sha256": "7e11b008d218714594c4ac06fe2e5d9f151685a5b90932444b34973c85d73947"
-    },
-    "glue/uniq.c": {
-      "sha256": "428abb6bc154214cdc572f7c87d8265571fd81a70cff9512dd39337f50c6fe0d"
-    }
-  },
   "mirror": "https://github.com/michaelforney/sbase",
   "omitted": {
     ".gitignore": "upstream VCS metadata",
@@ -950,5 +924,61 @@
     "xinstall.1": "manual page; XII ships its own manual format",
     "yes.1": "manual page; XII ships its own manual format"
   },
-  "upstream": "https://git.suckless.org/sbase/"
+  "upstream": "https://git.suckless.org/sbase/",
+  "xii_additions": {
+    "XII.md": {
+      "sha256": "8fa65b5233c762ea4fec7918158bface6b2e45d57b7fcdc485fbf11b5ab18e29"
+    },
+    "glue/cat.c": {
+      "sha256": "ecd93eda941e52d491d38e99aaaa3c8551f26ab949f198e83aa018f300f7c23f"
+    },
+    "glue/cron.c": {
+      "sha256": "0e66d64b67922e97722f58a075813f5afdde64b42b9d20160468ac77ba77cd9b"
+    },
+    "glue/date.c": {
+      "sha256": "28cdf6b8d6867be20de46ff442c6a5432d902abe0f3fc8bbc65a6774642b7462"
+    },
+    "glue/expr.c": {
+      "sha256": "3f8af4eecb71885f1c3da1ec13b82be430309ab1a0db9c44765eeabb9d0e6b41"
+    },
+    "glue/find.c": {
+      "sha256": "25645307f24051450a72afc2e744575b10815797066a5e8ff13be3c0696252c6"
+    },
+    "glue/grep.c": {
+      "sha256": "21930699406b72d8e0e9d78f5bfa4a4deb7333598b490032829f9e3d524f1306"
+    },
+    "glue/head.c": {
+      "sha256": "c0917d9cafcde4b7a24a87d096b47c65c0234a1961fd2879d5a0801df4a66fae"
+    },
+    "glue/od.c": {
+      "sha256": "f0990535ee8825a9cf7e4aaf6b1fd71311909eadc15255a87054e4ecf7b93edd"
+    },
+    "glue/reallocarray.c": {
+      "sha256": "53f2f2c3a6292ea0ad3f1ed0ad74a2b995180223718653f0cd6c7b9222d14d6c"
+    },
+    "glue/rev.c": {
+      "sha256": "ff627001dafc8ad2ce9266791c1b624dc18cceaacbb288cc1e6ebe90b132e3bb"
+    },
+    "glue/sed.c": {
+      "sha256": "4b17ac5b0adb465b461907484104b87cbaef53316aad9240debc2bc65244f48f"
+    },
+    "glue/seq.c": {
+      "sha256": "752ca001cafd58d131b125b3196c2d68d3033c938a474d5b8b48071b4cfeac3f"
+    },
+    "glue/sleep.c": {
+      "sha256": "a3b2b795c5fdf2883e9c0e5327f6bbae7efb06202eea33e353b2480c9a4dc67b"
+    },
+    "glue/tail.c": {
+      "sha256": "df3f20cc77eff8daa652c94688080865dc7fb9a16767e4707d4062e106df709c"
+    },
+    "glue/touch.c": {
+      "sha256": "7e11b008d218714594c4ac06fe2e5d9f151685a5b90932444b34973c85d73947"
+    },
+    "glue/tr.c": {
+      "sha256": "b89147a1294b1a2af7769dde91cb9c959086e264cdceb33dd6ea3a1959faf63d"
+    },
+    "glue/uniq.c": {
+      "sha256": "428abb6bc154214cdc572f7c87d8265571fd81a70cff9512dd39337f50c6fe0d"
+    }
+  }
 }

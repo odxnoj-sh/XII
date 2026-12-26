@@ -302,9 +302,42 @@ static void octal(int n)
 {
 	char b[5];b[4]=0;for(int i=3;i>=0;i--){b[i]='0'+(n&7);n>>=3;}put(1,b);
 }
+static int statformat(const char *format,const char *path)
+{
+	struct mxstatx x;struct mxtime t[3];struct account a;char b[5],*p=b;
+	if(S(STATX,path,&x,t)<0){put(2,"stat: ");put(2,path);put(2,": failed\n");return 1;}
+	for(int i=9;i>=0;i-=3)if(p!=b||x.st.mode>>i||!i)*p++='0'+(x.st.mode>>i&7);
+	*p=0;
+	for(;*format;format++){
+		if(*format!='%'||!format[1]){write(1,format,1);continue;}
+		switch(*++format){
+		case 'n':put(1,path);break;
+		case 's':number(1,x.st.size);break;
+		case 'a':put(1,b);break;
+		case 'A':mode(&x.st);break;
+		case 'F':put(1,x.st.type==DIR?"directory":x.st.type==LNK?"symbolic link":x.st.type==FIFO?"fifo":
+			x.st.type==DEV?"character special file":"regular file");break;
+		case 'u':number(1,x.uid);break;
+		case 'g':number(1,x.gid);break;
+		case 'U':put(1,acc_find(0,x.uid,&a)<0?"UNKNOWN":a.name);break;
+		case 'h':number(1,x.st.links);break;
+		case 'i':number(1,x.st.ino);break;
+		case 'X':number(1,t[0].lo);break;
+		case 'Y':number(1,t[1].lo);break;
+		case 'Z':number(1,t[2].lo);break;
+		default:write(1,format,1);
+		}
+	}
+	nl();
+	return 0;
+}
 CMD(stat)
 {
-	if(ac!=2)return 2;
+	const char *format=ac>3&&eq(av[1],"-c")?av[2]:0;
+	int bad=0;
+	for(;format&&ac>3;ac--,av++)bad|=statformat(format,av[3]);
+	if(format)return bad;
+	if(ac!=2){put(2,"usage: stat [-c format] file ...\n");return 2;}
 	struct mxstatx x;struct mxtime t[3];
 	if(S(STATX,av[1],&x,t)<0){put(2,"stat: ");put(2,av[1]);put(2,": failed\n");return 1;}
 	const char *type=x.st.type==DIR?"directory":x.st.type==LNK?"symlink":x.st.type==FIFO?"fifo":"regular";
@@ -1192,10 +1225,19 @@ CMD(whoami)
 }
 CMD(id)
 {
-    (void)ac; (void)av;
     uint uid = (uint)S(GETCRED, 2, 0, 0), gid = (uint)S(GETCRED, 3, 0, 0);
     uint euid = (uint)S(GETCRED, 0, 0, 0), egid = (uint)S(GETCRED, 1, 0, 0);
     struct account a;
+    if (ac == 2 && (eq(av[1], "-un") || eq(av[1], "-nu"))) {
+        if (acc_find(0, euid, &a) < 0) return 1;
+        put(1, a.name); nl();
+        return 0;
+    }
+    if (ac == 2 && (eq(av[1], "-u") || eq(av[1], "-g") || eq(av[1], "-G"))) {
+        number(1, av[1][1] == 'u' ? euid : egid); nl();
+        return 0;
+    }
+    if (ac != 1) { put(2, "usage: id [-u | -g | -G | -un]\n"); return 2; }
     put(1, "uid "); number(1, uid); nl();
     put(1, "euid "); number(1, euid); nl();
     put(1, "gid "); number(1, gid); nl();

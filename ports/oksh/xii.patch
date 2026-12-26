@@ -9,6 +9,19 @@
  	}
  	else if (limit == -1)
  		x_e_putc('\n');
+--- a/jobs.c
++++ b/jobs.c
+@@ -521,6 +521,10 @@
+ 		Flag(FMONITOR) = 0;
+ 		Flag(FTALKING) = 0;
+ 		tty_close();
++		if ((i = fatal_trap_check()) && !sigtraps[i - 128].trap) {
++			signal(i - 128, SIG_DFL);
++			kill(procpid, i - 128);
++		}
+ 		cleartraps();
+ 		execute(t, (flags & XERROK) | XEXEC, NULL); /* no return */
+ 		internal_warningf("%s: execute() returned", __func__);
 --- a/main.c
 +++ b/main.c
 @@ -332,7 +332,7 @@

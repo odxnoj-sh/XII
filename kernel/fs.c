@@ -984,9 +984,9 @@ static int transfer(struct file *f, int wr, char *d, uint size)
 		if (wr) {
             if(id==0&&(term.lflag&TTOSTOP)&&ttybackground()&&cur->sid==1&&cur->pid!=1&&cur->sigaction[22].handler!=1&&!(cur->sigmask&(1u<<21))){ttysignal(cur->pgid,22);return -4;}
 			if (id == 3) {
-				if (size != 1 || (d[0] != '0' && d[0] != '1'))
+				if (size != 1 || d[0] < '0' || d[0] > '2')
 					return -1;
-				kbdraw(d[0] == '1');
+				kbdraw(d[0] - '0');
 				return 1;
 			}
 			if (id == 0 || id == 4) {

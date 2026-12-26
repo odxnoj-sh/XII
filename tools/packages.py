@@ -23,7 +23,7 @@ CC=ROOT/'tools/amd64-cc.sh'
 ENV=dict(os.environ,CC=str(CC),HOSTCC='gcc',AR='ar',RANLIB='ranlib',PREFIX=str(PREFIX),
     YACC=str(PREFIX/'bin/yacc'),PORTS=str(PORTS),OUT=str(WORK/'bin'),SOURCE_DATE_EPOCH='0',LC_ALL='C',CFLAGS='-O2 -w -fcommon -fpermissive',
     CPPFLAGS=f'-I{PREFIX}/include',LDFLAGS=f'-L{PREFIX}/lib')
-REBUILDS=1
+REBUILDS=2
 locks={}
 
 def run(command,log,cwd=ROOT):
@@ -148,7 +148,7 @@ def package(name,entry,sources,url):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--url',default='https://github.com/odxnoj-sh/xii-packages/releases/download/x86_64-2')
+    parser.add_argument('--url',default='https://github.com/odxnoj-sh/xii-packages/releases/download/x86_64-3')
     parser.add_argument('names',nargs='*')
     args=parser.parse_args()
     with (PORTS/'packages.toml').open('rb') as f:

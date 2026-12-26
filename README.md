@@ -45,7 +45,8 @@ drawing and an alternate screen, and its terminfo entry is `xii`. It also
 speaks a small client protocol for full-screen programs:
 they can query the text area size (`CSI 18 t`) and cell size (`CSI 16 t`), enable SGR mouse reporting
 (`CSI ? 1000 h` and `CSI ? 1006 h`), use bold, underline and reverse video, show images, and ask
-for raw keys (`CSI ? 9001 h`) so Ctrl-C and Page Up/Down reach the program.
+for raw keys (`CSI ? 9001 h`) so Ctrl-C and Page Up/Down reach the program. Games get key
+releases and draw whole pictures (`CSI ? 9002 h`, see `man wm`); that is how `doom` runs in a window.
 `apex`, the Acme-style full-screen editor, is such a client; run it from a
 window or the console.
 
@@ -130,7 +131,7 @@ the other. Posting on 4chan needs a captcha script, so that part doesn't work.
 [xii-packages](https://github.com/odxnoj-sh/xii-packages):
 
     cpkg update
-    cpkg search doom
+    cpkg list
     cpkg install doom git vim
 
 Other repositories go in `/etc/cpkg/repos.conf`;
@@ -177,7 +178,7 @@ x86_64 adds:
 - AHCI, NVMe, USB disk, keyboard and mouse drivers, GPT disks, roots up to 128 GiB
 - a full Korn shell with job control, the full sbase set and `make`
 - MP3, Ogg Vorbis and FLAC in `play`
-- `sntp`, and power off through ACPI
+- `sntp`, `stty`, and power off through ACPI
 - a live system whose root grows into free memory, so large packages fit
 - programs up to 16 MiB, SSE, a stack that grows on demand
 - a colour framebuffer console with an alternate screen

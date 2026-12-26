@@ -146,14 +146,34 @@ static int wmkey(int c,int shifted){
 	if(c>='a'&&c<='z')n=c-'a';else if(c>='0'&&c<='9')n=26+c-'0';else if(c=='\n')n=36;
 	return n<0?0:KEY_WM_BIND_BASE+n+(shifted?37:0);
 }
-static void keypush(int c)
+static void rawpush(int c)
 {
 	if (kw - kr < 128)
 		keys[kw++ % 128] = (uchar)c;
 }
+static void keypush(int c)
+{
+	if (rawkeys == 2)
+		rawpush(0xff);
+	rawpush(c);
+}
+static int passkey(int k)
+{
+	int c = k & 127, modifier = c == 0x1d || (!extended && (c == 42 || c == 54));
+	if (k == 0xe0 || (extended && (c == 0x5b || c == 0x5c)) || (super && !(k & 128))
+	    || (extended ? extheld : wmheld)[c])
+		return 0;
+	if (extended)
+		rawpush(0xe0);
+	rawpush(k);
+	if (!modifier)
+		extended = 0;
+	return !modifier;
+}
 void kbdraw(int on)
 {
 	if(!on&&!rawkeys)return;
+	if((on|rawkeys)==2){rawkeys=on;kr=kw;return;}
 	rawkeys=on;kr=kw;shift=ctrl=extended=super=0;
 	memset(wmheld,0,sizeof(wmheld));memset(extheld,0,sizeof(extheld));
 }
@@ -164,7 +184,8 @@ void keybyte(int k)
 	static const char shifted[] =
 	    "\0\033!@#$%^&*()_+\b\tQWERTYUIOP{}\n\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
 
-	if(rawkeys){keypush(k);return;}
+	if(rawkeys==1){rawpush(k);return;}
+	if(rawkeys==2&&passkey(k))return;
 	if(k==0xe0){extended=1;return;}
 	if(extended){
 		extended=0;

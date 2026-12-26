@@ -170,7 +170,7 @@ compile = ["cribbage/*.c"]
 [package.factor]
 source = "bsdgames"
 about = "Factor numbers into primes"
-test = ["factor 1984 9999999967", "1984: 2 2 2 2 2 2 31"]
+test = ["factor 1984 18446744073709551557", "1984: 2 2 2 2 2 2 31\\s+18446744073709551557: 18446744073709551557"]
 compile = ["factor/*.c", "primes/pr_tbl.c"]
 flags = ["-Iprimes"]
 [package.primes]
@@ -256,7 +256,7 @@ compile = ["rain/*.c"]
 [package.random]
 source = "bsdgames"
 about = "Pick random lines or numbers"
-test = ["seq 5 | random -f /dev/stdin 1 || true", ""]
+test = ["seq 5 | random 1", "1\\s+2\\s+3\\s+4\\s+5\\s"]
 compile = ["random/*.c"]
 [package.sail]
 source = "bsdgames"
@@ -1306,7 +1306,7 @@ needs = ["ncurses"]
 [package.pv]
 source = "pv"
 about = "Watch data move through a pipe"
-test = ["seq 1000 | pv -f > n; wc -l n", "1000 n"]
+test = ["seq 1000 | pv -f > n 2> e; tr '\\r' '\\n' < e; wc -l n", "3[.]80 ?KiB.*1000 n"]
 build = '''
 ./configure --host=x86_64-elf --disable-nls --disable-ipc
 make -j4
@@ -1928,13 +1928,13 @@ notice = ["LICENSE"]
 prepare = """
 sed -i 's/stdin = freopen/freopen/' src/nmstermio.c
 sed -i 's/r = ioctl(.*FIONREAD, &input_len)/input_len = 65536/; s/r = read(STDIN_FILENO, \\*dest/input_len = &/' src/input.c
-sed -i 's/clearScr = 0/clearScr = 1/' src/nmstermio.c
+sed -i 's/clearScr  *= 0/clearScr = 1/; s/\\tint i;/\\tint i = 0;/' src/nmstermio.c
 """
 
 [package.nms]
 source = "nms"
 about = "Decrypt text the way the film Sneakers does"
-test = ["echo too many secrets | nms -a", "", "", "", "", "!", "q", "too many secrets"]
+test = ["echo too many secrets | nms -a", "!", "!", "!", "!", "q", "too many secrets"]
 compile = ["src/nms.c", "src/nmscharset.c", "src/nmseffect.c", "src/nmstermio.c", "src/input.c", "src/error.c"]
 
 [source.sfeed]
@@ -2090,11 +2090,14 @@ version = "9.1.900"
 license = "Vim"
 notice = ["LICENSE"]
 needs = ["ncurses"]
+prepare = """
+sed -i 's/emsg(_(e_failed_to_source_defaults));/do_cmdline_cmd((char_u *)"set nocp bs=indent,eol,start hi=200 ru sc wmnu ttimeout ttm=100 dy=truncate so=5 is nf-=octal | map Q gq");/' src/main.c
+"""
 
 [package.vim]
 source = "vim"
 about = "Vi improved"
-test = ["vim letter; cat letter", "", "ihello from vim", "!", "\u001b", ":wq\r", "hello from vim\\s"]
+test = ["vim letter; cat letter", "", "ihello from vim", "!", "\u001b", ":wq\r", "^(?!.*E\\d+:).*hello from vim\\s"]
 build = '''
 cd src
 ./configure --host=x86_64-elf --build=x86_64-linux-gnu --with-features=normal --with-tlib=ncurses --with-compiledby=XII --without-x --disable-gui --disable-nls --disable-gpm --disable-acl \

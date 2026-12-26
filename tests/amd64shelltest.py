@@ -29,6 +29,11 @@ def main():
         assert "Terminated" in g.cmd("bg; kill %1; wait; jobs")
         for line in (b"echo ab\x1b[DX\n", b"\x1b[A\n"):
             key(line, b"\naXb\n# ")
+        for _ in range(10):
+            assert g.cmd("sh -c 'sleep 9 & kill $!; wait $!; echo $?' 2>/dev/null") == "143\n# "
+        g.cmd("printf '#!/bin/sed s/a/b/\\nbanana\\n' > /tmp/s; chmod 755 /tmp/s")
+        assert "bbnana\n" in g.cmd("env /tmp/s")
+        assert "rows" in g.cmd("stty") and "-echo" in g.cmd("stty -echo; stty; stty sane")
         for stamp in ("-d 2026-12-24T15:04:05", "-t 202612241504.05", "-t 2612241504.05", "-T 1798124645"):
             assert "mtime 1798124645\n" in g.cmd(f"touch {stamp} /tmp/f; stat /tmp/f"), stamp
     print("shell tests passed")

@@ -92,7 +92,7 @@ int main(int ac,char **av)
         for(int i=0;i<n;i++)if((uchar)host[i]<33||(uchar)host[i]>126)ok=0;
         if(ok)S(HOSTNAME,host,n,1);
     }
-    if(have_tty)put(1,"XII 0.2\nType help for available commands.\n");
+    if(have_tty)put(1,"XII 0.2.1\nType help for available commands.\n");
     reservepids();
     struct stat st;
     int rc=stat("/etc/rc",&st)?-1:fork();

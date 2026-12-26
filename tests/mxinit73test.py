@@ -38,7 +38,7 @@ long sys(int op,syscall_arg a,syscall_arg b,syscall_arg c){
  case READ:return mockread(a,(char*)b,c);
  case CLOSE:assert(a==8||a==9);return 0;
  case STAT:assert(!strcmp((char*)a,"/etc/rc"));return -2;
- case WRITE:assert(a==1&&strstr((char*)b,"XII 0.2"));banners++;return c;
+ case WRITE:assert(a==1&&strstr((char*)b,"XII 0.2.1"));banners++;return c;
  case TTYGET: assert(!a);memcpy((void*)b,&original,sizeof original);return 0;
  case GETPID:return 1;
  case HOSTNAME:assert(!memcmp((char*)a,"box",3)&&b==3&&c==1);return 0;

@@ -63,7 +63,7 @@ int info(int id, int pid, char *s, int cap)
 	}
 	switch (id) {
 	case 0:
-		word(b, "XII 0.2\n");
+		word(b, "XII 0.2.1\n");
 		break;
 	case 1:
 		word(b, "i686\n");

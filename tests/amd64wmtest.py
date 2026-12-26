@@ -34,7 +34,7 @@ class AMD64Guest:
         text=out[:-2].replace(b'\r',b'').decode('utf-8','surrogateescape')
         if self.first_prompt:
             self.first_prompt=False
-            if b'XII 0.2' not in out:
+            if b'XII 0.2.1' not in out:
                 raise AssertionError(f'boot greeting missing: {text!r}')
             return ''
         return text

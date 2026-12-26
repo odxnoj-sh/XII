@@ -53,8 +53,13 @@ root can read them. Remove the directory to forget them.
 
 The terminal reads UTF-8 and CSI H f J K A B C D G d. SGR 1, 4, 7 and 22, 24,
 27 control bold, underline and reverse. CSI 18 t reports rows and columns,
-CSI 16 t the cell size. CSI ? 1000 h and ? 1006 h enable SGR mouse reports,
-CSI ? 9001 h raw keys; l disables them.
+CSI 16 t the cell size, CSI 6 n the cursor position. CSI ? 1000 h and ? 1006 h
+enable SGR mouse reports, CSI ? 9001 h raw keys; l disables them.
+CSI ? 9002 h sends every key press and release as a keyboard scancode, and byte
+255 when all keys count as released: at the start and when the window loses the
+focus. In that mode ESC ] frame;W;H BEL and then W*H bytes, each a color
+36*red+6*green+blue with parts from 0 to 5, fill the window with a picture.
+It ends with CSI ? 9002 l or with the program. Doom runs this way.
 ESC ] image;SKIP;ROWS;/path BEL shows an indexed image at the cursor and
 ESC ] noimage BEL removes the images of the window.
 

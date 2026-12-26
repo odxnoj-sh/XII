@@ -29,115 +29,132 @@ static off_t skip = 0;
 static off_t max = -1;
 static size_t linelen = 1;
 static int big_endian;
+static int vflag;
+
+static int
+width(const struct type *t)
+{
+	static const char digits[][9] = {
+		['d'] = { 0, 4, 6, 9, 11, 14, 16, 18, 20 },
+		['o'] = { 0, 3, 6, 8, 11, 14, 16, 19, 22 },
+		['u'] = { 0, 3, 5, 8, 10, 13, 15, 17, 20 },
+		['x'] = { 0, 2, 4, 6, 8, 10, 12, 14, 16 },
+	};
+
+	return t->format == 'a' || t->format == 'c' ? 3 : digits[t->format][t->len];
+}
 
 static void
 printaddress(off_t addr)
 {
-	char fmt[] = "%07j#";
+	const char *fmt = addr_format == 'x' ? "%06jx" : addr_format == 'd' ? "%07jd" : "%07jo";
 
-	if (addr_format == 'n') {
-		fputc(' ', stdout);
-	} else {
-		fmt[4] = addr_format;
+	if (addr_format != 'n')
 		printf(fmt, (intmax_t)addr);
-	}
 }
 
 static void
-printchunk(const unsigned char *s, unsigned char format, size_t len)
+printchunk(const unsigned char *s, const struct type *t, int pad)
 {
 	unsigned long long res;
-	size_t i;
-	char fmt[] = " %*llu";
-	unsigned char c;
+	size_t i, len = t->len;
+	unsigned char c = *s;
+	int digits = width(t);
 
-	const char *namedict[] = {
+	static const char *namedict[] = {
 		"nul", "soh", "stx", "etx", "eot", "enq", "ack",
 		"bel", "bs",  "ht",  "nl",  "vt",  "ff",  "cr",
 		"so",  "si",  "dle", "dc1", "dc2", "dc3", "dc4",
 		"nak", "syn", "etb", "can", "em",  "sub", "esc",
 		"fs",  "gs",  "rs",  "us",  "sp",
 	};
-	const char *escdict[] = {
+	static const char *escdict[] = {
 		['\0'] = "\\0", ['\a'] = "\\a",
 		['\b'] = "\\b", ['\t'] = "\\t",
 		['\n'] = "\\n", ['\v'] = "\\v",
 		['\f'] = "\\f", ['\r'] = "\\r",
 	};
 
-	switch (format) {
+	printf("%*s ", pad, "");
+	switch (t->format) {
 	case 'a':
-		c = *s & ~128; /* clear high bit as required by standard */
-		if (c < LEN(namedict) || c == 127) {
-			printf(" %3s", (c == 127) ? "del" : namedict[c]);
-		} else {
-			printf(" %3c", c);
-		}
-		break;
+		c &= ~128; /* clear high bit as required by standard */
+		if (c < LEN(namedict) || c == 127)
+			printf("%3s", (c == 127) ? "del" : namedict[c]);
+		else
+			printf("%3c", c);
+		return;
 	case 'c':
-		if (strchr("\a\b\t\n\v\f\r\0", *s)) {
-			printf(" %3s", escdict[*s]);
-		} else if (!isprint(*s)) {
-			printf(" %3o", *s);
-		} else {
-			printf(" %3c", *s);
-		}
+		if (c < LEN(escdict) && escdict[c])
+			printf("%3s", escdict[c]);
+		else
+			printf(c >= ' ' && c < 127 ? "%3c" : "%03o", c);
+		return;
+	}
+	/* Accumulate unsigned: shifting a signed value into bit 63 is UB. */
+	res = 0;
+	for (i = 0; i < len; i++)
+		res = (res << 8) | s[big_endian ? i : len - 1 - i];
+	switch (t->format) {
+	case 'x':
+		printf("%0*llx", digits, res);
+		break;
+	case 'o':
+		printf("%0*llo", digits, res);
+		break;
+	case 'd':
+		if (len < 8 && (res & (1ULL << (8 * len - 1))))
+			res |= ~0ULL << (8 * len);
+		printf("%*lld", digits, (long long)res);
 		break;
 	default:
-		/* Accumulate unsigned: shifting a signed value into bit 63 is UB. */
-		res = 0;
-		for (i = 0; i < len; i++) {
-			size_t j = big_endian ? i : len - 1 - i;
-			res = (res << 8) | s[j];
-		}
-		if (format == 'x') {
-			printf(" %*.*llx", (int)(4 * len - 1), (int)(2 * len), res);
-		} else if (format == 'o') {
-			printf(" %*.*llo", (int)(4 * len - 1), (int)((8 * len + 2) / 3), res);
-		} else if (format == 'd') {
-			if (len < 8 && (res & (1ULL << (8 * len - 1))))
-				res |= ~0ULL << (8 * len);
-			printf(" %*lld", (int)(4 * len - 1), (long long)res);
-		} else {
-			printf(fmt, (int)(4 * len - 1), res);
-		}
+		printf("%*llu", digits, res);
 	}
 }
 
 static void
 printline(const unsigned char *line, size_t len, off_t addr)
 {
-	struct type *t = NULL;
-	size_t i;
+	static unsigned char *old;
+	static int same;
+	struct type *t;
+	unsigned char *full;
+	size_t i, most = 0;
 	int first = 1;
-	unsigned char *tmp;
 
-	if (TAILQ_EMPTY(&head))
-		goto once;
-	TAILQ_FOREACH(t, &head, entry) {
-once:
-		if (first) {
-			printaddress(addr);
-			first = 0;
-		} else {
-			printf("%*c", (addr_format == 'n') ? 1 : 7, ' ');
-		}
-		for (i = 0; i < len; i += MIN(len - i, t ? t->len : 4)) {
-			if (len - i < (t ? t->len : 4)) {
-				tmp = ecalloc(t ? t->len : 4, 1);
-				memcpy(tmp, line + i, len - i);
-				printchunk(tmp, t ? t->format : 'o',
-				           t ? t->len : 4);
-				free(tmp);
-			} else {
-				printchunk(line + i, t ? t->format : 'o',
-				           t ? t->len : 4);
-			}
-		}
-		fputc('\n', stdout);
-		if (TAILQ_EMPTY(&head) || (!len && !first))
-			break;
+	if (!vflag && old && len == linelen && !memcmp(old, line, len)) {
+		if (!same)
+			puts("*");
+		same = 1;
+		return;
 	}
+	same = 0;
+	if (!len) {
+		if (addr_format != 'n') {
+			printaddress(addr);
+			putchar('\n');
+		}
+		return;
+	}
+	if (!old)
+		old = emalloc(linelen);
+	full = ecalloc(linelen, 1);
+	memcpy(full, line, len);
+	if (len == linelen)
+		memcpy(old, line, len);
+	TAILQ_FOREACH(t, &head, entry)
+		most = MAX(most, linelen / t->len * (width(t) + 1));
+	TAILQ_FOREACH(t, &head, entry) {
+		if (first)
+			printaddress(addr);
+		else
+			printf("%*s", addr_format == 'n' ? 0 : addr_format == 'x' ? 6 : 7, "");
+		first = 0;
+		for (i = 0; i < len; i += t->len)
+			printchunk(full + i, t, most / (linelen / t->len) - width(t) - 1);
+		putchar('\n');
+	}
+	free(full);
 }
 
 static int
@@ -213,7 +230,7 @@ addtype(char format, int len)
 static void
 usage(void)
 {
-	eprintf("usage: %s [-bdosvx] [-A addressformat] [-E | -e] [-j skip] "
+	eprintf("usage: %s [-bcdosvx] [-A addressformat] [-E | -e] [-j skip] "
 	        "[-t outputformat] [file ...]\n", argv0);
 }
 
@@ -236,6 +253,9 @@ main(int argc, char *argv[])
 		break;
 	case 'b':
 		addtype('o', 1);
+		break;
+	case 'c':
+		addtype('c', 1);
 		break;
 	case 'd':
 		addtype('u', 2);
@@ -305,7 +325,7 @@ main(int argc, char *argv[])
 		}
 		break;
 	case 'v':
-		/* always set - use uniq(1) to handle duplicate lines */
+		vflag = 1;
 		break;
 	case 'x':
 		addtype('x', 2);
@@ -314,11 +334,12 @@ main(int argc, char *argv[])
 		usage();
 	} ARGEND
 
+	if (TAILQ_EMPTY(&head))
+		addtype('o', 2);
+
 	/* line length is lcm of type lengths and >= 16 by doubling */
 	TAILQ_FOREACH(t, &head, entry)
 		linelen = lcm(linelen, t->len);
-	if (TAILQ_EMPTY(&head))
-		linelen = 16;
 	while (linelen < 16)
 		linelen *= 2;
 
