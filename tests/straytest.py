@@ -11,14 +11,20 @@ STUB = r'''
 #undef main
 static char seen[1<<20];static int seenn;
 static char wire[1<<20];static int wirein,wireout,forks,burst=1;
-static char sent[1<<20],saved[1<<16];static int sentn,savedn,taken;
+static char sent[1<<20],saved[1<<16];static int sentn,savedn,taken,confn,marksn;static char conf[8192],marks[8192];
 long sys(int n,syscall_arg a,syscall_arg b,syscall_arg c){
 	if(n==WRITE&&a==2)return c;
 	if(n==WRITE&&a==101){memcpy(sent+sentn,(char *)b,c);sentn+=c;sent[sentn]=0;return c;}
 	if(n==WRITE&&a==60){memcpy(saved+savedn,(char *)b,c);savedn+=c;return c;}
-	if(n==OPENMODE){assert(c==0600);savedn=0;return 60;}
+	if(n==OPENMODE){
+		if(strstr((char *)a,".strayrc")){confn=0;return 70;}
+		if(strstr((char *)a,".straymarks")){assert(c==0600);marksn=0;return 71;}
+		assert(c==0600);savedn=0;return 60;
+	}
+	if(n==WRITE&&(a==70||a==71)){char *to=a==70?conf:marks;int *n=a==70?&confn:&marksn;memcpy(to+*n,(char *)b,c);to[*n+=c]=0;return c;}
+	if(n==READ&&(a==62||a==63)){int all=a==62?confn:marksn,k=all-taken;if(k>(int)c)k=c;memcpy((char *)b,(a==62?conf:marks)+taken,k);taken+=k;return k;}
 	if(n==RENAME)return 0;
-	if(n==OPEN){taken=0;return !strcmp((char *)a,"/kern/rtc")?50:strstr((char *)a,".straycookies")?61:-1;}
+	if(n==OPEN){taken=0;return !strcmp((char *)a,"/kern/rtc")?50:strstr((char *)a,".straycookies")?61:strstr((char *)a,".strayrc")&&confn?62:strstr((char *)a,".straymarks")&&marksn?63:-1;}
 	if(n==READ&&a==50){if(taken)return 0;taken=20;memcpy((char *)b,"2026-12-25 12:00:00\n",20);return 20;}
 	if(n==READ&&a==61){int k=savedn-taken;if(k>(int)c)k=c;memcpy((char *)b,saved+taken,k);taken+=k;return k;}
 	if(n==WRITE){assert(seenn+c<sizeof(seen));memcpy(seen+seenn,(char *)b,c);seenn+=c;return c;}
@@ -283,6 +289,37 @@ int main(void){
 	assert(!setting("search","https://b.test/?w="));
 	char words2[]="cats";open_address(words2);assert(!strcmp(visits[visit].url,"https://b.test/?w=cats"));
 	assert(setting("search","nonsense")<0&&setting("home","wiby")<0&&setting("colour","https://a.test/")<0&&!setting("search","wiby"));
+	strcpy(conf,"# mine\nsearch = brave\n");confn=strlen(conf);
+	navigate("https://a.test/before",1);
+	navigate("stray://settings",1);text();assert(strstr(seen,"Search engine")&&strstr(seen,"(*) wiby")&&strstr(seen,"(*) light"));
+	int was=visit;
+	navigate("stray://settings?theme=dark&underline=all&pictures=off&cookies=on&search=duckduckgo&home=https%3A%2F%2Fb.test%2F%23x",1);
+	assert(visit==was&&!strcmp(visits[visit].url,"stray://settings")&&dark&&underlined&&textonly&&!nocookies&&!strcmp(engine(),"duckduckgo")&&!strcmp(home,"https://b.test/#x")&&!strcmp(status,"saved"));
+	assert(!strcmp(conf,"# mine\ntheme = dark\nunderline = all\npictures = off\ncookies = on\nsearch = duckduckgo\nhome = https://b.test/#x\n"));
+	assert(!config("/home/test/.strayrc"));
+	navigate("stray://settings?home=a%0Ab&theme=light",1);assert(strstr(conf,"b.test/#x"));
+	navigate("stray://settings?home=nonsense",1);assert(!strncmp(status,"not saved",9)&&!strcmp(home,"https://b.test/#x"));
+	navigate("stray://settings?theme=light&underline=some&pictures=on",1);assert(!dark&&!underlined&&!textonly);
+	navigate("stray://settings?search=brave&home=",1);assert(!strcmp(homepage(),"https://search.brave.com/")&&!strstr(conf,"home"));
+	navigate("stray://settings?search=duckduckgo&home=https%3A%2F%2Fsearch.brave.com%2F",1);assert(!strcmp(homepage(),"https://html.duckduckgo.com/html/")&&!strstr(conf,"home"));
+	navigate("stray://settings?search=wiby&home=https%3A%2F%2Fxii.nya.je%2F",1);assert(!strcmp(homepage(),"https://xii.nya.je/")&&strstr(conf,"home = https://xii.nya.je/\n"));
+	assert(!setting("home","")&&!setting("search","https://b.test/find?w=")&&!strcmp(homepage(),"https://b.test/")&&!setting("search","wiby"));
+	render("text/html","<title>A <b>\"q\"</title><a href=\"stray://settings?home=https://evil.test/\">x</a><a href=/ok>y</a><form action=\"STRAY://settings\"><input type=submit value=z></form>",40);
+	assert(itemcount==2&&!strcmp(pool+items[0].href,"https://site.test/ok")&&forms[0].action<0);
+	render("text/html","<form><input type=radio name=r value=1> one <input type=radio name=r value=2> two",40);
+	click(5,1);assert(items[0].checked&&!items[1].checked);click(12,1);assert(!items[0].checked&&items[1].checked);click(30,1);assert(items[1].checked);
+	free(visits[visit].url);visits[visit].url=duplicate("https://a.test/?a=1&b=2");
+	openmenu(5,5);assert(menu&&menux==5&&menuy==5);draw();
+	sequence((const uchar *)"<34;8;12",8,'M');assert(hover==5);sequence((const uchar *)"<2;8;12",7,'m');
+	assert(!menu&&strstr(status,"added")&&strstr(marks,"https://a.test/?a=1&b=2 "));
+	mark("https://a.test/?a=1&b=2","again");mark("https://c.test/","two <i>");assert(marksn&&!strstr(marks,"again"));
+	navigate("stray://bookmarks",1);text();assert(strstr(seen,"two <i> [remove]")&&!strcmp(pool+items[0].href,"https://a.test/?a=1&b=2"));
+	activate(1);text();assert(!strcmp(visits[visit].url,"stray://bookmarks")&&!strstr(marks,"a.test")&&strstr(marks,"c.test"));
+	width=60;height=24;openmenu(59,23);assert(menux+MENUW==60&&menuy+MENUH==24);
+	key(KEY_UP);assert(hover==COUNT(entries)-1);key('\n');assert(!menu&&!strcmp(visits[visit].url,"stray://settings"));
+	sequence((const uchar *)"<2;3;3",6,'M');assert(menu);sequence((const uchar *)"<2;3;3",6,'m');assert(menu);sequence((const uchar *)"<0;50;20",8,'M');assert(!menu);
+	key('m');key(27);assert(!menu&&!quit);
+	puts("the menu, settings and bookmarks: PASS");
 	puts("browser HTML, CSS, entities, forms, POST, cookies, folds, 4chan lists, links, history, cache, address bar, search engines, partial and malformed input: PASS");
 	return 0;
 }

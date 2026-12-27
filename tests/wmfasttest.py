@@ -20,6 +20,7 @@ uchar _binary_build_unicodefont_start[]={@UNICODE@};
 uchar _binary_build_gallant_start[]={@GALLANT@};
 static struct {const char*path,*data;int size,at;} files[]={{"/tmp/i"},{"/etc/wm.conf"},{"/home/.wmrc"},{"/w"},{"/etc/wm.last"},{"/etc/passwd"},{"/home/cat/.wmrc"}};
 static void file(int i,const char*text){files[i].data=text;files[i].size=text?strlen(text):0;}
+static int forks;
 long sys(int n,syscall_arg a,syscall_arg b,syscall_arg c){
  if(n==WRITE)return (int)c;
  if(n==OPEN||n==STAT){
@@ -27,13 +28,20 @@ long sys(int n,syscall_arg a,syscall_arg b,syscall_arg c){
    if(n==STAT){((struct stat*)b)->type=REG;return 0;}
    files[i].at=0;return 20+i;
   }
-  return -1;
+  return !strcmp((char*)a,"/bin")?40:!strcmp((char*)a,"/usr/local/bin")?41:-1;
  }
  if(n==LSEEK){files[a-20].at=(int)b;return (int)b;}
  if(n==READ&&a>=20){
   int i=a-20,k=files[i].size-files[i].at;if(k>(int)c)k=c;
   memcpy((void*)b,files[i].data+files[i].at,k);files[i].at+=k;return k;
  }
+ if(n==READDIR&&a>=40){
+  static const char *const names[2][6]={{".","sh","[","ls","stray","dls"},{"..","doom","ls","lsblk"}};
+  static int at[2];const char *name=at[a-40]<6?names[a-40][at[a-40]++]:0;
+  if(!name){at[a-40]=0;return 0;}
+  strcpy(((struct dirent60*)b)->name,name);return 1;
+ }
+ if(n==FORK&&a==1){forks++;return 9;}
  return 0;}
 static struct window *openwindow(int i,int x,int y,int w,int h){
  struct window*q=windows+i;discard(q);
@@ -108,18 +116,42 @@ static void choosemenu(int x,int y,int b,int item){
 }
 static void menu_test(void){
  reset();openwindow(0,10,10,200,150);openwindow(1,300,200,200,150);
- openmenu();assert(menucount==7&&!strcmp(menu[0].text,"New")&&!strcmp(menu[6].text,"Lives"));closemenu();
+ openmenu();assert(menucount==8&&!strcmp(menu[0].text,"New")&&!strcmp(menu[OP_RUN].text,"Run"));closemenu();
  choosemenu(600,20,2,OP_HIDE);assert(state==S_PICK&&focus==1);
  click(50,50,2);assert(windows[0].hidden&&!windows[1].hidden&&focus==1&&state==S_IDLE);
- openmenu();assert(menucount==8&&!strcmp(menu[7].text,"sh I"));closemenu();
- choosemenu(600,20,2,7);assert(!windows[0].hidden&&focus==0);
+ openmenu();assert(menucount==9&&!strcmp(menu[8].text,"sh I"));closemenu();
+ choosemenu(600,20,2,8);assert(!windows[0].hidden&&focus==0);
  choosemenu(600,20,2,OP_DELETE);
  at(350,250,2);at(600,20,2);at(600,20,0);assert(windows[1].pid&&state==S_IDLE);
  choosemenu(600,20,2,OP_DELETE);click(350,250,2);assert(!windows[1].pid&&count==1);
  choosemenu(600,20,2,OP_DELETE);click(600,20,2);assert(count==1&&state==S_IDLE);
  bindingaction(&(struct binding){.action=BA_MENU});assert(state==S_MENU);
  keymenu(KEY_DOWN);assert(menuhover==0);keymenu('\n');assert(state==S_NEW);keymenu(27);assert(state==S_IDLE);
+ click(600,H-20,2);assert(state==S_MENU);click(mx,menuy+U(1)+menurow/2,1);assert(state==S_NEW);keymenu(27);
+ click(600,20,2);assert(state==S_MENU);click(100,300,1);assert(state==S_IDLE);
+ menucount=0;menuadd("1 sh",-2);menuopen(S_MENU);click(menux+U(4),menuy+U(4),1);assert(state==S_IDLE);
  puts("menu picks its target window, cancel, hidden entries and keyboard use: PASS");
+}
+static void launcher_test(void){
+ reset();
+ assert(shortcut(BIND('d'))&&state==S_RUN&&launcher.count==6);
+ assert(!strcmp(match(0),"dls")&&!strcmp(match(1),"doom")&&!strcmp(match(5),"stray")&&!match(6));
+ keymenu('l');keymenu('s');
+ assert(!strcmp(match(0),"ls")&&!strcmp(match(1),"lsblk")&&!strcmp(match(2),"dls")&&!match(3));
+ keymenu(KEY_DOWN);keymenu(KEY_DOWN);keymenu(KEY_DOWN);assert(launcher.at==2);
+ keymenu(8);assert(!launcher.at&&!strcmp(launcher.text,"l"));
+ region=0;dirty=1;draw(1);
+ forks=0;keymenu(21);for(const char*c="str a.test";*c;c++)keymenu(*c);
+ keymenu('\n');assert(state==S_IDLE&&forks==1&&count==1&&!strcmp(windows[focus].name,"stray")&&windows[focus].modes==M_STAY);
+ struct window*q=windows+focus;assert(!stay(q)&&!strcmp(q->name,"sh")&&!q->modes&&stay(q)<0);
+ q->modes=M_STAY;for(const char*c="\033[?1000h\033[?5h";*c;c++)output(q,*c);assert(q->modes==(M_MOUSE|M_DARK)&&stay(q)<0);
+ shortcut(BIND('d'));struct rect r=launchpart(1);click(r.x+5,r.y+5,1);assert(state==S_IDLE&&!strcmp(windows[focus].name,"doom"));
+ shortcut(BIND('d'));keymenu(BIND('d'));assert(state==S_IDLE);
+ shortcut(BIND('d'));click(2,2,1);assert(state==S_IDLE&&count==2);
+ shortcut(BIND('d'));for(int i=0;i<300;i++)keymenu('z');assert(!match(0)&&len(launcher.text)==127);dirty=1;draw(1);keymenu('\n');assert(count==3);
+ choosemenu(600,20,2,OP_RUN);assert(state==S_RUN);keymenu(27);assert(state==S_IDLE);
+ assert(shortcut(BIND('b'))&&count==4&&!strcmp(windows[focus].name,"stray"));
+ puts("launcher filters, ranks, takes arguments, mouse and keys, and keeps the text of a short program: PASS");
 }
 static void cursor_test(void){
  reset();mx=200;my=200;state=S_IDLE;
@@ -372,7 +404,7 @@ static void client_test(void){
  assert(q->sizereport==1);
  drained(q,seq,sizeof(seq));
  assert(eq(seq,"\033[8;14;47t"));
- q->mousemode=3;q->rawmode=1;
+ q->modes=M_MOUSE|M_SGR;q->rawmode=1;
  mx=q->x+TEXTX+3*CW;my=q->y+TBAR+U(1)+2*CH;
  buttons=0;state=S_IDLE;
  mouse((struct mouse_event){0,0,1,0});
@@ -421,7 +453,7 @@ int main(void){
  testmode("640x480",0,0,"9",0);
  testmode("640x480",0,0,"17",0);
  optc=0;
- geometry_test();stack_test();menu_test();state_test();select_test();image_test();overlap_test();cursor_test();damage_test();bindings_test();unicode_test();gallant_test();history_test();escape_test();client_test();wallpaper_test();config_test();login_test();
+ geometry_test();stack_test();menu_test();launcher_test();state_test();select_test();image_test();overlap_test();cursor_test();damage_test();bindings_test();unicode_test();gallant_test();history_test();escape_test();client_test();wallpaper_test();config_test();login_test();
  return 0;
 }
 '''

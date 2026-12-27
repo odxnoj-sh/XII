@@ -49,7 +49,7 @@ struct window {
 	struct vtparser parser;
 	struct vtpen pen;
 	struct vt vt;
-	int mousemode,rawmode,sizereport,sizepending;
+	int modes,rawmode,sizereport,sizepending;
 	int traffic,seenfg,settling,savedfg,savedcpu;
 	uint saveat;
 	char keys[KEYQ];
@@ -70,15 +70,16 @@ static int fwdwin=-1,fwdbuttons;
 static int keywin=-1,chord;
 static int dirty=1,running=1,failed;
 static int state;
-enum { S_IDLE,S_MENU,S_TEXTMENU,S_NEW,S_PICK,S_RESIZEBAND,S_MOVEDRAG,S_RESIZEDRAG,S_SELECT,S_SCROLL,S_LOGIN };
-enum { OP_NEW,OP_RESIZE,OP_MOVE,OP_DELETE,OP_HIDE,OP_SAVE,OP_LIVES };
+enum { S_IDLE,S_MENU,S_TEXTMENU,S_NEW,S_PICK,S_RESIZEBAND,S_MOVEDRAG,S_RESIZEDRAG,S_SELECT,S_SCROLL,S_LOGIN,S_RUN };
+enum { OP_NEW,OP_RESIZE,OP_MOVE,OP_DELETE,OP_HIDE,OP_SAVE,OP_LIVES,OP_RUN };
 static int menux,menuy,menuw,menuh,menurow,menucount,menuhover;
 static struct item {char text[24];int window;} *menu;
 static struct rect opstart,rubber;
 static int opwin,opx,opy,opedges,rubberon,rubberstarted,pickop,dragbutton;
 static char *snarf;
 static int snarflen,snarfcap;
-enum {BA_NONE,BA_TERM,BA_CLOSE,BA_HIDE,BA_NEXT,BA_PREV,BA_MENU,BA_UP,BA_DOWN,BA_LEFT,BA_RIGHT,BA_RUP,BA_RDOWN,BA_RLEFT,BA_RRIGHT,BA_LAUNCH,BA_RELOAD,BA_QUIT,BA_SAVE,BA_WAKE};
+enum {BA_NONE,BA_TERM,BA_CLOSE,BA_HIDE,BA_NEXT,BA_PREV,BA_MENU,BA_UP,BA_DOWN,BA_LEFT,BA_RIGHT,BA_RUP,BA_RDOWN,BA_RLEFT,BA_RRIGHT,BA_LAUNCH,BA_RELOAD,BA_QUIT,BA_SAVE,BA_WAKE,BA_RUN};
+enum {M_MOUSE=1,M_SGR=2,M_DARK=4,M_STAY=8};
 struct settings {
 	int w,h,scale,termscale,termfont,uifont,wallpaper,plain,wallmode,scrollback,autosave,ownframe,ownactive;
 	const char *wallpath,*startup;
@@ -97,14 +98,15 @@ static const struct settings defaults={
 	.bind={
 		[KEY_WM_BIND_BASE+36]={BA_TERM,0},[BIND('r')]={BA_RELOAD,0},[BIND('q')]={BA_CLOSE,0},[BIND('m')]={BA_HIDE,0},
 		[BIND('j')]={BA_NEXT,0},[BIND('k')]={BA_PREV,0},[SHIFTED('q')]={BA_QUIT,0},
-		[BIND('c')]={BA_SAVE,0},[BIND('z')]={BA_WAKE,0},
+		[BIND('c')]={BA_SAVE,0},[BIND('z')]={BA_WAKE,0},[BIND('d')]={BA_RUN,0},[BIND('b')]={BA_LAUNCH,"/bin/stray"},
 		[BIND('h')]={BA_LEFT,0},[BIND('l')]={BA_RIGHT,0},[BIND('u')]={BA_UP,0},[BIND('s')]={BA_DOWN,0},
 		[SHIFTED('h')]={BA_RLEFT,0},[SHIFTED('l')]={BA_RRIGHT,0},[SHIFTED('u')]={BA_RUP,0},[SHIFTED('s')]={BA_RDOWN,0},
 	}
 };
 static struct settings conf;
 static struct fbpalette palette;
-static int reloadpending,plainlook,borrowed;
+static int reloadpending,plainlook,borrowed,ink=BLACK,ground=WHITE;
+static struct {char text[128];struct command {char name[61];} *names;int count,cap,at;} launcher;
 static struct {int field,entered;char text[2][128];const char *why;struct account who;} login;
 static struct vtcell *line(struct window*q,int row){return q->lines+(row%q->depth)*q->span;}
 static int oldest(struct window*q){return q->firstrow;}
@@ -155,9 +157,9 @@ static int textw(const char *s){return len(s)*U(ui.cw);}
 static void termcell(int x,int y,struct vtcell e,int selected){
 	uint cp=e.cp?e.cp:' ';
 	int a=e.attr,bright=a&VT_BG&&a&VT_BOLD&&e.fg<8?8:0;
-	int color=a&VT_FG?shade[e.fg+bright]:BLACK,paper=a&VT_BG?shade[e.bg]:WHITE;
+	int color=a&VT_FG?shade[e.fg+bright]:ink,paper=a&VT_BG?shade[e.bg]:ground;
 	if(!!(a&VT_INVERSE)!=selected){int swap=color;color=paper;paper=swap;}
-	if(paper!=WHITE)fill(x,y,CW,CH,paper);
+	if(paper!=ground)fill(x,y,CW,CH,paper);
 	if(a&VT_UNDER)fill(x,y+TS(term.ch-2),CW,termscale,color);
 	if(cp<128){
 		glyph(&term,x,y,cp,color,termscale);
@@ -306,7 +308,8 @@ static void frame(int i){
 	bevel(x+FRAME-U(1),y+FRAME-U(1),w-2*FRAME+U(2),h-2*FRAME+U(2),BORDER,BORDER);
 	raised(x+FRAME,y+FRAME,w-2*FRAME,TITLE,active?ACTIVE:FACE);
 	fill(x+FRAME,y+TBAR-U(1),w-2*FRAME,U(1),BORDER);
-	fill(x+FRAME,y+TBAR,w-2*FRAME,h-TBAR-FRAME,WHITE);
+	ink=q->modes&M_DARK?WHITE:BLACK;ground=ink==BLACK?WHITE:BLACK;
+	fill(x+FRAME,y+TBAR,w-2*FRAME,h-TBAR-FRAME,ground);
 	char label[64];title(label,i);
 	label[clamp((w-2*FRAME-U(4))/U(ui.cw),0,(int)sizeof(label)-1)]=0;
 	text(x+(w-textw(label))/2,y+FRAME+U(2),label,active?WHITE:BLACK);
@@ -321,10 +324,10 @@ static void frame(int i){
 		for(int part=0;part<n;part++,k++){
 			if(k<q->first||k>=q->first+nr)continue;
 			int py=y+TBAR+U(1)+(k-q->first)*CH;
+			for(int j=0;!part&&j<q->imagecount;j++)if(q->images[j].row==row)drawimage(q,q->images+j,py);
 			for(int j=0,at=part*c;j<c&&at<len;j++,at++)termcell(x+TEXTX+j*CW,py,line(q,row)[at],selectedcell(q,row,at));
 			if(active&&row==q->row&&q->col/c==part)
-				fill(x+TEXTX+q->col%c*CW,py+TS(term.ch-2),TS(term.w),TS(1),BLACK);
-			for(int j=0;!part&&j<q->imagecount;j++)if(q->images[j].row==row)drawimage(q,q->images+j,py);
+				fill(x+TEXTX+q->col%c*CW,py+TS(term.ch-2),TS(term.w),TS(1),ink);
 		}
 	}
 }
@@ -686,11 +689,12 @@ static void menuopen(int next){
 	menuy=clamp(my,0,H>menuh?H-menuh:0);
 	menuhover=-1;
 	state=next;dirty=1;
+	dragbutton=0;opx=mx;opy=my;
 }
 static void openmenu(void){
-	static const char *const ops[]={"New","Resize","Move","Delete","Hide","Save","Lives"};
+	static const char *const ops[]={"New","Resize","Move","Delete","Hide","Save","Lives","Run"};
 	menucount=0;
-	for(int i=0;i<7;i++)menuadd(ops[i],-1);
+	for(int i=0;i<8;i++)menuadd(ops[i],-1);
 	for(int z=count-1;z>=0&&(menucount+1)*U(ui.ch+4)+U(2)<=H;z--){
 		int i=order[z];if(!windows[i].hidden||windows[i].pid<=0)continue;
 		char label[64];title(label,i);menuadd(label,i);
@@ -712,27 +716,39 @@ static struct rect loginpart(int i){
 	w=U(ui.cw*11);
 	return (struct rect){i==2?x+(W-2*x)-gap-w:x+gap,y,w,tall};
 }
+static void panel(struct rect b,const char *name){
+	raised(b.x,b.y,b.w,b.h,FACE);
+	outline(b.x-1,b.y-1,b.w+2,b.h+2,BORDER);
+	fill(b.x+U(2),b.y+U(2),b.w-U(4),TITLE-U(2),ACTIVE);
+	text(b.x+(b.w-textw(name))/2,b.y+U(3),name,WHITE);
+}
+static void entry(struct rect r,const char *s,int secret,int active){
+	char shown[128];int from=0,at=0,room=(r.w-U(8))/U(ui.cw)-1;
+	fill(r.x,r.y,r.w,r.h,WHITE);bevel(r.x,r.y,r.w,r.h,DARK,LIGHT);
+	if(len(s)>room)from=len(s)-room;
+	for(;s[from+at];at++)shown[at]=secret?'*':s[from+at];
+	shown[at]=0;
+	text(r.x+U(4),r.y+U(4),shown,BLACK);
+	if(active)fill(r.x+U(4)+textw(shown),r.y+U(3),U(2),r.h-U(6),BLACK);
+}
+static void typeinto(char *s,int cap,int k){
+	int n=len(s);
+	if((k==8||k==127)&&n)s[n-1]=0;
+	else if(k==21)s[0]=0;
+	else if(k>=32&&k<127&&n<cap-1){s[n]=k;s[n+1]=0;}
+}
 static void loginbox(void){
 	static const char *const labels[]={"Name","Password","Log in","Shut down"};
 	struct rect b=loginpart(-1);
 	char host[65];
 	int n=S(HOSTNAME,host,sizeof(host),0);
 	if(n<0)host[0]=0;
-	raised(b.x,b.y,b.w,b.h,FACE);
-	outline(b.x-1,b.y-1,b.w+2,b.h+2,BORDER);
-	fill(b.x+U(2),b.y+U(2),b.w-U(4),TITLE-U(2),ACTIVE);
-	text(b.x+(b.w-textw(host))/2,b.y+U(3),host,WHITE);
+	panel(b,host);
 	for(int i=0;i<4;i++){
 		struct rect r=loginpart(i);
 		if(i>1){raised(r.x,r.y,r.w,r.h,FACE);text(r.x+(r.w-textw(labels[i]))/2,r.y+U(4),labels[i],BLACK);continue;}
-		char shown[128];int from=0,at=0,room=(r.w-U(8))/U(ui.cw)-1;
 		text(b.x+U(8),r.y+U(4),labels[i],BLACK);
-		fill(r.x,r.y,r.w,r.h,WHITE);bevel(r.x,r.y,r.w,r.h,DARK,LIGHT);
-		if(len(login.text[i])>room)from=len(login.text[i])-room;
-		for(;login.text[i][from+at];at++)shown[at]=i?'*':login.text[i][from+at];
-		shown[at]=0;
-		text(r.x+U(4),r.y+U(4),shown,BLACK);
-		if(login.field==i)fill(r.x+U(4)+textw(shown),r.y+U(3),U(2),r.h-U(6),BLACK);
+		entry(r,login.text[i],i,login.field==i);
 	}
 	if(login.why){struct rect r=loginpart(1);text(b.x+U(8),r.y+r.h+U(12),login.why,BLACK);}
 }
@@ -745,13 +761,10 @@ static void loginenter(void){
 	login.why="Wrong name or password";
 }
 static void loginkey(int k){
-	char *s=login.text[login.field];int n=len(s);
 	login.why=0;dirty=1;
 	if(k=='\t'||k==KEY_UP||k==KEY_DOWN)login.field^=1;
 	else if(k=='\n'||k=='\r'){if(!login.text[0][0])login.field=0;else if(login.field)loginenter();else login.field=1;}
-	else if((k==8||k==127)&&n)s[n-1]=0;
-	else if(k==21)s[0]=0;
-	else if(k>=32&&k<127&&n<(int)sizeof(login.text[0])-1){s[n]=k;s[n+1]=0;}
+	else typeinto(login.text[login.field],sizeof(login.text[0]),k);
 }
 static void loginclick(void){
 	for(int i=0;i<4;i++){
@@ -772,8 +785,67 @@ static int session(void){
 	put(2,"wm: cannot start the session\n");
 	return 1;
 }
+static void commands(const char *dir){
+	struct dirent60 d;int f=open(dir,RD);
+	while(f>=0&&readdir(f,&d)>0){
+		int i=launcher.count,order=1;
+		if(d.name[0]=='.'||d.name[0]=='[')continue;
+		if(i==launcher.cap){
+			void *more=realloc(launcher.names,(i+128)*sizeof(*launcher.names));
+			if(!more)break;
+			launcher.names=more;launcher.cap+=128;
+		}
+		for(;i;i--){
+			const char *a=launcher.names[i-1].name,*b=d.name;
+			while(*a&&*a==*b)a++,b++;
+			if((order=*b-*a)>=0)break;
+		}
+		if(!order)continue;
+		for(int k=launcher.count++;k>i;k--)launcher.names[k]=launcher.names[k-1];
+		copystr(launcher.names[i].name,sizeof(d.name),d.name);
+	}
+	if(f>=0)close(f);
+}
+static void openlauncher(void){
+	launcher.count=launcher.at=0;launcher.text[0]=0;
+	commands("/bin");commands("/usr/local/bin");
+	state=S_RUN;dirty=1;
+}
+static const char *match(int k){
+	const char *word=launcher.text;int n=0;
+	while(*word==' ')word++;
+	while(word[n]&&word[n]!=' ')n++;
+	for(int rank=0;rank<3;rank++)for(int i=0;i<launcher.count;i++){
+		const char *s=launcher.names[i].name;int at=0,same=0;
+		for(;s[at];at++){
+			for(same=0;same<n&&s[at+same]==word[same];)same++;
+			if(same==n)break;
+		}
+		if(same==n&&rank==(at?2:s[n]?1:0)&&!k--)return s;
+	}
+	return 0;
+}
+static struct rect launchpart(int row){
+	int gap=U(8),tall=U(ui.ch+8),line=U(ui.ch+4),top=TITLE+2*gap+tall,rows=clamp((H-top-gap)/line,1,10);
+	int w=clamp(U(ui.cw*36),0,W),h=top+rows*line+gap,x=(W-w)/2,y=(H-h)/2;
+	if(row==-2)return (struct rect){x,y,w,h};
+	if(row==-1)return (struct rect){x+gap,y+TITLE+gap,w-2*gap,tall};
+	return (struct rect){x+gap,y+top+row*line,w-2*gap,row<rows?line:0};
+}
+static void launchbox(void){
+	struct rect r=launchpart(0);const char *name;int rows=0;
+	while(launchpart(rows).h)rows++;
+	panel(launchpart(-2),"Run");
+	entry(launchpart(-1),launcher.text,0,1);
+	for(int i=0,first=launcher.at-launcher.at%rows;i<rows&&(name=match(first+i));i++,r.y+=r.h){
+		int on=first+i==launcher.at;
+		if(on)fill(r.x,r.y,r.w,r.h,ACTIVE);
+		text(r.x+U(4),r.y+U(2),name,on?WHITE:BLACK);
+	}
+}
 static void overlay(void){
 	if(state==S_LOGIN)loginbox();
+	if(state==S_RUN)launchbox();
 	if(state==S_MENU||state==S_TEXTMENU){
 		raised(menux,menuy,menuw,menuh,FACE);
 		outline(menux-1,menuy-1,menuw+2,menuh+2,BORDER);
@@ -831,7 +903,7 @@ static int makeroom(void){
 	void *w=realloc(windows,n*sizeof(*windows));if(w)windows=w;
 	void *o=realloc(order,n*sizeof(*order));if(o)order=o;
 	void *f=realloc(polled,(n+2)*sizeof(*polled));if(f)polled=f;
-	void *m=realloc(menu,(n+7)*sizeof(*menu));if(m)menu=m;
+	void *m=realloc(menu,(n+8)*sizeof(*menu));if(m)menu=m;
 	if(!w||!o||!f||!m)return -1;
 	for(;capacity<n;capacity++)windows[capacity]=(struct window){.tty=-1};
 	return 0;
@@ -898,15 +970,17 @@ static void place(struct window *q,struct rect r){
 	selectwin(q-windows);
 	notice=0;
 }
-static int newterm(struct rect r,const char *program){
-	char *args[]={program?(char*)program:"sh",program?0:"-i",0};
+static int newterm(struct rect r,const char *program,char *command){
+	char *args[]={program?(char*)program:"sh",command?"-c":program?0:"-i",command,0};
 	struct window *q=slot();
 	if(!q)return -1;
 	if(storage(q)<0){discard(q);return failterm("wm: no memory for a window");}
 	if(start(q,program?program:"/bin/sh",args)<0){discard(q);return -1;}
-	const char *base=program?program:"sh";
-	for(const char *c=base;*c;c++)if(*c=='/')base=c+1;
+	const char *base=program?program:command?command+5:"sh";
+	for(const char *c=base;*c&&*c!=' ';c++)if(*c=='/')base=c+1;
 	copystr(q->name,sizeof(q->name),base);
+	for(char *c=q->name;*c;c++)if(*c==' ')*c=0;
+	if(command)q->modes=M_STAY;
 	place(q,r);
 	return 0;
 }
@@ -987,11 +1061,13 @@ static void termcsi(struct window*q){
 	if(p->private){
 		if(f=='h'||f=='l'){
 			int on=f=='h';
+			if(on)q->modes&=~M_STAY;
 			for(int i=0;i<p->n;i++){
 				int v=p->param[i];
 				if(v==47||v==1047||v==1049)q->selected=0;
-				else if(v==1000)q->mousemode=on?(q->mousemode|1):(q->mousemode&~1);
-				else if(v==1006)q->mousemode=on?(q->mousemode|2):(q->mousemode&~2);
+				else if(v==1000)q->modes=on?q->modes|M_MOUSE:q->modes&~M_MOUSE;
+				else if(v==1006)q->modes=on?q->modes|M_SGR:q->modes&~M_SGR;
+				else if(v==5)q->modes=on?q->modes|M_DARK:q->modes&~M_DARK;
 				else if(v==9001)q->rawmode=on;
 				else if(v==9002)setkeymode(q,on);
 			}
@@ -1161,7 +1237,7 @@ static void sendmouse(struct window*q,int code,int release){
 	int x,y;mousecell(q,&x,&y);
 	char b[48];int n=0;
 	b[n++]='\033';b[n++]='[';
-	if(q->mousemode&2){
+	if(q->modes&M_SGR){
 		b[n++]='<';n+=fmtint(b+n,code);b[n++]=';';n+=fmtint(b+n,x+1);b[n++]=';';n+=fmtint(b+n,y+1);
 		b[n++]=release?'m':'M';
 	}else{
@@ -1346,6 +1422,18 @@ static void retire(int i,int terminate){
 	if(focus==i)nextfocus();
 	dirty=1;
 }
+static int stay(struct window *q){
+	char *args[]={"sh","-i",0};int rc;
+	if(!(q->modes&M_STAY))return -1;
+	q->modes&=~M_STAY;
+	S(JOBCTL,JOB_CLOSE,q->pid,0);wait(q->pid,&rc);
+	savewait();forget(q->pid);close(q->tty);
+	q->pid=0;q->tty=-1;q->savedfg=0;q->khead=q->ktail;q->paste=-1;
+	if(start(q,"/bin/sh",args)<0)return -1;
+	copystr(q->name,sizeof(q->name),"sh");
+	send_size(q);
+	return 0;
+}
 static void hidewin(int i){
 	if(i<0||i>=capacity||!windows[i].pid)return;
 	windows[i].hidden=1;
@@ -1474,10 +1562,39 @@ static void cancelop(void){
 	if(state==S_MOVEDRAG||state==S_RESIZEDRAG)setgeometry(windows+opwin,opstart);
 	rubberon=0;state=S_IDLE;dirty=1;
 }
+static void launch(void){
+	const char *name=match(launcher.at);
+	char command[200]="exec ",*s=launcher.text,*rest;int n=5;struct rect r;
+	while(*s==' ')s++;
+	for(rest=s;*rest&&*rest!=' ';)rest++;
+	if(name){acc_put(command,&n,name);s=rest;}
+	acc_put(command,&n,s);command[n]=0;
+	state=S_IDLE;dirty=1;
+	if(n==5)return;
+	cascaderect(&r);newterm(r,0,command);
+}
+static void launchkey(int k){
+	dirty=1;
+	if(k==27||conf.bind[k].action==BA_RUN)state=S_IDLE;
+	else if(k=='\n'||k=='\r')launch();
+	else if(k==KEY_UP)launcher.at-=launcher.at>0;
+	else if(k==KEY_DOWN)launcher.at+=!!match(launcher.at+1);
+	else{typeinto(launcher.text,sizeof(launcher.text),k);launcher.at=0;}
+}
+static void launchmouse(int pressed,int moved){
+	struct rect b=launchpart(-2),r;int rows=0,over=-1;
+	for(;(r=launchpart(rows)).h;rows++)if(mx>=r.x&&mx<r.x+r.w&&my>=r.y&&my<r.y+r.h)over=rows;
+	if(over>=0)over+=launcher.at-launcher.at%rows;
+	if(moved&&over>=0&&over!=launcher.at&&match(over)){launcher.at=over;dirty=1;}
+	if(!pressed)return;
+	if(over>=0&&match(over)){launcher.at=over;launch();}
+	else if(mx<b.x||mx>=b.x+b.w||my<b.y||my>=b.y+b.h){state=S_IDLE;dirty=1;}
+}
 static void menuaction(int item){
 	if(menu[item].window<-1)wakelife(-1-menu[item].window);
 	else if(item<=OP_NEW){state=S_NEW;rubberstarted=rubberon=0;}
 	else if(item==OP_LIVES)openlives();
+	else if(item==OP_RUN)openlauncher();
 	else if(item<=OP_SAVE){state=S_PICK;pickop=item;opwin=-1;}
 	else restorewin(menu[item].window);
 }
@@ -1516,7 +1633,7 @@ static void sweep(int pressed,int now,int moved){
 	int next=state,valid=rubber.w>=minw()&&rubber.h>=minh();
 	state=S_IDLE;rubberon=0;dirty=1;
 	if(!valid)return;
-	if(next==S_NEW)newterm(rubber,0);
+	if(next==S_NEW)newterm(rubber,0,0);
 	else{setgeometry(windows+opwin,rubber);selectwin(opwin);}
 }
 static void pick(int pressed,int released){
@@ -1550,7 +1667,7 @@ static void presswindow(int i,int pressed){
 		else if(pressed&2)menupress(2,S_MENU,0);
 		return;
 	}
-	if((q->mousemode&1)&&x>=TEXTX){
+	if((q->modes&M_MOUSE)&&x>=TEXTX){
 		selectwin(i);
 		fwdwin=i;fwdbuttons|=pressed;
 		if(pressed&1)sendmouse(q,0,0);
@@ -1596,10 +1713,14 @@ static void mouse(struct mouse_event e){
 	struct window*q=windows+opwin;
 	switch(state){
 	case S_LOGIN:if(pressed)loginclick();break;
+	case S_RUN:
+		for(int k=0;k<steps;k++)launchkey(e.wheel>0?KEY_UP:KEY_DOWN);
+		launchmouse(pressed,moved);
+		break;
 	case S_IDLE:{
 		int i=hitwindow();
 		if(steps&&i>=0){
-			if((windows[i].mousemode&1)&&my>=windows[i].y+TBAR)for(int k=0;k<steps;k++)sendmouse(windows+i,wheel,0);
+			if((windows[i].modes&M_MOUSE)&&my>=windows[i].y+TBAR)for(int k=0;k<steps;k++)sendmouse(windows+i,wheel,0);
 			else scrollto(windows+i,windows[i].scroll+e.wheel*3);
 		}
 		if(!pressed)break;
@@ -1614,7 +1735,9 @@ static void mouse(struct mouse_event e){
 			int hover=inside?(my-menuy-U(1))/menurow:-1;
 			if(hover!=menuhover){menuhover=hover;expose(menux,menuy,menuw,menuh);}
 		}
-		if(released&dragbutton)choose();
+		if(!(released&dragbutton))break;
+		if(mx==opx&&my==opy)opx=-1,dragbutton=0;
+		else choose();
 		break;
 	case S_NEW:case S_RESIZEBAND:sweep(pressed,now,moved);break;
 	case S_PICK:pick(pressed,released);break;
@@ -1650,6 +1773,7 @@ static void keyboard(int kb){
 }
 static void keymenu(int k){
 	if(state==S_LOGIN){loginkey(k);return;}
+	if(state==S_RUN){launchkey(k);return;}
 	if(state==S_MENU||state==S_TEXTMENU){
 		if(k==KEY_UP||k==KEY_DOWN){
 			menuhover=menuhover<0?(k==KEY_DOWN?0:menucount-1):(menuhover+(k==KEY_DOWN?1:menucount-1))%menucount;
@@ -1668,7 +1792,7 @@ static void nudge(int dir,int resize){
 }
 static void bindingaction(struct binding *b){
 	switch(b->action){
-	case BA_TERM:case BA_LAUNCH:{struct rect r;cascaderect(&r);newterm(r,b->program);break;}
+	case BA_TERM:case BA_LAUNCH:{struct rect r;cascaderect(&r);newterm(r,b->program,0);break;}
 	case BA_CLOSE:retire(focus,1);break;
 	case BA_HIDE:hidewin(focus);break;
 	case BA_NEXT:cycle(1);break;
@@ -1680,6 +1804,7 @@ static void bindingaction(struct binding *b){
 	case BA_QUIT:running=0;break;
 	case BA_SAVE:keep(focus);break;
 	case BA_WAKE:wakelife(0);break;
+	case BA_RUN:openlauncher();break;
 	}
 }
 static int shortcut(uchar k){
@@ -1702,7 +1827,7 @@ static int keycode(const char *s,int shifted){
 static int actioncode(const char *s){
 	if(eq(s,"reload"))return BA_RELOAD;if(eq(s,"quit"))return BA_QUIT;if(eq(s,"none"))return BA_NONE;
 	if(eq(s,"terminal")||eq(s,"new"))return BA_TERM;if(eq(s,"close")||eq(s,"delete"))return BA_CLOSE;if(eq(s,"hide")||eq(s,"minimize"))return BA_HIDE;
-	if(eq(s,"menu"))return BA_MENU;if(eq(s,"save"))return BA_SAVE;if(eq(s,"wake"))return BA_WAKE;
+	if(eq(s,"menu"))return BA_MENU;if(eq(s,"save"))return BA_SAVE;if(eq(s,"wake"))return BA_WAKE;if(eq(s,"launcher"))return BA_RUN;
 	if(eq(s,"focus-next"))return BA_NEXT;if(eq(s,"focus-prev"))return BA_PREV;
 	if(eq(s,"move-up"))return BA_UP;if(eq(s,"move-down"))return BA_DOWN;if(eq(s,"move-left"))return BA_LEFT;if(eq(s,"move-right"))return BA_RIGHT;
 	if(eq(s,"resize-up"))return BA_RUP;if(eq(s,"resize-down"))return BA_RDOWN;if(eq(s,"resize-left"))return BA_RLEFT;if(eq(s,"resize-right"))return BA_RRIGHT;
@@ -1897,7 +2022,7 @@ int main(int ac,char**av){
 	if(why)return fail(fb,why);
 	if(!greet&&!wakeall()){
 		struct rect r;cascaderect(&r);
-		if(newterm(r,conf.startup)<0)return fail(fb,"terminal unavailable");
+		if(newterm(r,conf.startup,0)<0)return fail(fb,"terminal unavailable");
 	}
 	while(running){
 		for(int batch=0;batch<4&&S(READY,ms,RD,0)>0;batch++){
@@ -1932,7 +2057,7 @@ int main(int ac,char**av){
 			if(q->keymode&&S(TTYGETPGRP,q->tty,0,0)!=q->owner)setkeymode(q,0);
 			if(S(READY,q->tty,RD,0)<=0)continue;
 			char buf[4096];int n=read(q->tty,buf,sizeof(buf));
-			if(n<=0){retire(i,1);continue;}
+			if(n<=0){if(stay(q)<0)retire(i,1);continue;}
 			for(int j=0;j<n;){
 				int part=clamp(q->frameleft,0,n-j);
 				if(!part){output(q,buf[j++]);q->changed|=!q->frame;continue;}

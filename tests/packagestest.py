@@ -63,12 +63,12 @@ class Guest:
     def command(self,line,timeout=60):
         self.write(line+'\n')
         return self.until(timeout).decode('utf-8','replace').replace('\r','')
-    def shot(self,name):
+    def qmp(self,command,**arguments):
         with socket.socket(socket.AF_UNIX) as s:
             s.connect(str(self.path))
             f=s.makefile('rwb',buffering=0)
             f.readline()
-            for request in ({'execute':'qmp_capabilities'},{'execute':'screendump','arguments':{'filename':f'{self.shots}/{name}.ppm'}}):
+            for request in ({'execute':'qmp_capabilities'},{'execute':command,'arguments':arguments}):
                 f.write(json.dumps(request).encode()+b'\n')
                 while b'return' not in (reply:=f.readline()):
                     if b'error' in reply:raise RuntimeError(reply)
@@ -91,7 +91,9 @@ def check(guest,name,entry):
         for step in inputs:
             seen+=guest.quiet(1.5)
             if step=='!':
-                if guest.shots:guest.shot(name)
+                if guest.shots:guest.qmp('screendump',filename=f'{guest.shots}/{name}.ppm')
+            elif step.startswith('key '):
+                guest.qmp('send-key',keys=[{'type':'qcode','data':step[4:]}],**{'hold-time':100})
             else:
                 guest.write(bytes([ord(step[1])&31]) if re.fullmatch(r'\^.',step) else KEYS.get(step,step))
         try:

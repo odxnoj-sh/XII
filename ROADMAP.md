@@ -10,6 +10,7 @@
 - [done] Copy and paste of any size
 - [done] Wallpapers of any size, `img2ppm` included
 - [done] Config files of any size
+- [done] `Super+D` opens a launcher for every installed program
 
 ## 2. One copy of everything
 
@@ -33,12 +34,15 @@ No JavaScript, now or later.
 - [done] POST forms
 - [done] Cookies. yummy
 - [done] GitHub and 4chan load and can be used, without JavaScript
+- [done] A right-click menu, bookmarks, dark mode and a settings page
+- [done] The home page follows the search engine
 
 ## 5. Programs
 
 - [done] `apex` and `ed` open files of any size
 - [done] `cpkg` downloads six packages at a time and takes several names
 - [done] `git`, `curl`, `vim`, `bash`, `rsync` and Python are packages
+- [done] Quake, a NES and a Game Boy as packages, with sound
 - [done] `upgrade-xii` moves an installed system to a newer version
 
 ## 6. USB disks

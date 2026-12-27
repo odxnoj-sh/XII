@@ -1,16 +1,13 @@
 #include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
-#include <time.h>
-#include <unistd.h>
 #include "deh_str.h"
 #include "i_sound.h"
 #include "w_wad.h"
 #include "z_zone.h"
+#include "../screen/screen.h"
 
-#define RATE 48000
-#define AHEAD (RATE / 15)
+#define RATE SOUND_RATE
 #define CHANNELS 16
 
 static struct channel {
@@ -20,15 +17,7 @@ static struct channel {
 	int lump;
 } channels[CHANNELS];
 
-static int out = -1, prefix;
-static long long written;
-
-static long long played(void)
-{
-	struct timespec t;
-	clock_gettime(CLOCK_MONOTONIC, &t);
-	return t.tv_sec * (long long)RATE + t.tv_nsec * (long long)RATE / 1000000000;
-}
+static int prefix;
 
 void opl_mix(int *, int);
 music_module_t DG_music_module;
@@ -37,10 +26,10 @@ static boolean start(boolean use_prefix)
 {
 	DG_music_module = music_opl_module;
 	prefix = use_prefix;
-	out = open("/dev/audio", O_WRONLY | O_NONBLOCK);
-	if (out < 0)
-		fprintf(stderr, "doom: /dev/audio: %s\n", strerror(errno));
-	return out >= 0;
+	if (sound_open())
+		return true;
+	fprintf(stderr, "doom: /dev/audio: %s\n", strerror(errno));
+	return false;
 }
 
 static void stop_channel(int i)
@@ -52,7 +41,6 @@ static void stop_channel(int i)
 
 static void shutdown_sound(void)
 {
-	close(out);
 }
 
 static int lump(sfxinfo_t *sfx)
@@ -101,11 +89,8 @@ static void update(void)
 {
 	static short buffer[1024][2];
 	static int mix[1024][2];
-	long long now = played();
-	if (written < now)
-		written = now;
-	while (written < now + AHEAD) {
-		int n = now + AHEAD - written;
+	int n;
+	while ((n = sound_room()) > 0) {
 		if (n > 1024)
 			n = 1024;
 		memset(mix, 0, sizeof(mix));
@@ -128,10 +113,7 @@ static void update(void)
 			buffer[k][0] = left > 32767 ? 32767 : left < -32768 ? -32768 : left;
 			buffer[k][1] = right > 32767 ? 32767 : right < -32768 ? -32768 : right;
 		}
-		int done = write(out, buffer, n * 4);
-		if (done <= 0)
-			return;
-		written += done / 4;
+		sound_write(buffer, n);
 	}
 }
 

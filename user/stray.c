@@ -15,6 +15,8 @@
 #define FIRSTVIEW 8192
 #define BOARDS "https://a.4cdn.org/boards.json"
 #define JOBS 6
+#define OWN "stray://"
+#define COUNT(a) (sizeof(a)/sizeof(*(a)))
 #define CACHEBYTES (32*1024*1024)
 
 enum { BOLD=1, UNDER=2, PRE=4, HIDE=8, CENTER=16, RIGHT=32, FLEX=64, COLUMN=128, BARE=256, TIGHT=512 };
@@ -70,6 +72,13 @@ static struct job jobs[JOBS],*job=jobs;
 static int nextsheet,restore,refreshes,landed,dumping,dirty=1,stale,slid,typed,posts;
 static uint drawn[500],pictured;
 static uint stalesince;
+static int dark,underlined,textonly,nocookies,menu,menux,menuy,hover;
+static const struct {const char *key,*title,*values[2];int *on;} switches[]={
+	{"theme","Colours",{"light","dark"},&dark},
+	{"underline","Underline links",{"some","all"},&underlined},
+	{"pictures","Pictures",{"on","off"},&textonly},
+	{"cookies","Cookies",{"on","off"},&nocookies}
+};
 
 static int lower(int c){return c>='A'&&c<='Z'?c+32:c;}
 static int blankchar(int c){return c==' '||c=='\n'||c=='\t'||c=='\r'||c=='\f';}
@@ -222,7 +231,7 @@ static void flushword(void){
 }
 static void letter(uint c){
 	if(wordlen==256)flushword();
-	word[wordlen++]=(struct cell){c,item+1,attr&(BOLD|UNDER)};
+	word[wordlen++]=(struct cell){c,item+1,(attr&(BOLD|UNDER))|(underlined&&item>=0&&items[item].kind==K_LINK?UNDER:0)};
 }
 static void literal(const char *s){while(*s)letter((uchar)*s++);}
 static void character(uint c){
@@ -294,7 +303,8 @@ static int resolve(const char *ref,char *d,int cap){
 	}
 	while(n>=3&&clean[n-1]=='0'&&clean[n-2]=='2'&&clean[n-3]=='%')n-=3;
 	clean[n]=0;
-	return httpredirect(d,cap,base,clean);
+	if(begins(base,len(base),OWN))return copystr(d,cap,clean);
+	return httpredirect(d,cap,base,clean)<0||begins(d,len(d),OWN)?-1:0;
 }
 static int link(const char *ref){return ref[0]=='#'?keep(ref,len(ref)):resolve(ref,joined,sizeof(joined))<0?-1:keep(joined,len(joined));}
 
@@ -1301,10 +1311,10 @@ static void setcookie(char *s,const char *url){
 	}
 	if(*c.name&&(https||!c.secure))remember(&c);
 }
-static int jar(char *path,int cap){char *home=getenv("HOME");return home&&!join(path,cap,home,".straycookies");}
+static int own(char *path,int cap,const char *name){char *dir=getenv("HOME");return dir&&!join(path,cap,dir,name);}
 static void savecookies(void){
 	char path[192];struct text t={0};
-	if(!jar(path,sizeof(path)))return;
+	if(!own(path,sizeof(path),".straycookies"))return;
 	add(&t,"",0);
 	for(int i=0;i<cookiecount;i++){
 		struct cookie *c=cookies+i;char v[16];
@@ -1317,7 +1327,7 @@ static void savecookies(void){
 	free(t.s);
 }
 static void loadcookies(void){
-	char path[192],*s=jar(path,sizeof(path))?readfile(path,0):0,*at=s;
+	char path[192],*s=own(path,sizeof(path),".straycookies")?readfile(path,0):0,*at=s;
 	while(at&&*at){
 		char *l=piece(&at,'\n'),*host=piece(&l,'\t'),*flags=piece(&l,'\t');int expires=integer(piece(&l,'\t'));
 		struct cookie c={.host=host,.expires=expires};
@@ -1330,7 +1340,7 @@ static void loadcookies(void){
 static void addcookies(struct text *t,struct job *j){
 	char host[256];const char *path=hostof(j->url,host,sizeof(host));
 	int https=begins(j->url,8,"https://"),any=0,t0=now();
-	for(int i=0;i<cookiecount&&j->own;i++){
+	for(int i=0;i<cookiecount&&j->own&&!nocookies;i++){
 		struct cookie *c=cookies+i;int n=len(c->path);
 		if((c->expires&&c->expires<=t0)||(c->secure&&!https)||(j->cross&&(j->post||c->strict)))continue;
 		if(!(c->exact?eq(host,c->host):under(host,c->host))||!starts(path,c->path))continue;
@@ -1355,6 +1365,7 @@ static void ask(void){
 	copystr(j->host,clamp(origin(j->url)+1,1,sizeof(j->host)),j->url);
 	j->active=1;dirty=1;
 }
+static void inside(void);
 static void load(int kind,int index,const char *url,int again){
 	if(kind==PAGE_LOAD)cancel();
 	job=vacant(url);
@@ -1365,6 +1376,7 @@ static void load(int kind,int index,const char *url,int again){
 	if(kind==PAGE_LOAD)typed=0;
 	for(char *p=job->url;*p;p++)if(*p=='#')*p=0;
 	if(kind==PAGE_LOAD&&(eq(job->url,"https://4chan.org/")||eq(job->url,"https://4chan.org")||eq(job->url,"https://www.4chan.org/")||eq(job->url,"https://www.4chan.org")))copystr(job->url,sizeof(job->url),BOARDS);
+	if(kind==PAGE_LOAD&&begins(job->url,len(job->url),OWN)){inside();return;}
 	struct entry *e=again?0:cached(job->url,job->post);
 	if(e)deliver(e);
 	else if(begins(job->url,len(job->url),"file://localhost/"))local();
@@ -1382,7 +1394,7 @@ static int headerfield(const char *name,char *d,int cap,int head){
 }
 static void takecookies(int head){
 	static char line[4200];int any=0;
-	for(int i=0;i<head&&job->own;i++)if(job->buf[i]=='\n'&&begins(job->buf+i+1,head-i-1,"set-cookie:")){
+	for(int i=0;i<head&&job->own&&!nocookies;i++)if(job->buf[i]=='\n'&&begins(job->buf+i+1,head-i-1,"set-cookie:")){
 		int k=i+12,n=0;
 		while(k<head&&job->buf[k]!='\r'&&n<(int)sizeof(line)-1)line[n++]=job->buf[k++];
 		line[n]=0;
@@ -1454,7 +1466,7 @@ static void receive(void){
 static void background(void){
 	if(!page)return;
 	while(nextsheet<sheetcount&&vacant("")){int i=nextsheet++;load(SHEET_LOAD,i,sheets[i].url,0);}
-	for(int i=0;graphic&&nextsheet==sheetcount&&i<picturecount&&vacant("");i++){
+	for(int i=0;graphic&&!textonly&&nextsheet==sheetcount&&i<picturecount&&vacant("");i++){
 		if(pictures[i].asked||pictures[i].spot<top||pictures[i].spot>=top+3*view())continue;
 		pictures[i].asked=1;load(PICTURE_LOAD,i,pictures[i].url,0);
 	}
@@ -1512,23 +1524,40 @@ static void encode(struct text *t,const char *s){
 		else add(t,hex,3);
 	}
 }
-static const char *const engines[][2]={
-	{"wiby","https://wiby.me/?q="},
-	{"brave","https://search.brave.com/search?q="},
-	{"duckduckgo","https://html.duckduckgo.com/html/?q="},
-	{"marginalia","https://old-search.marginalia.nu/search?query="},
-	{"mwmbl","https://mwmbl.org/?q="},
-	{"rightdao","https://rightdao.com/search?q="},
-	{"wikipedia","https://en.wikipedia.org/w/index.php?search="}
+static const char *const engines[][3]={
+	{"wiby","https://wiby.me/?q=","https://wiby.me/"},
+	{"brave","https://search.brave.com/search?q=","https://search.brave.com/"},
+	{"duckduckgo","https://html.duckduckgo.com/html/?q=","https://html.duckduckgo.com/html/"},
+	{"marginalia","https://old-search.marginalia.nu/search?query=","https://old-search.marginalia.nu/"},
+	{"mwmbl","https://mwmbl.org/?q=","https://mwmbl.org/"},
+	{"rightdao","https://rightdao.com/search?q=","https://rightdao.com/"},
+	{"wikipedia","https://en.wikipedia.org/w/index.php?search=","https://en.wikipedia.org/wiki/Main_Page"}
 };
-static const char *home="https://wiby.me/",*search="https://wiby.me/?q=";
+static const char *home,*search="https://wiby.me/?q=";
 static int setting(const char *k,const char *v){
-	int address=begins(v,len(v),"https://")||begins(v,len(v),"http://");
-	if(eq(k,"home")){home=v;return address?0:-1;}
+	int address=(begins(v,len(v),"https://")||begins(v,len(v),"http://"))&&find(v,len(v)," ")<0;
+	for(uint i=0;i<COUNT(switches);i++)if(eq(k,switches[i].key)){
+		int on=eq(v,switches[i].values[1]);
+		if(!on&&!eq(v,switches[i].values[0]))return -1;
+		*switches[i].on=on;return 0;
+	}
+	if(eq(k,"home")&&(address||!*v)){home=*v?v:0;return 0;}
 	if(!eq(k,"search"))return -1;
-	search=v;
-	for(uint i=0;i<sizeof(engines)/sizeof(*engines);i++)if(eq(v,engines[i][0])){search=engines[i][1];return 0;}
+	for(uint i=0;i<COUNT(engines);i++)if(eq(v,engines[i][0])){search=engines[i][1];return 0;}
+	if(address)search=v;
 	return address?0:-1;
+}
+static const char *homepage(void){
+	static char site[URLMAX];
+	for(uint i=0;home&&i<COUNT(engines);i++)if(eq(home,engines[i][2]))home=0;
+	if(home)return home;
+	for(uint i=0;i<COUNT(engines);i++)if(search==engines[i][1])return engines[i][2];
+	copystr(site,sizeof(site)-1,search);site[origin(site)]=0;append(site,sizeof(site),"/");
+	return site;
+}
+static const char *engine(void){
+	for(uint i=0;i<COUNT(engines);i++)if(search==engines[i][1])return engines[i][0];
+	return search;
 }
 static int config(const char *path){
 	char *p=readfile(path,0),*k,*v;
@@ -1537,6 +1566,109 @@ static int config(const char *path){
 		if(got<0||(got&&setting(k,v)<0)){put(2,"stray: ");put(2,path);put(2,":");number(2,row);put(2,": invalid setting\n");return -1;}
 	}
 	return 0;
+}
+static int saveconfig(void){
+	char path[192],*old,*at;struct text t={0};
+	if(!own(path,sizeof(path),".strayrc"))return -1;
+	at=old=readfile(path,0);
+	while(at&&*at){
+		char *l=piece(&at,'\n'),*p=l;
+		while(blankchar(*p))p++;
+		if(*p=='#'){adds(&t,l);adds(&t,"\n");}
+	}
+	free(old);
+	for(uint i=0;i<COUNT(switches);i++){adds(&t,switches[i].key);adds(&t," = ");adds(&t,switches[i].values[*switches[i].on]);adds(&t,"\n");}
+	adds(&t,"search = ");adds(&t,engine());adds(&t,"\n");
+	if(homepage()==home){adds(&t,"home = ");adds(&t,home);adds(&t,"\n");}
+	int rc=full?-1:acc_write(path,t.s,t.n,0644);
+	full=0;free(t.s);return rc;
+}
+static int mark(const char *url,const char *name){
+	char path[192],*old,*at;struct text t={0};struct stat st;int had=0;
+	if(find(url,len(url)," ")>=0||!own(path,sizeof(path),".straymarks"))return -1;
+	at=old=readfile(path,0);
+	if(!old&&!stat(path,&st))return -1;
+	add(&t,"",0);
+	while(at&&*at){
+		char *title=piece(&at,'\n'),*to=piece(&title,' ');
+		if(eq(to,url)){had=1;if(!name)continue;}
+		adds(&t,to);adds(&t," ");adds(&t,title);adds(&t,"\n");
+	}
+	free(old);
+	if(name&&!had){
+		adds(&t,url);adds(&t," ");
+		for(;*name;name++)add(&t,(uchar)*name<32?" ":name,1);
+		adds(&t,"\n");
+	}
+	int rc=full?-1:acc_write(path,t.s,t.n,0600);
+	full=0;free(t.s);return rc;
+}
+static int argument(const char *url,const char *name,char *d,int cap){
+	int n=len(name),k=0;
+	while(*url&&!((*url=='?'||*url=='&')&&starts(url+1,name)&&url[n+1]=='='))url++;
+	if(!*url)return -1;
+	for(url+=n+2;*url&&*url!='&';url++){
+		uchar c=*url=='+'?' ':*url;
+		if(c=='%'&&url[1]&&url[2]){
+			c=0;
+			for(int i=0;i<2;i++){int h=lower((uchar)*++url);c=c*16+(h<='9'?h-'0':h-'a'+10);}
+		}
+		if(c<32||c==127||k+1>=cap)return -1;
+		d[k++]=c;
+	}
+	d[k]=0;return k;
+}
+static void quote(struct text *t,const char *s){for(;*s;s++){char c[8]="";escape(c,sizeof(c),(char[]){*s,0});adds(t,c);}}
+static void radio(struct text *t,const char *name,const char *value,const char *now){
+	adds(t,"<input type=radio name=");adds(t,name);adds(t," value=\"");quote(t,value);
+	adds(t,eq(value,now)?"\" checked> ":"\"> ");quote(t,value);adds(t," &nbsp; ");
+}
+static void settings(struct text *t,const char *url){
+	char value[URLMAX];int bad=0,asked=find(url,len(url),"?")>=0;
+	for(uint i=0;i<COUNT(switches);i++)if(argument(url,switches[i].key,value,sizeof(value))>=0)bad|=setting(switches[i].key,value)<0;
+	for(int i=0;i<2;i++){
+		const char *k=i?"home":"search";
+		if(argument(url,k,value,sizeof(value))<0)continue;
+		char *kept=duplicate(value);
+		if(!kept||setting(k,kept)<0){bad=1;free(kept);}
+	}
+	if(argument(url,"forget",value,sizeof(value))>=0){while(cookiecount)forget(0);savecookies();copystr(status,sizeof(status),"the cookies are gone");}
+	else if(asked)copystr(status,sizeof(status),bad?"not saved: an address starts with https:// or http:// and has no spaces":saveconfig()<0?"cannot save ~/.strayrc":"saved");
+	if(!dumping)emits(dark?"\033[?5h":"\033[?5l");
+	adds(t,"<title>Settings</title><h1>Settings</h1><form action=stray://settings>");
+	for(uint i=0;i<COUNT(switches);i++){
+		adds(t,"<p><b>");adds(t,switches[i].title);adds(t,"</b><br>");
+		for(int k=0;k<2;k++)radio(t,switches[i].key,switches[i].values[k],switches[i].values[*switches[i].on]);
+	}
+	adds(t,"<p><b>Search engine</b><br>");
+	for(uint i=0;i<COUNT(engines);i++){if(i==4)adds(t,"<br>");radio(t,"search",engines[i][0],engine());}
+	if(engine()==search)radio(t,"search",search,search);
+	adds(t,"<p><b>Home page</b><br><input name=home size=50 value=\"");quote(t,homepage());
+	adds(t,"\"><p><input type=submit value=Save></form><p><a href=stray://settings?forget=cookies>Forget all cookies</a>");
+}
+static void bookmarks(struct text *t,const char *url){
+	char value[URLMAX],path[192],*list,*at;
+	if(argument(url,"remove",value,sizeof(value))>0)copystr(status,sizeof(status),mark(value,0)<0?"cannot save ~/.straymarks":"removed");
+	at=list=own(path,sizeof(path),".straymarks")?readfile(path,0):0;
+	adds(t,"<title>Bookmarks</title><h1>Bookmarks</h1>");
+	if(!at||!*at)adds(t,"<p>None. Right click a page to add it.");
+	while(at&&*at){
+		char *title=piece(&at,'\n'),*to=piece(&title,' ');
+		adds(t,"<p><a href=\"");quote(t,to);adds(t,"\">");quote(t,*title?title:to);
+		adds(t,"</a> <a href=\"stray://bookmarks?remove=");encode(t,to);adds(t,"\">[remove]</a>");
+	}
+	free(list);
+}
+static void inside(void){
+	struct text t={0};struct visit *v=visits+visit;int asked=find(job->url,len(job->url),"?")>=0;
+	if(starts(job->url,OWN "settings"))settings(&t,job->url);
+	else if(starts(job->url,OWN "bookmarks"))bookmarks(&t,job->url);
+	else{failed("stray has no such page");return;}
+	for(char *p=job->url;*p;p++)if(*p=='?')*p=0;
+	if(asked){free(v->url);v->url=duplicate(job->url);}
+	if(asked&&visit&&eq(visits[visit-1].url,job->url)){drop_visit(v);visit--;visitcount--;}
+	if(full){full=0;free(t.s);failed("out of memory");return;}
+	deliver(store(job->url,t.s,t.n,"text/html",200,0));
 }
 static void open_address(char *s){
 	static char url[URLMAX];
@@ -1632,9 +1764,22 @@ static void save(void){
 }
 
 #define INVERT 64
+#define GREY 128
+static const char *const entries[]={"Back","Forward","Refresh","Home","Bookmarks","Add bookmark","Settings"};
+#define MENUW 18
+#define MENUH ((int)COUNT(entries)+2)
 static struct cell screen[1024];
 static void place(int col,const char *s,int n,uchar a){const char *end=s+len(s);for(;n-->0&&s<end;col++){uint c=decode(&s,end,0);if(col>=0&&col<width&&col<1024)screen[col]=(struct cell){c,screen[col].item,a};}}
+static void menurow(int row){
+	int last=row==MENUH-1,edge=!row||last;
+	uchar a=!edge&&row-1==hover?INVERT:GREY;
+	for(int i=1;i<MENUW-1;i++)place(menux+i,edge?"\u2500":" ",1,a);
+	place(menux,last?"\u2514":edge?"\u250c":"\u2502",1,GREY);
+	place(menux+MENUW-1,last?"\u2518":edge?"\u2510":"\u2502",1,GREY);
+	if(!edge)place(menux+2,entries[row-1],MENUW-3,a);
+}
 static void paintrow(int row,int cols){
+	if(menu&&row>=menuy&&row<menuy+MENUH)menurow(row-menuy);
 	uchar now=0;uint h=1;
 	while(cols&&screen[cols-1].cp==' '&&!screen[cols-1].attr)cols--;
 	for(int i=0;i<cols;i++)h=mix(mix(h,screen[i].cp),screen[i].attr);
@@ -1646,9 +1791,11 @@ static void paintrow(int row,int cols){
 		if(off&BOLD)emits("\033[22m");
 		if(off&UNDER)emits("\033[24m");
 		if(off&INVERT)emits("\033[27m");
+		if(off&GREY)emits("\033[39;49m");
 		if(on&BOLD)emits("\033[1m");
 		if(on&UNDER)emits("\033[4m");
 		if(on&INVERT)emits("\033[7m");
+		if(on&GREY)emits("\033[30;47m");
 		now=a;emitcp(screen[i].cp);
 	}
 	if(now)emits("\033[m");
@@ -1797,10 +1944,10 @@ static void click(int col,int row){
 			else focusaddress();
 		}else if(col>=at){if(editing==2)edit('\n');else reload();}
 		else if(col<14)reload();
-		else if(col>=15&&col<20)navigate(home,1);
+		else if(col>=15&&col<20)navigate(homepage(),1);
 		return;
 	}
-	int line=top+row-1,hit=-1;
+	int line=top+row-1,hit=-1,label=-1;
 	editing=0;focus=-1;
 	if(row>view()||line>=linecount)return;
 	struct line *l=lines+line;
@@ -1809,10 +1956,47 @@ static void click(int col,int row){
 		struct picture *p=pictures+i;
 		if(p->line>=0&&p->item>=0&&line>=p->line&&line<p->line+p->rows&&col>=p->col&&col<p->col+(p->w+cellw-1)/cellw)hit=p->item;
 	}
+	for(int i=0;hit<0&&col>=l->left&&col<l->left+l->n&&i<itemcount;i++)
+		if((items[i].kind==K_RADIO||items[i].kind==K_CHECK)&&items[i].line==line&&items[i].col<col)label=i;
+	if(hit<0)hit=label;
 	if(hit>=0)activate(hit);
+}
+static void openmenu(int col,int row){
+	menu=1;hover=-1;editing=0;
+	menux=clamp(col,0,width-MENUW);
+	menuy=clamp(row+MENUH>height?row-MENUH+1:row,0,height);
+}
+static void choose(int i){
+	const char *url=visit<0?"":visits[visit].url;
+	menu=0;status[0]=0;
+	switch(i){
+	case 0:travel(-1);break;
+	case 1:travel(1);break;
+	case 2:reload();break;
+	case 3:navigate(homepage(),1);break;
+	case 4:navigate(OWN "bookmarks",1);break;
+	case 5:copystr(status,sizeof(status),mark(url,title[0]?title:url)<0?"cannot save the bookmark":"added to the bookmarks");break;
+	case 6:navigate(OWN "settings",1);break;
+	}
+}
+static void menumouse(int button,int press,int col,int row){
+	int at=col>menux&&col<menux+MENUW-1&&row>menuy&&row<menuy+MENUH-1?row-menuy-1:-1;
+	if(button>=32)hover=at;
+	else if(!press){if(button==2&&hover>=0)choose(hover);}
+	else if(at>=0&&!button)choose(at);
+	else if(button==2)openmenu(col,row);
+	else menu=0;
+}
+static void menukey(int c){
+	int n=COUNT(entries);
+	if(c==KEY_DOWN)hover=(hover+1)%n;
+	else if(c==KEY_UP)hover=hover<1?n-1:hover-1;
+	else if((c=='\n'||c=='\r')&&hover>=0)choose(hover);
+	else menu=0;
 }
 static void key(int c){
 	if(c==17){quit=1;return;}
+	if(menu){menukey(c);return;}
 	if(c==12){focusaddress();return;}
 	if(editing&&c!=KEY_UP&&c!=KEY_DOWN&&c!=KEY_PGUP&&c!=KEY_PGDN){edit(c);return;}
 	switch(c){
@@ -1830,9 +2014,10 @@ static void key(int c){
 	case '\n':case '\r':if(focus>=0)activate(focus);break;
 	case 'g':focusaddress();address[0]=caret=marked=0;break;
 	case 'e':focusaddress();break;
-	case 'h':navigate(home,1);break;
+	case 'h':navigate(homepage(),1);break;
 	case 'r':reload();break;
 	case 's':save();break;
+	case 'm':openmenu(0,1);break;
 	case 27:cancel();status[0]=0;focus=-1;break;
 	}
 }
@@ -1840,7 +2025,7 @@ static void resize(int rows,int cols){
 	int wide=clamp(cols,20,1023),tallest=clamp(rows,4,500);
 	sized=1;
 	if(wide==width&&tallest==height)return;
-	width=wide;height=tallest;reflow();
+	width=wide;height=tallest;menu=0;reflow();
 	for(int i=0;i<500;i++)drawn[i]=0;
 	pictured=0;
 }
@@ -1852,6 +2037,8 @@ static void sequence(const uchar *s,int n,int f){
 	}
 	if(mouse){
 		if(v[0]==64||v[0]==65)scroll(top+(v[0]==64?-3:3));
+		else if(menu)menumouse(v[0],f=='M',v[1]-1,v[2]-1);
+		else if(v[0]==2&&f=='M')openmenu(v[1]-1,v[2]-1);
 		else if(v[0]==0&&f=='M')click(v[1]-1,v[2]-1);
 	}else if(f=='t'&&v[0]==8)resize(v[1],v[2]);
 	else if(f=='t'&&v[0]==6&&v[1]>0&&v[2]>0){cellh=v[1];cellw=v[2];graphic=1;}
@@ -1896,22 +2083,22 @@ int main(int ac,char **av){
 		else return usage();
 	}
 	if(i+1<ac)return usage();
-	char own[192],*dir=getenv("HOME");
-	if(config("/etc/stray.conf")<0||(dir&&!join(own,sizeof(own),dir,".strayrc")&&config(own)<0))return 2;
+	char path[192];
+	if(config("/etc/stray.conf")<0||(own(path,sizeof(path),".strayrc")&&config(path)<0))return 2;
 	loadcookies();
 	start(jobs);
 	if(!dumping){
 		tty=!S(TTYGET,0,&saved,0);
 		if(tty){raw=saved;raw.lflag=0;S(TTYSET,0,&raw,0);}
-		emits("\033[?9001h\033[?1000h\033[?1006h\033[2J\033[18t\033[16t");flush();
+		emits("\033[?9001h\033[?1000h\033[?1006h\033[2J\033[18t\033[16t");if(dark)emits("\033[?5h");flush();
 		for(int t=0;t<50&&!(sized&&graphic);t++){
 			if(S(READY,0,RD,0)>0)feed();
 			else S(SLEEP,1,0,0);
 		}
 	}
-	copystr(address,sizeof(address),i<ac?av[i]:home);
+	copystr(address,sizeof(address),i<ac?av[i]:homepage());
 	open_address(address);
-	if(!dumping&&i==ac){focusaddress();copystr(status,sizeof(status),"Type an address and press Enter. Esc: page keys, Ctrl-L: address, Ctrl-Q: quit");}
+	if(!dumping&&i==ac){focusaddress();copystr(status,sizeof(status),"Type an address and press Enter. Right click: menu, Esc: page keys, Ctrl-Q: quit");}
 	while(!quit&&!(dumping&&!loading(-1)&&nextsheet==sheetcount&&!stale)){
 		background();
 		if(stale&&(uint)S(MONOTICKS,0,0,0)-stalesince>=10)reflow();
@@ -1925,7 +2112,7 @@ int main(int ac,char **av){
 		for(int k=0;k<JOBS;k++)if(jobs[k].active&&S(READY,jobs[k].fd,RD,0)>0){job=jobs+k;receive();}
 	}
 	if(dumping)dump();
-	else{emits("\033[m\033[?1006l\033[?1000l\033[?9001l\033[2J\033[H");flush();if(tty)S(TTYSET,0,&saved,0);}
+	else{emits("\033[m\033[?5l\033[?1006l\033[?1000l\033[?9001l\033[2J\033[H");flush();if(tty)S(TTYSET,0,&saved,0);}
 	cancel();leave();
 	for(int k=0;k<JOBS;k++)stop(jobs+k);
 	return dumping&&page&&!page->status;

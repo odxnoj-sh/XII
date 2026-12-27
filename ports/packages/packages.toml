@@ -1092,8 +1092,8 @@ notice = ["COPYING.md"]
 source = "doom"
 about = "Doom engine with sound effects and music"
 deps = "freedoom-wad>=0.13.0"
-test = ["doom -timedemo demo1", "", "", "!", "timed \\d+ gametics"]
-compile = ["doomgeneric/dummy.c", "doomgeneric/am_map.c", "doomgeneric/doomdef.c", "doomgeneric/doomstat.c", "doomgeneric/dstrings.c", "doomgeneric/d_event.c", "doomgeneric/d_items.c", "doomgeneric/d_iwad.c", "doomgeneric/d_loop.c", "doomgeneric/d_main.c", "doomgeneric/d_mode.c", "doomgeneric/d_net.c", "doomgeneric/f_finale.c", "doomgeneric/f_wipe.c", "doomgeneric/g_game.c", "doomgeneric/hu_lib.c", "doomgeneric/hu_stuff.c", "doomgeneric/info.c", "doomgeneric/i_cdmus.c", "doomgeneric/i_oplmusic.c", "doomgeneric/midifile.c", "doomgeneric/mus2mid.c", "doomgeneric/opl3.c", "doomgeneric/opl_queue.c", "doomgeneric/i_endoom.c", "doomgeneric/i_joystick.c", "doomgeneric/i_scale.c", "doomgeneric/i_sound.c", "doomgeneric/i_system.c", "doomgeneric/i_timer.c", "doomgeneric/memio.c", "doomgeneric/m_argv.c", "doomgeneric/m_bbox.c", "doomgeneric/m_cheat.c", "doomgeneric/m_config.c", "doomgeneric/m_controls.c", "doomgeneric/m_fixed.c", "doomgeneric/m_menu.c", "doomgeneric/m_misc.c", "doomgeneric/m_random.c", "doomgeneric/p_ceilng.c", "doomgeneric/p_doors.c", "doomgeneric/p_enemy.c", "doomgeneric/p_floor.c", "doomgeneric/p_inter.c", "doomgeneric/p_lights.c", "doomgeneric/p_map.c", "doomgeneric/p_maputl.c", "doomgeneric/p_mobj.c", "doomgeneric/p_plats.c", "doomgeneric/p_pspr.c", "doomgeneric/p_saveg.c", "doomgeneric/p_setup.c", "doomgeneric/p_sight.c", "doomgeneric/p_spec.c", "doomgeneric/p_switch.c", "doomgeneric/p_telept.c", "doomgeneric/p_tick.c", "doomgeneric/p_user.c", "doomgeneric/r_bsp.c", "doomgeneric/r_data.c", "doomgeneric/r_draw.c", "doomgeneric/r_main.c", "doomgeneric/r_plane.c", "doomgeneric/r_segs.c", "doomgeneric/r_sky.c", "doomgeneric/r_things.c", "doomgeneric/sha1.c", "doomgeneric/sounds.c", "doomgeneric/statdump.c", "doomgeneric/st_lib.c", "doomgeneric/st_stuff.c", "doomgeneric/s_sound.c", "doomgeneric/tables.c", "doomgeneric/v_video.c", "doomgeneric/wi_stuff.c", "doomgeneric/w_checksum.c", "doomgeneric/w_file.c", "doomgeneric/w_main.c", "doomgeneric/w_wad.c", "doomgeneric/z_zone.c", "doomgeneric/w_file_stdc.c", "doomgeneric/i_input.c", "doomgeneric/i_video.c", "doomgeneric/doomgeneric.c", "$ROOT/ports/doom/xii.c", "$ROOT/ports/doom/sound.c", "$ROOT/ports/doom/opl.c"]
+test = ["doom -warp 1 1", "", "", "key ctrl", "!", "key f10", "", "key y", "exit-0"]
+compile = ["doomgeneric/dummy.c", "doomgeneric/am_map.c", "doomgeneric/doomdef.c", "doomgeneric/doomstat.c", "doomgeneric/dstrings.c", "doomgeneric/d_event.c", "doomgeneric/d_items.c", "doomgeneric/d_iwad.c", "doomgeneric/d_loop.c", "doomgeneric/d_main.c", "doomgeneric/d_mode.c", "doomgeneric/d_net.c", "doomgeneric/f_finale.c", "doomgeneric/f_wipe.c", "doomgeneric/g_game.c", "doomgeneric/hu_lib.c", "doomgeneric/hu_stuff.c", "doomgeneric/info.c", "doomgeneric/i_cdmus.c", "doomgeneric/i_oplmusic.c", "doomgeneric/midifile.c", "doomgeneric/mus2mid.c", "doomgeneric/opl3.c", "doomgeneric/opl_queue.c", "doomgeneric/i_endoom.c", "doomgeneric/i_joystick.c", "doomgeneric/i_scale.c", "doomgeneric/i_sound.c", "doomgeneric/i_system.c", "doomgeneric/i_timer.c", "doomgeneric/memio.c", "doomgeneric/m_argv.c", "doomgeneric/m_bbox.c", "doomgeneric/m_cheat.c", "doomgeneric/m_config.c", "doomgeneric/m_controls.c", "doomgeneric/m_fixed.c", "doomgeneric/m_menu.c", "doomgeneric/m_misc.c", "doomgeneric/m_random.c", "doomgeneric/p_ceilng.c", "doomgeneric/p_doors.c", "doomgeneric/p_enemy.c", "doomgeneric/p_floor.c", "doomgeneric/p_inter.c", "doomgeneric/p_lights.c", "doomgeneric/p_map.c", "doomgeneric/p_maputl.c", "doomgeneric/p_mobj.c", "doomgeneric/p_plats.c", "doomgeneric/p_pspr.c", "doomgeneric/p_saveg.c", "doomgeneric/p_setup.c", "doomgeneric/p_sight.c", "doomgeneric/p_spec.c", "doomgeneric/p_switch.c", "doomgeneric/p_telept.c", "doomgeneric/p_tick.c", "doomgeneric/p_user.c", "doomgeneric/r_bsp.c", "doomgeneric/r_data.c", "doomgeneric/r_draw.c", "doomgeneric/r_main.c", "doomgeneric/r_plane.c", "doomgeneric/r_segs.c", "doomgeneric/r_sky.c", "doomgeneric/r_things.c", "doomgeneric/sha1.c", "doomgeneric/sounds.c", "doomgeneric/statdump.c", "doomgeneric/st_lib.c", "doomgeneric/st_stuff.c", "doomgeneric/s_sound.c", "doomgeneric/tables.c", "doomgeneric/v_video.c", "doomgeneric/wi_stuff.c", "doomgeneric/w_checksum.c", "doomgeneric/w_file.c", "doomgeneric/w_main.c", "doomgeneric/w_wad.c", "doomgeneric/z_zone.c", "doomgeneric/w_file_stdc.c", "doomgeneric/i_input.c", "doomgeneric/i_video.c", "doomgeneric/doomgeneric.c", "$ROOT/ports/doom/xii.c", "$ROOT/ports/doom/sound.c", "$ROOT/ports/doom/opl.c", "$ROOT/ports/screen/screen.c", "$ROOT/ports/screen/sound.c"]
 flags = ["-Idoomgeneric", "-DCMAP256", "-DNORMALUNIX", "-DFEATURE_SOUND", "-DM_fopen=fopen", "-DM_remove=remove", "-DI_Realloc=realloc", "-DSDL_SwapBE16=__builtin_bswap16", "-DSDL_SwapBE32=__builtin_bswap32", "-DPACKED_STRUCT(...)=struct __VA_ARGS__ __attribute__((packed))"]
 
 [source.freedoom]
@@ -2286,7 +2286,7 @@ cp frotz "$OUT/frotz"
 
 [source.upgrade-xii]
 path = "ports/upgrade"
-version = "0.3.0"
+version = "0.3.1"
 license = "MITNC-1.0"
 notice = ["$PORTS/../../LICENSE"]
 needs = ["zlib"]
@@ -2299,3 +2299,943 @@ compile = ["upgrade-xii.c"]
 uses = ["build/amd64/system.gz"]
 flags = ["-Wa,-I$PORTS/../../build/amd64"]
 libs = ["-lz"]
+
+[source.idquake]
+url = "https://codeload.github.com/id-Software/Quake/tar.gz/bf4ac424ce754894ac8f1dae6a3981954bc9852d"
+sha256 = "fb98e8c99740123f3fac830c1387584ec1f684db8908cbf42b7187d06d399013"
+version = "1.9.0"
+license = "GPL-2.0"
+notice = ["gnu.txt"]
+
+[source.quake]
+url = "https://codeload.github.com/erysdren/quakegeneric/tar.gz/13052102577c629650cf07a46151a4b6e1b19c3c"
+sha256 = "dcd0c3a2405ce7ab869faaf97a9cdba4e9c01feb2f098ab7c79b2381418079a6"
+version = "1.9.0"
+license = "GPL-2.0"
+notice = ["LICENSE"]
+needs = ["idquake"]
+prepare = '''
+cd source
+cp ../../idquake/WinQuake/snd_dma.c ../../idquake/WinQuake/snd_mix.c ../../idquake/WinQuake/snd_mem.c .
+rm snd_null.c quakegeneric_*.c
+sed -i '/^double Sys_FloatTime/,/^}/d' sys_null.c
+sed -i '/vprintf (fmt,argptr)/d' sys_null.c
+sed -i 's/8\*1024\*1024/64*1024*1024/' quakegeneric.c
+sed -i '/^COM_InitFilesystem$/,/^}/s|^\tCOM_AddGameDirectory (va("%s/"GAMENAME, basedir) );|\tCOM_AddPack ("/usr/local/share/librequake-maps");\n\tCOM_AddPack ("/usr/local/share/librequake");\n&|' common.c
+cat >pack.c <<'END'
+static void COM_AddPack (char *path)
+{
+	pack_t *pack = COM_LoadPackFile (path);
+	searchpath_t *search;
+	if (!pack)
+		return;
+	search = Hunk_Alloc (sizeof(searchpath_t));
+	search->pack = pack;
+	search->next = com_searchpaths;
+	com_searchpaths = search;
+}
+END
+sed -i '/^void COM_AddGameDirectory/{
+e cat pack.c
+}' common.c
+rm pack.c
+'''
+
+[package.quake]
+source = "quake"
+about = "Quake with sound, played with the free LibreQuake maps"
+deps = "librequake>=0.0.9,librequake-maps>=0.0.9"
+test = ["quake +map start", "", "", "", "key ctrl", "key f12", "!", "key f10", "", "key y", "exit-0"]
+compile = ["source/*.c", "$ROOT/ports/quake/xii.c", "$ROOT/ports/quake/sound.c", "$ROOT/ports/screen/screen.c", "$ROOT/ports/screen/sound.c"]
+flags = ["-Isource", "-fno-strict-aliasing", "-fno-aggressive-loop-optimizations"]
+uses = ["ports/screen/screen.h"]
+
+[source.librequake]
+url = "https://github.com/lavenderdotpet/LibreQuake/releases/download/v0.09-beta/lite.zip"
+sha256 = "428e736b2f01d953e09a08c60bee975bdc4a0ac2219e97fa095c8af41754da83"
+version = "0.0.9"
+license = "BSD-3-Clause"
+notice = ["id1/docs/COPYING", "id1/docs/CREDITS"]
+
+[package.librequake]
+source = "librequake"
+about = "LibreQuake sounds, pictures and game code"
+data = true
+build = "python3 \"$PORTS/../quake/pak.py\" game \"$OUT/librequake\""
+uses = ["ports/quake/pak.py", "ports/quake/default.cfg"]
+
+[package.librequake-maps]
+source = "librequake"
+about = "LibreQuake maps and models"
+data = true
+build = "python3 \"$PORTS/../quake/pak.py\" maps \"$OUT/librequake-maps\""
+uses = ["ports/quake/pak.py", "ports/quake/default.cfg"]
+
+[source.agnes]
+url = "https://codeload.github.com/kgabis/agnes/tar.gz/0e4220b084c467e39c04805d955e78c463feadd0"
+sha256 = "371ed03b7659a5d75caf5d5c3c5c59dba80f9119cd23724d7db2ccf7d100f1b6"
+version = "0.2.0"
+license = "MIT"
+notice = ["LICENSE"]
+prepare = '''
+sed -i '/< 0x4018) { \/\/ apu and io/a apu_write(addr, val);' agnes.c
+sed -i 's|^        // apu$|        if (addr == 0x4015) res = apu_status();|' agnes.c
+'''
+
+[package.nes]
+source = "agnes"
+about = "NES emulator with sound for .nes files"
+test = ["nes", "usage: nes"]
+compile = ["$ROOT/ports/nes/nes.c", "$ROOT/ports/screen/screen.c", "$ROOT/ports/screen/sound.c"]
+flags = ["-I$SRC"]
+uses = ["ports/screen/screen.h"]
+
+[source.peanutgb]
+url = "https://codeload.github.com/deltabeard/Peanut-GB/tar.gz/d0bcca771c83a2638c93a9ae61f3d51f226dc905"
+sha256 = "f021361201be1abce25f1a4351e73ffbbf07070f54005fa64cd8320a8ececb84"
+version = "1.3.0"
+license = "MIT"
+notice = ["examples/sdl2/minigb_apu/LICENSE", "README.md"]
+
+[package.gb]
+source = "peanutgb"
+about = "Game Boy emulator with sound for .gb files"
+test = ["gb", "usage: gb"]
+compile = ["examples/sdl2/minigb_apu/minigb_apu.c", "$ROOT/ports/gb/gb.c", "$ROOT/ports/screen/screen.c", "$ROOT/ports/screen/sound.c"]
+flags = ["-I$SRC", "-I$SRC/examples/sdl2/minigb_apu", "-DAUDIO_SAMPLE_RATE=48000", "-DMINIGB_APU_AUDIO_FORMAT_S16SYS"]
+uses = ["ports/screen/screen.h"]
+
+[source.thwaite-rom]
+url = "https://github.com/pinobatch/thwaite-nes/releases/download/v0.04/thwaite.nes"
+sha256 = "a2df24d9c9f72e56c2fdc4c703becc47a5700ad0158da8208247635ebeb3779c"
+version = "0.0.4"
+license = "GPL-3.0"
+notice = []
+single = "game.rom"
+
+[source.thwaite]
+url = "https://codeload.github.com/pinobatch/thwaite-nes/tar.gz/refs/tags/v0.04"
+sha256 = "623abf3ede7a40b048a0e9ac9ec09b8dea035b63e4cbc9e2b2c70f35e3843bac"
+version = "0.0.4"
+license = "GPL-3.0"
+notice = ["LICENSE.txt", "README.md", "EMULATOR"]
+needs = ["agnes", "thwaite-rom"]
+prepare = '''
+cp ../thwaite-rom/game.rom .
+cp ../agnes/agnes.c ../agnes/agnes.h .
+cp ../agnes/LICENSE EMULATOR
+'''
+
+[package.thwaite]
+source = "thwaite"
+about = "Defend a village from missiles (NES game)"
+test = ["thwaite", "", "", "key ret", "", "key ret", "", "key right", "", "!", "key esc", "exit-0"]
+compile = ["$ROOT/ports/nes/nes.c", "$ROOT/ports/screen/screen.c", "$ROOT/ports/screen/sound.c"]
+flags = ["-I$SRC", "-DROM=\"/thwaite\""]
+files = { "/thwaite" = "game.rom" }
+uses = ["ports/screen/screen.h"]
+
+[source.croom-rom]
+url = "https://github.com/pinobatch/croom-nes/releases/download/v0.02a/croom.nes"
+sha256 = "2ce17df1ad66a8a0533c0a8739f5b5ebe275c264924bbe350c42c5ac0394f20e"
+version = "0.0.2"
+license = "GPL-3.0"
+notice = []
+single = "game.rom"
+
+[source.croom]
+url = "https://codeload.github.com/pinobatch/croom-nes/tar.gz/refs/tags/v0.02a"
+sha256 = "2de1bdefaa7f3174ca5d9ac1c87327714e04f816fd5939338d54df2a66c85ffa"
+version = "0.0.2"
+license = "GPL-3.0"
+notice = ["LICENSE.txt", "README.md", "EMULATOR"]
+needs = ["agnes", "croom-rom"]
+prepare = '''
+cp ../croom-rom/game.rom .
+cp ../agnes/agnes.c ../agnes/agnes.h .
+cp ../agnes/LICENSE EMULATOR
+'''
+
+[package.croom]
+source = "croom"
+about = "Turn over pairs of cards from memory (NES game)"
+test = ["croom", "", "", "key ret", "", "key ret", "", "key right", "", "!", "key esc", "exit-0"]
+compile = ["$ROOT/ports/nes/nes.c", "$ROOT/ports/screen/screen.c", "$ROOT/ports/screen/sound.c"]
+flags = ["-I$SRC", "-DROM=\"/croom\""]
+files = { "/croom" = "game.rom" }
+uses = ["ports/screen/screen.h"]
+
+[source.falling]
+url = "https://codeload.github.com/xram64/falling-nes/tar.gz/52dcb8a951200562e696dfc2aba5d4d14edd0078"
+sha256 = "38a7910da5a9bfa82e4eef6167364e140389454fac8c0bf41b75203166a7983c"
+version = "1.0.0"
+license = "MIT"
+notice = ["LICENSE", "EMULATOR"]
+needs = ["agnes"]
+prepare = '''
+cp falling.nes game.rom
+cp ../agnes/agnes.c ../agnes/agnes.h .
+cp ../agnes/LICENSE EMULATOR
+'''
+
+[package.falling]
+source = "falling"
+about = "Fall between the walls as long as you can (NES game)"
+test = ["falling", "", "", "key ret", "", "key ret", "", "key right", "", "!", "key esc", "exit-0"]
+compile = ["$ROOT/ports/nes/nes.c", "$ROOT/ports/screen/screen.c", "$ROOT/ports/screen/sound.c"]
+flags = ["-I$SRC", "-DROM=\"/falling\""]
+files = { "/falling" = "game.rom" }
+uses = ["ports/screen/screen.h"]
+
+[source.twin-dragons]
+url = "https://codeload.github.com/Garydos/twin-dragons-nes/tar.gz/refs/tags/alpha-v1.0"
+sha256 = "b39b3f93323e2200fac49666dd6bfc47b35dc15b649200c36713fcc93b844dd5"
+version = "1.0.0"
+license = "Zlib"
+notice = ["LICENSE", "README.md", "EMULATOR"]
+needs = ["agnes"]
+prepare = '''
+cp bin/twin_dragons.nes game.rom
+cp ../agnes/agnes.c ../agnes/agnes.h .
+cp ../agnes/LICENSE EMULATOR
+'''
+
+[package.twin-dragons]
+source = "twin-dragons"
+about = "Platform game with a dragon (NES game)"
+test = ["twin-dragons", "", "", "key ret", "", "key ret", "", "key right", "", "!", "key esc", "exit-0"]
+compile = ["$ROOT/ports/nes/nes.c", "$ROOT/ports/screen/screen.c", "$ROOT/ports/screen/sound.c"]
+flags = ["-I$SRC", "-DROM=\"/twin-dragons\""]
+files = { "/twin-dragons" = "game.rom" }
+uses = ["ports/screen/screen.h"]
+
+[source.libbet-rom]
+url = "https://github.com/pinobatch/libbet/releases/download/v0.08/libbet.gb"
+sha256 = "3607412031c8287cf878299ce96e581e85b852dde703806343b95576fa3ff1a9"
+version = "0.0.8"
+license = "Zlib"
+notice = []
+single = "game.rom"
+
+[source.libbet]
+url = "https://codeload.github.com/pinobatch/libbet/tar.gz/refs/tags/v0.08"
+sha256 = "fd896f58db5e03e7dc4eb81c927b0f9538ca314b2e4431d0a76e039ac1666af1"
+version = "0.0.8"
+license = "Zlib"
+notice = ["LICENSE", "EMULATOR"]
+needs = ["peanutgb", "libbet-rom"]
+prepare = '''
+cp ../libbet-rom/game.rom .
+cp ../peanutgb/peanut_gb.h ../peanutgb/examples/sdl2/minigb_apu/minigb_apu.? .
+sed -n "2,/\*\//p" peanut_gb.h >EMULATOR
+cat ../peanutgb/examples/sdl2/minigb_apu/LICENSE >>EMULATOR
+'''
+
+[package.libbet]
+source = "libbet"
+about = "Roll across the floor and touch every tile (Game Boy game)"
+test = ["libbet", "", "", "key ret", "", "key ret", "", "key right", "", "!", "key esc", "exit-0"]
+compile = ["minigb_apu.c", "$ROOT/ports/gb/gb.c", "$ROOT/ports/screen/screen.c", "$ROOT/ports/screen/sound.c"]
+flags = ["-I$SRC", "-DROM=\"/libbet\"", "-DAUDIO_SAMPLE_RATE=48000", "-DMINIGB_APU_AUDIO_FORMAT_S16SYS"]
+files = { "/libbet" = "game.rom" }
+uses = ["ports/screen/screen.h"]
+
+[source.angband]
+url = "https://deb.debian.org/debian/pool/main/a/angband/angband_4.2.5+dfsg1.orig.tar.xz"
+sha256 = "687c0b18b8fc10de7e7ba75cf9e2d7e910de9319d9de21f91b7cbfee42a32014"
+version = "4.2.5"
+license = "GPL-2.0"
+notice = ["docs/copying.rst"]
+needs = ["ncurses"]
+prepare = '''
+grep -rlE 'setlocale *\(LC_[A-Z]+, *""|nl_langinfo *\(CODESET' src | xargs sed -i -E 's/(setlocale *\(LC_[A-Z]+, *)""/\1"C.UTF-8"/;s/nl_langinfo *\(CODESET\)/"UTF-8"/'
+'''
+
+[package.angband]
+source = "angband"
+about = "Angband, a deep dungeon from the Moria family"
+test = ["angband", "", "", "!", " ", "", "!", "^x", "exit-"]
+compile = ["src/*.c"]
+without = ["src/main-ibm.c", "src/main-sdl.c", "src/main-sdl2.c", "src/main-spoil.c", "src/main-stats.c", "src/main-test.c", "src/main-win.c", "src/main-x11.c", "src/main-xxx.c", "src/snd-sdl.c"]
+flags = ["-Isrc", "-DVEOL=VEOF", "-DUSE_GCU", "-DHAVE_STDINT_H", "-DUNIX", "-DUSE_NCURSES", "-DDEFAULT_CONFIG_PATH=\"/usr/local/share/angband\"", "-DDEFAULT_LIB_PATH=\"/usr/local/share/angband\"", "-DDEFAULT_DATA_PATH=\"/var/games/angband\""]
+libs = ["-lncurses", "-lm"]
+files = { "/usr/local/share/angband/customize/font-gcu.prf" = "lib/customize/font-gcu.prf", "/usr/local/share/angband/customize/font-ibm.prf" = "lib/customize/font-ibm.prf", "/usr/local/share/angband/customize/font-sdl.prf" = "lib/customize/font-sdl.prf", "/usr/local/share/angband/customize/font-sdl2.prf" = "lib/customize/font-sdl2.prf", "/usr/local/share/angband/customize/font-win.prf" = "lib/customize/font-win.prf", "/usr/local/share/angband/customize/font-x11.prf" = "lib/customize/font-x11.prf", "/usr/local/share/angband/customize/font.prf" = "lib/customize/font.prf", "/usr/local/share/angband/customize/keys-gcu.prf" = "lib/customize/keys-gcu.prf", "/usr/local/share/angband/customize/message.prf" = "lib/customize/message.prf", "/usr/local/share/angband/customize/pref.prf" = "lib/customize/pref.prf", "/usr/local/share/angband/customize/sound.prf" = "lib/customize/sound.prf", "/usr/local/share/angband/customize/user.prf" = "lib/customize/user.prf", "/usr/local/share/angband/gamedata/activation.txt" = "lib/gamedata/activation.txt", "/usr/local/share/angband/gamedata/artifact.txt" = "lib/gamedata/artifact.txt", "/usr/local/share/angband/gamedata/blow_effects.txt" = "lib/gamedata/blow_effects.txt", "/usr/local/share/angband/gamedata/blow_methods.txt" = "lib/gamedata/blow_methods.txt", "/usr/local/share/angband/gamedata/body.txt" = "lib/gamedata/body.txt", "/usr/local/share/angband/gamedata/brand.txt" = "lib/gamedata/brand.txt", "/usr/local/share/angband/gamedata/chest_trap.txt" = "lib/gamedata/chest_trap.txt", "/usr/local/share/angband/gamedata/class.txt" = "lib/gamedata/class.txt", "/usr/local/share/angband/gamedata/constants.txt" = "lib/gamedata/constants.txt", "/usr/local/share/angband/gamedata/curse.txt" = "lib/gamedata/curse.txt", "/usr/local/share/angband/gamedata/dungeon_profile.txt" = "lib/gamedata/dungeon_profile.txt", "/usr/local/share/angband/gamedata/ego_item.txt" = "lib/gamedata/ego_item.txt", "/usr/local/share/angband/gamedata/flavor.txt" = "lib/gamedata/flavor.txt", "/usr/local/share/angband/gamedata/hints.txt" = "lib/gamedata/hints.txt", "/usr/local/share/angband/gamedata/history.txt" = "lib/gamedata/history.txt", "/usr/local/share/angband/gamedata/monster.txt" = "lib/gamedata/monster.txt", "/usr/local/share/angband/gamedata/monster_base.txt" = "lib/gamedata/monster_base.txt", "/usr/local/share/angband/gamedata/monster_spell.txt" = "lib/gamedata/monster_spell.txt", "/usr/local/share/angband/gamedata/names.txt" = "lib/gamedata/names.txt", "/usr/local/share/angband/gamedata/object.txt" = "lib/gamedata/object.txt", "/usr/local/share/angband/gamedata/object_base.txt" = "lib/gamedata/object_base.txt", "/usr/local/share/angband/gamedata/object_property.txt" = "lib/gamedata/object_property.txt", "/usr/local/share/angband/gamedata/old_class.txt" = "lib/gamedata/old_class.txt", "/usr/local/share/angband/gamedata/p_race.txt" = "lib/gamedata/p_race.txt", "/usr/local/share/angband/gamedata/pain.txt" = "lib/gamedata/pain.txt", "/usr/local/share/angband/gamedata/pit.txt" = "lib/gamedata/pit.txt", "/usr/local/share/angband/gamedata/player_property.txt" = "lib/gamedata/player_property.txt", "/usr/local/share/angband/gamedata/player_timed.txt" = "lib/gamedata/player_timed.txt", "/usr/local/share/angband/gamedata/projection.txt" = "lib/gamedata/projection.txt", "/usr/local/share/angband/gamedata/quest.txt" = "lib/gamedata/quest.txt", "/usr/local/share/angband/gamedata/realm.txt" = "lib/gamedata/realm.txt", "/usr/local/share/angband/gamedata/room_template.txt" = "lib/gamedata/room_template.txt", "/usr/local/share/angband/gamedata/shape.txt" = "lib/gamedata/shape.txt", "/usr/local/share/angband/gamedata/slay.txt" = "lib/gamedata/slay.txt", "/usr/local/share/angband/gamedata/store.txt" = "lib/gamedata/store.txt", "/usr/local/share/angband/gamedata/summon.txt" = "lib/gamedata/summon.txt", "/usr/local/share/angband/gamedata/terrain.txt" = "lib/gamedata/terrain.txt", "/usr/local/share/angband/gamedata/trap.txt" = "lib/gamedata/trap.txt", "/usr/local/share/angband/gamedata/ui_entry.txt" = "lib/gamedata/ui_entry.txt", "/usr/local/share/angband/gamedata/ui_entry_base.txt" = "lib/gamedata/ui_entry_base.txt", "/usr/local/share/angband/gamedata/ui_entry_renderer.txt" = "lib/gamedata/ui_entry_renderer.txt", "/usr/local/share/angband/gamedata/ui_knowledge.txt" = "lib/gamedata/ui_knowledge.txt", "/usr/local/share/angband/gamedata/vault.txt" = "lib/gamedata/vault.txt", "/usr/local/share/angband/gamedata/visuals.txt" = "lib/gamedata/visuals.txt", "/usr/local/share/angband/gamedata/world.txt" = "lib/gamedata/world.txt", "/usr/local/share/angband/help/commands.txt" = "lib/help/commands.txt", "/usr/local/share/angband/help/index.txt" = "lib/help/index.txt", "/usr/local/share/angband/help/r_comm.txt" = "lib/help/r_comm.txt", "/usr/local/share/angband/help/r_index.txt" = "lib/help/r_index.txt", "/usr/local/share/angband/help/symbols.txt" = "lib/help/symbols.txt", "/usr/local/share/angband/screens/crown.txt" = "lib/screens/crown.txt", "/usr/local/share/angband/screens/dead.txt" = "lib/screens/dead.txt", "/usr/local/share/angband/screens/news.txt" = "lib/screens/news.txt" }
+
+[source.cavezofphear]
+url = "https://deb.debian.org/debian/pool/main/c/cavezofphear/cavezofphear_0.5.1.orig.tar.gz"
+sha256 = "5bcb2975094721bedb823ba4697e27bfaae1115ff043b284fa156f5964d8d542"
+version = "0.5.1"
+license = "GPL-3.0"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+prepare = '''
+sed -i 's|phear/data/"|phear/data"|' src/chk.c
+'''
+
+[package.cavezofphear]
+source = "cavezofphear"
+about = "Dig for diamonds and dodge falling stones"
+test = ["cavezofphear", "", "", " ", "", "!", "^c", "\\^C|exit-"]
+compile = ["src/*.c"]
+libs = ["-lncurses"]
+files = { "/usr/local/share/phear/data/gover" = "data/gover", "/usr/local/share/phear/data/htext" = "data/htext", "/usr/local/share/phear/data/levels/01" = "data/levels/01", "/usr/local/share/phear/data/levels/02" = "data/levels/02", "/usr/local/share/phear/data/levels/03" = "data/levels/03", "/usr/local/share/phear/data/levels/04" = "data/levels/04", "/usr/local/share/phear/data/levels/05" = "data/levels/05", "/usr/local/share/phear/data/levels/06" = "data/levels/06", "/usr/local/share/phear/data/levels/07" = "data/levels/07", "/usr/local/share/phear/data/levels/08" = "data/levels/08", "/usr/local/share/phear/data/levels/09" = "data/levels/09", "/usr/local/share/phear/data/levels/10" = "data/levels/10", "/usr/local/share/phear/data/levels/11" = "data/levels/11", "/usr/local/share/phear/data/spgraf" = "data/spgraf", "/usr/local/share/phear/data/tdesc" = "data/tdesc" }
+
+[source.freesweep]
+url = "https://deb.debian.org/debian/pool/main/f/freesweep/freesweep_1.0.2.orig.tar.gz"
+sha256 = "ec9318eec04f8a7ce20c230620f830a17bcf02d8e161866750dfb0c89ff8fe72"
+version = "1.0.2"
+license = "GPL-2.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+prepare = '''
+sed -i 's/{ (exit 1); exit 1; }; }$/:; }/' configure
+CPPFLAGS="$CPPFLAGS" ./configure --host=x86_64 --build=x86_64
+sed -i 's/^extern int errno;//' *.c
+echo Color=1 >>sweeprc
+'''
+
+[package.freesweep]
+source = "freesweep"
+about = "Minesweeper on boards of any size"
+test = ["freesweep", "", "\n", "\n", "\n", "\n", "\n", "\n", "\n", "\n", "", "!", "q", "exit-"]
+compile = ["*.c"]
+flags = ["-DVERSION=\"1.0.1\""]
+libs = ["-lncurses"]
+files = { "/usr/local/share/sweeprc" = "sweeprc" }
+
+[source.gtypist]
+url = "https://deb.debian.org/debian/pool/main/g/gtypist/gtypist_2.9.5.orig.tar.gz"
+sha256 = "4059be9585683bbb84757dd4bbafa8ff4ecda2ed9eecd4e7594365843f05a266"
+version = "2.9.5"
+license = "GPL-3.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+prepare = '''
+touch config.h
+mkdir ncursesw
+echo '#include <ncurses.h>' >ncursesw/ncurses.h
+grep -rlE 'setlocale *\(LC_[A-Z]+, *""|nl_langinfo *\(CODESET' src | xargs sed -i -E 's/(setlocale *\(LC_[A-Z]+, *)""/\1"C.UTF-8"/;s/nl_langinfo *\(CODESET\)/"UTF-8"/'
+'''
+
+[package.gtypist]
+source = "gtypist"
+about = "Typing lessons with many keyboard layouts"
+test = ["gtypist", "", "!", "\u001b", "", "exit-"]
+compile = ["src/*.c"]
+flags = ["-I.", "-Isrc", "-DDATADIR=\"/usr/local/share/gtypist\"", "-DPACKAGE=\"gtypist\"", "-DPACKAGE_STRING=\"gtypist 2.9.5\"", "-DVERSION=\"2.9.5\"", "-DLOCALEDIR=\"/\""]
+libs = ["-lncurses", "-lm"]
+files = { "/usr/local/share/gtypist/c.typ" = "lessons/c.typ", "/usr/local/share/gtypist/cs.typ" = "lessons/cs.typ", "/usr/local/share/gtypist/d.typ" = "lessons/d.typ", "/usr/local/share/gtypist/demo.typ" = "lessons/demo.typ", "/usr/local/share/gtypist/esp.typ" = "lessons/esp.typ", "/usr/local/share/gtypist/gtypist.typ" = "lessons/gtypist.typ", "/usr/local/share/gtypist/ktbg.typ" = "lessons/ktbg.typ", "/usr/local/share/gtypist/ktbg_long.typ" = "lessons/ktbg_long.typ", "/usr/local/share/gtypist/ktde.typ" = "lessons/ktde.typ", "/usr/local/share/gtypist/ktde2.typ" = "lessons/ktde2.typ", "/usr/local/share/gtypist/ktde_neo.typ" = "lessons/ktde_neo.typ", "/usr/local/share/gtypist/ktde_number.typ" = "lessons/ktde_number.typ", "/usr/local/share/gtypist/ktdk.typ" = "lessons/ktdk.typ", "/usr/local/share/gtypist/ktdk2.typ" = "lessons/ktdk2.typ", "/usr/local/share/gtypist/ktdvorak.typ" = "lessons/ktdvorak.typ", "/usr/local/share/gtypist/ktdvorak_abcd.typ" = "lessons/ktdvorak_abcd.typ", "/usr/local/share/gtypist/ktdvorak_es.typ" = "lessons/ktdvorak_es.typ", "/usr/local/share/gtypist/kten.typ" = "lessons/kten.typ", "/usr/local/share/gtypist/ktes.typ" = "lessons/ktes.typ", "/usr/local/share/gtypist/ktes_cat.typ" = "lessons/ktes_cat.typ", "/usr/local/share/gtypist/ktfi.typ" = "lessons/ktfi.typ", "/usr/local/share/gtypist/ktfi_kids.typ" = "lessons/ktfi_kids.typ", "/usr/local/share/gtypist/ktfr.typ" = "lessons/ktfr.typ", "/usr/local/share/gtypist/ktfr2.typ" = "lessons/ktfr2.typ", "/usr/local/share/gtypist/kthu.typ" = "lessons/kthu.typ", "/usr/local/share/gtypist/kthu_expert.typ" = "lessons/kthu_expert.typ", "/usr/local/share/gtypist/ktit.typ" = "lessons/ktit.typ", "/usr/local/share/gtypist/ktnl.typ" = "lessons/ktnl.typ", "/usr/local/share/gtypist/ktnl_junior.typ" = "lessons/ktnl_junior.typ", "/usr/local/share/gtypist/ktno.typ" = "lessons/ktno.typ", "/usr/local/share/gtypist/ktpl.typ" = "lessons/ktpl.typ", "/usr/local/share/gtypist/ktru.typ" = "lessons/ktru.typ", "/usr/local/share/gtypist/ktru_long.typ" = "lessons/ktru_long.typ", "/usr/local/share/gtypist/ktru_slava.typ" = "lessons/ktru_slava.typ", "/usr/local/share/gtypist/ktsi.typ" = "lessons/ktsi.typ", "/usr/local/share/gtypist/kttr.typ" = "lessons/kttr.typ", "/usr/local/share/gtypist/m.typ" = "lessons/m.typ", "/usr/local/share/gtypist/n.typ" = "lessons/n.typ", "/usr/local/share/gtypist/q.typ" = "lessons/q.typ", "/usr/local/share/gtypist/r.typ" = "lessons/r.typ", "/usr/local/share/gtypist/ru.typ" = "lessons/ru.typ", "/usr/local/share/gtypist/s.typ" = "lessons/s.typ", "/usr/local/share/gtypist/t.typ" = "lessons/t.typ", "/usr/local/share/gtypist/ttde.typ" = "lessons/ttde.typ", "/usr/local/share/gtypist/u.typ" = "lessons/u.typ", "/usr/local/share/gtypist/v.typ" = "lessons/v.typ" }
+
+[source.nettoe]
+url = "https://deb.debian.org/debian/pool/main/n/nettoe/nettoe_1.5.1.orig.tar.gz"
+sha256 = "dbc2c08e7e0f7e60236954ee19a165a350ab3e0bcbbe085ecd687f39253881cb"
+version = "1.5.1"
+license = "GPL-2.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.nettoe]
+source = "nettoe"
+about = "Tic tac toe against the computer"
+test = ["nettoe", "", "!", "^c", "exit-0"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu
+make -C src
+cp src/nettoe "$OUT/nettoe"
+'''
+
+[source.petris]
+url = "https://deb.debian.org/debian/pool/main/p/petris/petris_1.0.1.orig.tar.gz"
+sha256 = "33f6f0e929262314e0ab1ed81f0ad85224285398238eadcada0d5d9faa8d4dde"
+version = "1.0.1"
+license = "public-domain"
+notice = ["README"]
+needs = ["ncurses"]
+prepare = '''
+sed -i 's/^\tint play;/\tint play = 1;/' main.c
+'''
+
+[package.petris]
+source = "petris"
+about = "Falling blocks, small and quick"
+test = ["petris", "", "\n", "", "!", "^c", "\\^C|exit-"]
+compile = ["*.c"]
+flags = ["-DHISCOREFILE=\"/var/games/petris\""]
+libs = ["-lncurses"]
+
+[source.tty-solitaire]
+url = "https://codeload.github.com/mpereira/tty-solitaire/tar.gz/refs/tags/v1.3.1"
+sha256 = "f2b80c8d5317e67db43c1dbf3b0f5f3dfea5e826c18744562615f1b1536ae433"
+version = "1.3.1"
+license = "MIT"
+notice = ["LICENSE"]
+needs = ["ncurses"]
+prepare = '''
+sed -i 's/^  initscr();/  setlocale(LC_ALL, "C.UTF-8");\n&/;1i #include <locale.h>' src/ttysolitaire.c
+'''
+
+[package.tty-solitaire]
+source = "tty-solitaire"
+about = "Klondike solitaire with drawn cards"
+test = ["tty-solitaire", " ", "", "!", "q", "exit-0"]
+compile = ["src/*.c"]
+flags = ["-DVERSION=\"1.3.1\""]
+libs = ["-lncursesw"]
+
+[source.wordplay]
+url = "https://deb.debian.org/debian/pool/main/w/wordplay/wordplay_8.0.orig.tar.gz"
+sha256 = "a16132bed7e6728ce367e12f4759e2a27c6f93482639359aad5c4d52116899a0"
+version = "8.0.0"
+license = "GPL-3.0"
+notice = ["LICENSE"]
+
+[package.wordplay]
+source = "wordplay"
+about = "Find anagrams"
+test = ["wordplay -s listen", "SILENT"]
+compile = ["wordplay.c"]
+files = { "words721.txt" = "words721.txt" }
+
+[source.gnushogi]
+url = "https://deb.debian.org/debian/pool/main/g/gnushogi/gnushogi_1.5~git20140725.orig.tar.gz"
+sha256 = "bd69e9fe7a2dd0d965b585149b59a95374fcd46f099bef10a5c12db448ab3da7"
+version = "1.5.0"
+license = "GPL-3.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.gnushogi]
+source = "gnushogi"
+about = "Shogi, Japanese chess, against the computer"
+test = ["gnushogi", "", "!", "quit\n", "exit-"]
+build = '''
+sed -i 's/if test "x$ac_cv_lib_curses_clrtoeol" = xyes/if true/;s/if test "$HAVE_CURSES" = "no"/if false/' configure
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --with-curses LIBS=-lncurses
+make -C gnushogi LIBS="-lncurses -lm" gnushogi
+cp gnushogi/gnushogi "$OUT/gnushogi"
+'''
+
+[package.freedoom2-wad]
+source = "freedoom"
+about = "Freedoom Phase 2 game data for doom -iwad /usr/local/share/freedoom2-wad"
+data = true
+build = "cp freedoom2.wad \"$OUT/freedoom2-wad\""
+
+[source.flite]
+url = "https://deb.debian.org/debian/pool/main/f/flite/flite_2.2.orig.tar.gz"
+sha256 = "ab1555fe5adc3f99f1d4a1a0eb1596d329fd6d74f1464a0097c81f53c0cf9e5c"
+version = "2.2.0"
+license = "BSD-4-Clause"
+notice = ["COPYING"]
+prepare = '''
+cp "$PORTS/../flite/au_xii.c" src/audio/au_none.c
+printf 'LEXES = cmulex\nLANGS = usenglish\nVOXES = cmu_us_kal16 cmu_us_slt\nEXTRABINS =\n' >config/xii.lv
+'''
+
+[package.flite]
+source = "flite"
+about = "Speak text aloud"
+test = ["flite \"hello from twelve\"; flite -lv", "slt"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --with-audio=none --disable-shared --with-langvox=xii
+make
+cp bin/flite "$OUT/flite"
+'''
+uses = ["ports/flite/au_xii.c"]
+
+[source.flac]
+url = "https://deb.debian.org/debian/pool/main/f/flac/flac_1.5.0+ds.orig.tar.xz"
+sha256 = "51d6a5bf5a37b67f9af847daa07c07091f6bf1583d5abb7fbb064bc68428b0f1"
+version = "1.5.0"
+license = "GPL-2.0"
+notice = ["COPYING.GPL", "COPYING.Xiph"]
+
+[package.flac]
+source = "flac"
+about = "Encode and decode FLAC sound"
+test = ["head -c 96000 /dev/zero >a.raw; flac --force-raw-format --endian=little --sign=signed --channels=2 --bps=16 --sample-rate=48000 a.raw; flac -t a.flac; rm a.*", "ok"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --disable-ogg --disable-cpplibs --disable-asm-optimizations --disable-multithreading --disable-shared --disable-stack-smash-protection
+make -C src/libFLAC
+make -C src/share
+make -C src/flac
+cp src/flac/flac "$OUT/flac"
+'''
+
+[source.lame]
+url = "https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz"
+sha256 = "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e"
+version = "3.100.0"
+license = "LGPL-2.0"
+notice = ["COPYING"]
+
+[package.lame]
+source = "lame"
+about = "Encode MP3 sound"
+test = ["head -c 96000 /dev/zero >a.raw; lame -r -s 48 --quiet a.raw a.mp3 && ls -l a.mp3; rm a.*", "a\\.mp3"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --disable-shared --disable-decoder --disable-gtktest
+make -C libmp3lame
+make -C frontend lame
+cp frontend/lame "$OUT/lame"
+'''
+
+[source.joe]
+url = "https://deb.debian.org/debian/pool/main/j/joe/joe_4.6.orig.tar.gz"
+sha256 = "495a0a61f26404070fe8a719d80406dc7f337623788e445b92a9f6de512ab9de"
+version = "4.6.0"
+license = "GPL-2.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+
+[package.joe]
+source = "joe"
+about = "Joe, an editor with WordStar keys"
+test = ["joe a", "hello joe", "!", "^k", "x", "", "exit-0"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --disable-termidx --prefix=/usr/local
+sed -i 's/^extern int errno;//' joe/*.h joe/*.c
+make -C joe joe
+cp joe/joe "$OUT/joe"
+'''
+
+[source.ne]
+url = "https://deb.debian.org/debian/pool/main/n/ne/ne_3.3.3.orig.tar.gz"
+sha256 = "5d39ceb3a76e6f32a0b2336bbbe03b8303f77dd8684c826083c0bc0d50ee2eeb"
+version = "3.3.3"
+license = "GPL-3.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+prepare = '''
+sed -i 's/siginterrupt(.*);/;/' src/support.c
+grep -rlE 'setlocale *\(LC_[A-Z]+, *""|nl_langinfo *\(CODESET' src | xargs sed -i -E 's/(setlocale *\(LC_[A-Z]+, *)""/\1"C.UTF-8"/;s/nl_langinfo *\(CODESET\)/"UTF-8"/'
+'''
+
+[package.ne]
+source = "ne"
+about = "Nice editor, with menus and undo"
+test = ["ne a", "hello ne", "!", "^q", "", "y", "exit-"]
+build = '''
+make -C src CC="$CC" CFLAGS="$CFLAGS $CPPFLAGS" LDFLAGS="$LDFLAGS" ne
+cp src/ne "$OUT/ne"
+'''
+
+[source.tig]
+url = "https://deb.debian.org/debian/pool/main/t/tig/tig_2.5.8.orig.tar.gz"
+sha256 = "b70e0a42aed74a4a3990ccfe35262305917175e3164330c0889bd70580406391"
+version = "2.5.8"
+license = "GPL-2.0"
+notice = ["COPYING"]
+needs = ["ncurses"]
+prepare = '''
+sed -i 's/^#include <wordexp.h>/#include "compat\/compat.h"/' src/io.c
+grep -rlE 'setlocale *\(LC_[A-Z]+, *""|nl_langinfo *\(CODESET' src | xargs sed -i -E 's/(setlocale *\(LC_[A-Z]+, *)""/\1"C.UTF-8"/;s/nl_langinfo *\(CODESET\)/"UTF-8"/'
+'''
+
+[package.tig]
+source = "tig"
+about = "Browse git history"
+test = ["git init -q r && cd r && git -c user.name=a -c user.email=a commit -q --allow-empty -m first; tig", "", "", "!", "q", "exit-0"]
+deps = "git>=2.47.1"
+build = '''
+make CC="$CC" CFLAGS="-O2 -w -DNO_WORDEXP -Dwarn=tig_warn" LDLIBS="compat/wordexp.o -lncursesw" CPPFLAGS="$CPPFLAGS" prefix=/usr/local compat/wordexp.o src/tig
+cp src/tig "$OUT/tig"
+'''
+
+[source.gawk]
+url = "https://deb.debian.org/debian/pool/main/g/gawk/gawk_5.2.1.orig.tar.xz"
+sha256 = "2337a0283b180ec1b9c727973a34781c6478b3ae9bcbdcca0a4dc49861d75a65"
+version = "5.2.1"
+license = "GPL-3.0"
+notice = ["COPYING"]
+prepare = '''
+sed -i 's/\berr\b *(/gawk_err(/g' *.c *.h support/*.c
+'''
+
+[package.gawk]
+source = "gawk"
+about = "GNU awk"
+test = ["gawk 'BEGIN { a[3]; a[1]; n = asorti(a, b); print n, b[1], strftime(\"%Y\", 0) }'", "2 1 1970"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --disable-nls --disable-extensions --disable-mpfr --without-readline
+sed -i 's/getopt.$(OBJEXT)//;s/getopt1.$(OBJEXT)//' support/Makefile
+make -C support
+make gawk
+cp gawk "$OUT/gawk"
+'''
+
+[source.remind]
+url = "https://deb.debian.org/debian/pool/main/r/remind/remind_05.03.07.orig.tar.gz"
+sha256 = "d296e5dc4b10d08fbc29e3e0ced7a32abde74ba241bdcd8ba314193877c1e51d"
+version = "5.3.7"
+license = "GPL-2.0"
+notice = ["COPYRIGHT"]
+
+[package.remind]
+source = "remind"
+about = "Calendar and alarms in a small language"
+test = ["echo \"REM 25 Dec MSG Holiday\" >r; remind -c r 1 dec 2026; rm r", "Holiday"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu
+make -C src remind
+cp src/remind "$OUT/remind"
+'''
+
+[source.tidy]
+url = "https://deb.debian.org/debian/pool/main/t/tidy-html5/tidy-html5_5.8.0.orig.tar.gz"
+sha256 = "2fc78c4369cde9a80f4ae3961880bd003ac31e8b160f6b9422645bab3be5a6cf"
+version = "5.8.0"
+license = "W3C"
+notice = ["README/LICENSE.txt"]
+
+[package.tidy]
+source = "tidy"
+about = "Check and clean HTML"
+test = ["echo '<p>hi' | tidy -q 2>&1", "</p>"]
+compile = ["src/*.c", "console/tidy.c"]
+flags = ["-Iinclude", "-Isrc", "-DLIBTIDY_VERSION=\"5.8.0\"", "-DRELEASE_DATE=\"2021.07.16\"", "-DBUILD_SHARED_LIB=0"]
+
+[source.libxml2]
+url = "https://deb.debian.org/debian/pool/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14.orig.tar.xz"
+sha256 = "4fe913dec8b1ab89d13b489b419a8203176ea39e931eaa0d25b17eafb9c279e9"
+version = "2.9.14"
+license = "MIT"
+notice = ["Copyright"]
+
+[package.xmllint]
+source = "libxml2"
+about = "Check and query XML"
+test = ["echo '<a><b>7</b></a>' >x; xmllint --xpath '//b/text()' x; rm x", "7"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --disable-shared --without-python --without-lzma --without-iconv --without-threads --with-zlib=no --without-http --without-ftp
+make xmllint
+cp xmllint "$OUT/xmllint"
+'''
+
+[source.cflow]
+url = "https://deb.debian.org/debian/pool/main/c/cflow/cflow_1.7.orig.tar.xz"
+sha256 = "9e278b10ea420a1ab7ecccd8335fc31fb1921e91ab99d77e33df0729e19dca3b"
+version = "1.7.0"
+license = "GPL-3.0"
+notice = ["COPYING"]
+
+[package.cflow]
+source = "cflow"
+about = "Print which C function calls which"
+test = ["echo 'void b(void) {} int main(void) { b(); }' >a.c; cflow a.c; rm a.c", "main\\(\\).*b\\(\\)"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --disable-nls
+make -C gnu
+make -C src cflow
+cp src/cflow "$OUT/cflow"
+'''
+
+[source.cproto]
+url = "https://deb.debian.org/debian/pool/main/c/cproto/cproto_4.7x.orig.tar.gz"
+sha256 = "fb24b7254d8a5118913d3b7a54331975e60553afc70b88e4e7c2998203478cfe"
+version = "4.7.0"
+license = "public-domain"
+notice = ["LICENSE"]
+
+[package.cproto]
+source = "cproto"
+about = "Write C prototypes from source"
+test = ["echo 'int add(int a, int b) { return a + b; }' >a.c; cproto -E 0 a.c; rm a.c", "int add\\(int a, int b\\);"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu
+make cproto
+cp cproto "$OUT/cproto"
+'''
+
+[source.diffstat]
+url = "https://deb.debian.org/debian/pool/main/d/diffstat/diffstat_1.67.orig.tar.xz"
+sha256 = "aeae886e9243ba50b42e9d5694e74e76ed00ee76c8cc2f32a38c8625bce87089"
+version = "1.67.0"
+license = "MIT"
+notice = ["COPYING"]
+
+[package.diffstat]
+source = "diffstat"
+about = "Summarise a diff"
+test = ["printf 'diff a/f b/f\\n--- a/f\\n+++ b/f\\n@@ -1 +1 @@\\n-x\\n+y\\n' | diffstat", "1 file changed"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu
+make
+cp diffstat "$OUT/diffstat"
+'''
+
+[source.antiword]
+url = "https://deb.debian.org/debian/pool/main/a/antiword/antiword_0.37.orig.tar.gz"
+sha256 = "4415e79d9f4c8d282a1cffbdaffe7ec0178982b9608e79bfd18561234a43e0cc"
+version = "0.37.0"
+license = "GPL-2.0"
+notice = ["Docs/COPYING"]
+
+[package.antiword]
+source = "antiword"
+about = "Print old Word documents as text"
+test = ["antiword", "Name: antiword"]
+build = '''
+make -f Makefile.Linux CC="$CC" LD="$CC" CFLAGS='-O2 -w -fcommon -DNDEBUG -DGLOBAL_ANTIWORD_DIR=\"/usr/local/share/antiword\"' LDFLAGS= antiword
+cp antiword "$OUT/antiword"
+'''
+
+[source.catdoc]
+url = "https://deb.debian.org/debian/pool/main/c/catdoc/catdoc_0.95.orig.tar.gz"
+sha256 = "0d6ef66ff18d93915e62d77845194ba92bf49b60305c51f866a6f55421e37a79"
+version = "0.95.0"
+license = "GPL-2.0"
+notice = ["COPYING"]
+
+[package.catdoc]
+source = "catdoc"
+about = "Read text from Word files"
+test = ["echo plain words >t; catdoc -b t; catdoc -V; rm t", "atdoc"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --disable-wordview --disable-charset-check
+make -C src catdoc
+cp src/catdoc "$OUT/catdoc"
+'''
+
+[source.tweak]
+url = "https://deb.debian.org/debian/pool/main/t/tweak/tweak_3.02.orig.tar.gz"
+sha256 = "5b4c19b1bf8734d1623e723644b8da58150b882efa9f23bbe797c3922f295a1a"
+version = "3.02.0"
+license = "MIT"
+notice = ["LICENCE"]
+needs = ["ncurses"]
+
+[package.tweak]
+source = "tweak"
+about = "Hex editor for very large files"
+test = ["echo hello >h; tweak h", "", "!", "^x", "^c", "exit-0"]
+build = '''
+make CC="$CC $CFLAGS $CPPFLAGS" LINK="$CC $LDFLAGS" LIBS=-lncurses tweak
+cp tweak "$OUT/tweak"
+'''
+
+[source.z80dasm]
+url = "https://deb.debian.org/debian/pool/main/z/z80dasm/z80dasm_1.1.6.orig.tar.gz"
+sha256 = "76d3967bb028f380a0c4db704a894c2aa939951faa5c5630b3355c327c0bd360"
+version = "1.2.0"
+license = "GPL-2.0"
+notice = ["COPYING"]
+
+[package.z80dasm]
+source = "z80dasm"
+about = "Disassemble Z80 code"
+test = ["printf '\\076\\007\\311' >z; z80dasm z; rm z", "ld a,007h.*ret"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu
+make
+cp src/z80dasm "$OUT/z80dasm"
+'''
+
+[source.cksfv]
+url = "https://deb.debian.org/debian/pool/main/c/cksfv/cksfv_1.3.15.orig.tar.bz2"
+sha256 = "a173be5b6519e19169b6bb0b8a8530f04303fe3b17706927b9bd58461256064c"
+version = "1.3.15"
+license = "GPL-2.0"
+notice = ["COPYING"]
+prepare = '''
+touch src/config.h
+'''
+
+[package.cksfv]
+source = "cksfv"
+about = "Create and check SFV checksums"
+test = ["echo hello >h; cksfv h; rm h", "363A3020"]
+compile = ["src/*.c"]
+flags = ["-DVERSION=\"1.3.15\"", "-include", "stdint.h"]
+
+[source.cabextract]
+url = "https://deb.debian.org/debian/pool/main/c/cabextract/cabextract_1.11.orig.tar.gz"
+sha256 = "b5546db1155e4c718ff3d4b278573604f30dd64c3c5bfd4657cd089b823a3ac6"
+version = "1.11.0"
+license = "GPL-3.0"
+notice = ["COPYING"]
+
+[package.cabextract]
+source = "cabextract"
+about = "Unpack Microsoft cabinet files"
+test = ["cabextract --version", "cabextract version"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu
+make cabextract
+cp cabextract "$OUT/cabextract"
+'''
+
+[source.compress]
+url = "https://deb.debian.org/debian/pool/main/n/ncompress/ncompress_5.0.orig.tar.gz"
+sha256 = "96ec931d06ab827fccad377839bfb91955274568392ddecf809e443443aead46"
+version = "5.0.0"
+license = "Unlicense"
+notice = ["LICENSE.txt"]
+
+[package.compress]
+source = "compress"
+about = "The old Unix compress for .Z files"
+test = ["yes twelve | head -50 >t; compress t; compress -dc t.Z | tail -1; rm t.Z", "twelve\\n"]
+compile = ["compress.c"]
+flags = ["-DUSERMEM=800000", "-DLSTAT"]
+
+[source.zopfli]
+url = "https://deb.debian.org/debian/pool/main/z/zopfli/zopfli_1.0.3.orig.tar.gz"
+sha256 = "e955a7739f71af37ef3349c4fa141c648e8775bceb2195be07e86f8e638814bd"
+version = "1.0.3"
+license = "Apache-2.0"
+notice = ["COPYING"]
+
+[package.zopfli]
+source = "zopfli"
+about = "Slow gzip that makes smaller files"
+test = ["echo hello zopfli >z; zopfli -c z | brotli -V >/dev/null; zopfli z; gunzip z.gz; cat z; rm z", "hello zopfli\\n.*exit"]
+compile = ["src/zopfli/*.c"]
+libs = ["-lm"]
+
+[source.tre]
+url = "https://deb.debian.org/debian/pool/main/t/tre/tre_0.9.0.orig.tar.gz"
+sha256 = "f57f5698cafdfe516d11fb0b71705916fe1162f14b08cf69d7cf86923b5a2477"
+version = "0.9.0"
+license = "BSD-2-Clause"
+notice = ["LICENSE"]
+
+[package.agrep]
+source = "tre"
+about = "Grep that allows typing mistakes"
+test = ["echo kernel panic | agrep -2 kernal", "kernel panic"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --disable-shared --disable-nls
+make -C lib
+make -C src agrep
+cp src/agrep "$OUT/agrep"
+'''
+
+[source.duff]
+url = "https://deb.debian.org/debian/pool/main/d/duff/duff_0.5.2.orig.tar.bz2"
+sha256 = "5615ce50f971d29f6a13bbf4d4ab2d5a7134aad157741515c51d3921aa1b755d"
+version = "0.5.2"
+license = "Zlib"
+notice = ["COPYING"]
+
+[package.duff]
+source = "duff"
+about = "Find duplicate files"
+test = ["echo x >a; echo x >b; duff a b; rm a b", "2 files in cluster"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --disable-nls ac_cv_func_malloc_0_nonnull=yes ac_cv_func_realloc_0_nonnull=yes
+make -C src duff
+cp src/duff "$OUT/duff"
+'''
+
+[source.jpeg]
+url = "https://www.ijg.org/files/jpegsrc.v9f.tar.gz"
+sha256 = "04705c110cb2469caa79fb71fba3d7bf834914706e9641a4589485c1f832565b"
+version = "9.6.0"
+license = "IJG"
+notice = ["README"]
+
+[package.cjpeg]
+source = "jpeg"
+about = "Make JPEG pictures"
+test = ["printf 'P3 1 1 255 200 0 0\\n' >p; cjpeg p | od -c | head -1; rm p", "J   F   I   F"]
+build = '''
+./configure --host=x86_64-elf --disable-shared
+make cjpeg
+cp cjpeg "$OUT/cjpeg"
+'''
+
+[package.djpeg]
+source = "jpeg"
+about = "Turn JPEG pictures into PPM"
+test = ["printf 'P3 1 1 255 200 0 0\\n' >p; djpeg p; rm p", "Not a JPEG"]
+build = '''
+./configure --host=x86_64-elf --disable-shared
+make djpeg
+cp djpeg "$OUT/djpeg"
+'''
+
+[source.ccrypt]
+url = "https://deb.debian.org/debian/pool/main/c/ccrypt/ccrypt_1.11.orig.tar.gz"
+sha256 = "b19c47500a96ee5fbd820f704c912f6efcc42b638c0a6aa7a4e3dc0a6b51a44f"
+version = "1.11.0"
+license = "GPL-2.0"
+notice = ["COPYING"]
+
+[package.ccrypt]
+source = "ccrypt"
+about = "Encrypt files with a password"
+test = ["echo secret >c; ccrypt -e -K k c; ccrypt -c -K k c.cpt; rm c.cpt", "secret\\n"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --disable-emacs --disable-nls
+sed -i 's/ getopt.o getopt1.o//' src/Makefile
+make -C src ccrypt
+cp src/ccrypt "$OUT/ccrypt"
+'''
+
+[source.lhasa]
+url = "https://deb.debian.org/debian/pool/main/l/lhasa/lhasa_0.4.0.orig.tar.xz"
+sha256 = "c99f668f87ed31aee6bbb2ce18cf72638b86fdd0c07cc5809006ac95a9f2cd11"
+version = "0.4.0"
+license = "ISC"
+notice = ["COPYING"]
+prepare = '''
+echo '#define LHA_ARCH LHA_ARCH_UNIX' >config.h
+'''
+
+[package.lha]
+source = "lhasa"
+about = "Unpack LHA archives"
+test = ["lha", "LHa|lha"]
+compile = ["lib/*.c", "src/*.c"]
+without = ["lib/bit_stream_reader.c", "lib/lh_new_decoder.c", "lib/lha_arch_win32.c", "lib/pma_common.c", "lib/tree_decode.c"]
+flags = ["-I.", "-Ilib/public", "-Ilib", "-DPACKAGE_NAME=\"Lhasa\"", "-DPACKAGE_VERSION=\"0.4.0\""]
+
+[source.detox]
+url = "https://deb.debian.org/debian/pool/main/d/detox/detox_2.0.0.orig.tar.gz"
+sha256 = "46e646855cfeae5aa51d00c834f7eeeb5967188aaa17f8882a14f98343d82924"
+version = "2.0.0"
+license = "BSD-3-Clause"
+notice = ["LICENSE"]
+prepare = '''
+touch config.h
+'''
+
+[package.detox]
+source = "detox"
+about = "Rename files with awkward names"
+test = ["touch \"a b\"; detox \"a b\"; ls; rm a_b", "a_b"]
+compile = ["src/*.c"]
+without = ["src/check_table.c", "src/escape_utf_8.c", "src/generate_builtin_table.c"]
+flags = ["-I.", "-include", "unistd.h", "-DPACKAGE_STRING=\"detox 2.0.0\"", "-DDATADIR=\"/usr/share\"", "-DSYSCONFDIR=\"/etc\""]
+
+[source.scdoc]
+url = "https://git.sr.ht/~sircmpwn/scdoc/archive/1.11.3.tar.gz"
+sha256 = "4c5c6136540384e5455b250f768e7ca11b03fdba1a8efc2341ee0f1111e57612"
+version = "1.11.3"
+license = "MIT"
+notice = ["COPYING"]
+
+[package.scdoc]
+source = "scdoc"
+about = "Write man pages in plain text"
+test = ["printf 'x(1)\\n\\n# NAME\\n\\nx - y\\n' | scdoc", "\\.SH NAME"]
+compile = ["src/*.c"]
+flags = ["-Iinclude", "-DVERSION=\"1.11.3\""]
+
+[source.pkgconf]
+url = "https://deb.debian.org/debian/pool/main/p/pkgconf/pkgconf_1.8.1.orig.tar.xz"
+sha256 = "644361ada2942be05655d4452eb018791647c31bba429b287f1f68deb2dc6840"
+version = "1.8.1"
+license = "ISC"
+notice = ["COPYING"]
+
+[package.pkgconf]
+source = "pkgconf"
+about = "Find compiler flags of libraries"
+test = ["printf 'Name: x\\nDescription: x\\nVersion: 1\\nLibs: -lx\\n' >x.pc; PKG_CONFIG_PATH=. pkgconf --libs x; rm x.pc", "-lx"]
+build = '''
+./configure --host=x86_64-elf --build=x86_64-linux-gnu --disable-shared
+make pkgconf
+cp pkgconf "$OUT/pkgconf"
+'''

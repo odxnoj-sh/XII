@@ -16,9 +16,9 @@ user. Without login it leaves a shell, and leaving that starts wm again. If wm
 cannot start, a text login or a shell takes its place.
 
 Each window runs a shell. Click a window to select it and bring it forward.
-The right button opens the menu: New, Resize, Move, Delete, Hide, Save, Lives
-and the hidden windows. Hold, move to an item and release, or click and click
-again.
+The right button opens the menu: New, Resize, Move, Delete, Hide, Save, Lives,
+Run and the hidden windows. Hold, move to an item and release, or click and
+click again.
   New       sweep a rectangle with the right button for the new window
   Resize    click a window, then sweep its new rectangle
   Move      press on a window and drag it
@@ -26,6 +26,7 @@ again.
   Hide      click the window to hide; its program keeps running
   Save      click the window to save it with its running programs
   Lives     lists the saved windows, newest first; pick one to bring it back
+  Run       opens the launcher
 Esc or another button cancels. The left button drags a title bar to move and
 a border or corner to resize; the right button drags a border to move.
 
@@ -33,11 +34,19 @@ The left button selects text. The middle button opens the text menu: snarf
 copies, paste inserts, send snarfs and pastes with a newline, scroll or
 noscroll sets whether output waits for the reader. In the scroll bar the
 left button goes back, the right one forward and the middle one jumps.
-Super+Enter new, Super+Q delete, Super+M hide, Super+J/K next and previous,
+Super+Enter new, Super+D launcher, Super+B stray, Super+Q delete, Super+M hide,
+Super+J/K next and previous,
 Super+arrows or H/L/U/S move, with Shift resize, Super+C saves the window,
 Super+Z brings back the newest saved one, Super+R rereads the config,
 Super+Shift+Q quits. Page Up/Down and the wheel scroll. Ctrl-C interrupts
 the foreground command unless the program asked for raw keys.
+
+The launcher lists the programs in /bin and /usr/local/bin. Type a part of a
+name; names that start with it come first. Up, Down, the wheel or the mouse
+pick one, Enter or a click runs it in a new window, Esc or Super+D closes the
+list. Words after the name go to the program: str xii.nya.je opens that page
+in stray. A program that only prints something leaves its window open with a
+shell in it; the window of a full screen program closes with it.
 
 A saved window holds its text, its programs, their memory and open files, and
 goes on where it was. The last nine are kept. Closing a window saves it first.
@@ -54,7 +63,8 @@ root can read them. Remove the directory to forget them.
 The terminal reads UTF-8 and CSI H f J K A B C D G d. SGR 1, 4, 7 and 22, 24,
 27 control bold, underline and reverse. CSI 18 t reports rows and columns,
 CSI 16 t the cell size, CSI 6 n the cursor position. CSI ? 1000 h and ? 1006 h
-enable SGR mouse reports, CSI ? 9001 h raw keys; l disables them.
+enable SGR mouse reports, CSI ? 9001 h raw keys, CSI ? 5 h swaps the text and
+background colors of the window; l disables them.
 CSI ? 9002 h sends every key press and release as a keyboard scancode, and byte
 255 when all keys count as released: at the start and when the window loses the
 focus. In that mode ESC ] frame;W;H BEL and then W*H bytes, each a color
@@ -70,8 +80,8 @@ color.active, color.border, color.frame, font.ui, font.terminal,
 font.terminal.scale, scrollback, autosave, startup, autostart, login and
 bind.super+KEY
 or bind.super+shift+KEY = ACTION. KEY is a letter, digit, enter or an arrow.
-Actions: terminal, close, hide, save, wake, menu, focus-next, focus-prev,
-move-up/down/left/right, resize-up/down/left/right, reload, quit, none, which
+Actions: terminal, launcher, close, hide, save, wake, menu, focus-next,
+focus-prev, move-up/down/left/right, resize-up/down/left/right, reload, quit, none, which
 removes the binding, and launch:/absolute/path.
 Super+R applies a changed config at once, resolution, fonts and wallpaper
 included, and keeps the windows. If something in it is wrong, a notice names

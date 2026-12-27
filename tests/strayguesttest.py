@@ -69,9 +69,20 @@ def main():
         assert "keep" in out and "sid" not in out and "secret" not in out and "-rw------- " in out, out
         keys.type(f"stray {site}/again\n")
         wait(seen, ("GET", "/again", "keep=1", b""))
+        time.sleep(1)
+        keys.type("m")
+        keys.tap("up")
+        keys.type("\n")
+        time.sleep(0.5)
+        keys.type("\t\t\n" + "\t" * 15 + "\n")
+        time.sleep(0.5)
+        keys.type("q")
+        time.sleep(1)
+        keys.type("cat /home/.strayrc >/dev/cons; echo end >/dev/cons\n")
+        assert "theme = dark\n" in g.until(b"end\n", 20)
     server.shutdown()
     assert sum(method == "POST" for method, *_ in seen) == 1, seen
-    print("stray signs in with POST, follows the redirect and keeps its cookies: PASS")
+    print("stray signs in with POST, follows the redirect keeps its cookies and saves its settings: PASS")
 
 
 if __name__ == "__main__":

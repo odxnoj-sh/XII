@@ -31,7 +31,8 @@ Sun Gallant too.
 Windows are created with `Super+Enter` or from the right click menu.
 
 
-Keyboard: `Super+Enter` new, `Super+Q` delete, `Super+M` hide,
+Keyboard: `Super+Enter` new, `Super+D` a launcher for every installed program,
+`Super+B` the browser, `Super+Q` delete, `Super+M` hide,
 `Super+J`/`Super+K` next/previous, `Super+arrows` move,
 `Super+Shift+arrows` resize, `Super+Shift+Q` quit.
 
@@ -83,7 +84,7 @@ bind.super+q = close
 - `autostart` - `yes` starts `wm` at boot
 - `login` - `yes` asks for a name and password at boot, on the screen of `wm`
   or on the console
-- `bind.super+KEY = action` - `terminal`, `close`, `hide`, `menu`,
+- `bind.super+KEY = action` - `terminal`, `launcher`, `close`, `hide`, `menu`,
   `focus-next`, `focus-prev`, `move-up/down/left/right`,
   `resize-up/down/left/right`, `reload`, `quit`, `none`, or `launch:/path`
 
@@ -112,6 +113,7 @@ use it for their pictures:
 HTTP and verified HTTPS, text, links, forms, cookies, images, a part of CSS,
 history and a page cache. The search engine is wiby, brave, duckduckgo,
 marginalia, mwmbl, rightdao, wikipedia or any address you put into `~/.strayrc`.
+Right-click for the menu: bookmarks, dark mode and the other settings are there.
 The address bar takes a URL or words to search for (click it or press
 `Ctrl-L`). Pages show up while they load, and connections are reused.
 There is no JavaScript and there won't be any. GitHub and 4chan work without
@@ -132,19 +134,22 @@ Other repositories go in `/etc/cpkg/repos.conf`;
 [ports/cpkg/README.md](ports/cpkg/README.md) has the format and explains how to
 build and publish one.
 
-[ports/packages/packages.toml](ports/packages/packages.toml) describes 172
+[ports/packages/packages.toml](ports/packages/packages.toml) describes 223
 packages, built from pinned upstream sources:
 
-- games: `tetris`, `vitetris`, `nethack`, `doom` with sound, music and the
-  Freedoom data, `zork1` to `zork3`, `adventure`, `pacman`, `ninvaders`,
-  `moon-buggy`, `twenty48`, `nudoku`, `backgammon`, `trek`, `mines`, `rogue`,
-  `brogue`, `gnugo`, `frotz`, ...
-- languages and tools: `git`, `python` (MicroPython), `lua`, `janet`, `mujs`,
-  `bash`, `ksh`, `awk`, `forth`, `scheme`, `gmake`, `m4`, `flex`, `yacc`,
-  `nasm`, `patch`, `diff`, `ctags`, `cscope`, `sqlite3`, `jq`
-- editors and terminal: `vim`, `vi`, `nano`, `mg`, `kilo`, `less`, `dvtm`,
-  `hexedit`
+- games: `quake` with the LibreQuake maps, `doom` with sound, music and the
+  Freedoom data, `nes` and `gb` for NES and Game Boy files, `twin-dragons`,
+  `thwaite` and `libbet`, `angband`, `nethack`, `zork1` to `zork3`,
+  `adventure`, `pacman`, `ninvaders`, `moon-buggy`, `twenty48`, `nudoku`,
+  `tetris`, `tty-solitaire`, `backgammon`, `trek`, `mines`, `rogue`, `brogue`,
+  `gnugo`, `gnushogi`, `frotz`, ...
+- languages and tools: `git`, `tig`, `python` (MicroPython), `lua`, `janet`,
+  `mujs`, `bash`, `ksh`, `awk`, `forth`, `scheme`, `gmake`, `m4`, `flex`,
+  `yacc`, `nasm`, `patch`, `diff`, `ctags`, `cscope`, `sqlite3`, `jq`
+- editors and terminal: `vim`, `vi`, `nano`, `ne`, `joe`, `mg`, `kilo`, `less`,
+  `dvtm`, `hexedit`
 - files: `rsync`, `xz`, `zstd`, `bzip2`, `lz4`, `zip`, `unzip`, `ncdu`, `tree`
+- sound and pictures: `flite` speaks, `flac`, `lame`, `cjpeg`, `djpeg`
 - network: `curl`, `ssh`, `sshd`, `scp`, `ssh-keygen`, `darkhttpd`, `sfeed`
 
 `git clone https://...` works, submodules and other parts of git that are shell

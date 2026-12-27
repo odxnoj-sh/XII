@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hold Super and tap Enter and Q quickly in the window manager."""
+"""Hold Super and tap Enter and Q quickly, then start programs with Super+D and Super+B."""
 import tempfile
 import time
 
@@ -12,6 +12,13 @@ def shells(g, keys):
     time.sleep(1)
     keys.type("echo end >/dev/cons\n")
     return g.until(b"end\n", 5).count("sh -i\n")
+
+
+def combo(keys, key):
+    keys.key("meta_l", True)
+    keys.tap(key)
+    keys.key("meta_l", False)
+    time.sleep(0.5)
 
 
 def main():
@@ -31,6 +38,18 @@ def main():
             counts.append(shells(g, keys))
         assert counts == [1, 6, 2], counts
         print("five terminals opened and four closed while Super was held: PASS")
+        combo(keys, "d")
+        keys.type("cp /etc/hostname /dev/cons\n")
+        g.until(b"xii\n", 5)
+        time.sleep(1)
+        keys.type("echo shell >/dev/cons\n")
+        g.until(b"shell\n", 5)
+        combo(keys, "b")
+        time.sleep(1)
+        combo(keys, "ret")
+        keys.type("ps >/dev/cons; echo end >/dev/cons\n")
+        assert "stray\n" in g.until(b"end\n", 5)
+        print("Super+D runs a program and keeps its window, Super+B opens stray: PASS")
 
 
 main()

@@ -200,7 +200,7 @@ def graphical(Guest, tmp, ram, save=None):
         d.btn('right', True); time.sleep(.4)
         d.capture('wm-hidden-menu')
         d.btn('right', False); time.sleep(.3)
-        d.menu(590, 300, 7); time.sleep(.5)
+        d.menu(590, 300, 8); time.sleep(.5)
         assert title(d, 500, 25, True), 'restored window missing or inactive'
         d.menu(300, 25, 3); d.click(300, 250, 'right')
         assert d.ink(480, 22, 40, 20) == 0, 'deleted window still drawn'
