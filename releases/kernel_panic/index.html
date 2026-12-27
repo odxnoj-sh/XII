@@ -37,21 +37,21 @@
 <td valign="top">
 <h2>kernel_panic</h2>
 
-<p>XII 0.3, 2026/12/27</p>
+<p>XII 0.3.1, 2026/12/27</p>
 
 <p><img src="../../img/kernel_panic.jpeg" width="640" height="420" border="1" alt="kernel_panic"></p>
 
 <h3>get it</h3>
 
 <p>
-<a href="https://github.com/odxnoj-sh/XII/releases/download/0.3/xii-0.3-amd64.iso">xii-0.3-amd64.iso</a> (49 MB) the cd<br>
-<a href="https://github.com/odxnoj-sh/XII/releases/download/0.3/xii-0.3-amd64.img">xii-0.3-amd64.img</a> (83 MB) a disk with XII on it
+<a href="https://github.com/odxnoj-sh/XII/releases/download/0.3.1/xii-0.3.1-amd64.iso">xii-0.3.1-amd64.iso</a> (49 MB) the cd<br>
+<a href="https://github.com/odxnoj-sh/XII/releases/download/0.3.1/xii-0.3.1-amd64.img">xii-0.3.1-amd64.img</a> (83 MB) a disk with XII on it
 </p>
 
 <p>to try it:</p>
 
 <pre>
-qemu-system-x86_64 -m 512M -cdrom xii-0.3-amd64.iso -boot d \
+qemu-system-x86_64 -m 512M -cdrom xii-0.3.1-amd64.iso -boot d \
     -nic user,model=e1000
 </pre>
 
@@ -61,11 +61,32 @@ qemu-system-x86_64 -m 512M -cdrom xii-0.3-amd64.iso -boot d \
 <p>sha256:</p>
 
 <pre>
-2ba109eb9cbbe071ad267d5a57ca2fc823d721ae1347fb41fb411b2cec631595  xii-0.3-amd64.iso
-68987d714534e1fd840a9ee86ce7baae96a8c878aefe959f8449331d9a6ba3c1  xii-0.3-amd64.img
+16a51cebf43bb1ddba0a2941a299cf286af9c298a880a0abb2bb3dd7d5f42e00  xii-0.3.1-amd64.iso
+4a3a68d853370c52fbdb15cf76d536a68b61cba8b1deefbfa8e6bf24bd215f4c  xii-0.3.1-amd64.img
 </pre>
 
-<h3>what's new</h3>
+<h3>0.3.1</h3>
+
+<ul>
+<li><b>launcher</b>: Super+D lists every program you have. type a bit of the name and press enter.
+Super+B opens the browser
+<li><b>stray</b>: right click for back, bookmarks and settings. dark mode is in there. the home page
+is the one of your search engine until you write your own
+<li><b>packages</b>: 223 now. quake, a nes, a game boy, angband, a program that talks. the
+<a href="../../wiki/games/">games</a> have a page
+</ul>
+
+<p>if you have 0.3 or 0.2.1 on a disk you can keep it:</p>
+
+<pre>
+cpkg update
+cpkg install upgrade-xii
+upgrade-xii
+</pre>
+
+<p>then reboot. your files, users, packages and settings stay.</p>
+
+<h3>what's new in 0.3</h3>
 
 <p>it runs on a real computer now, a thinkpad t495s.</p>
 
@@ -98,8 +119,7 @@ engine: wiby, brave, duckduckgo, marginalia, mwmbl, rightdao, wikipedia or your 
 <ul>
 <li>sound, usb 2 and two-finger scrolling are only tested in qemu. tell me in
 <a href="https://github.com/odxnoj-sh/XII/issues">/issues</a>
-<li>to get from 0.2 to 0.3 you have to install it again. <tt>upgrade-xii</tt> is not in the package
-list yet
+<li>you can't upgrade from 0.2 or 0.1, install it again
 <li>copycat can't save network connections
 <li>you can only type ascii
 <li>usb 3 hubs don't work

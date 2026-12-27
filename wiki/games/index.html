@@ -1,0 +1,115 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=us-ascii">
+<title>XII: games</title>
+<link rel="shortcut icon" href="../../favicon.ico">
+</head>
+<body bgcolor="#ffffff" text="#000000" link="#000000" vlink="#000000" alink="#000000">
+
+<p><small>
+<a href="../../">xii</a> |
+<a href="https://github.com/odxnoj-sh/XII">code</a> |
+<a href="https://github.com/odxnoj-sh/XII/issues">bugs</a> |
+<a href="https://github.com/odxnoj-sh/xii-packages">packages</a> |
+<a href="https://github.com/odxnoj-sh/XII/blob/main/ROADMAP.md">plan</a>
+</small></p>
+
+<h1>XII <small><i>X11 WAS TAKEN</i></small></h1>
+
+<table border="0" cellpadding="4" width="100%">
+<tr>
+<td valign="top" width="130">
+<p><b>about:</b><br>
+<a href="../../copycat/">/copycat</a><br>
+<a href="../../propaganda/">/propaganda</a><br>
+<a href="../../releases/">/releases</a><br>
+<a href="../../twelve/">/twelve</a><br>
+<a href="../../who/">/who</a><br>
+</p>
+<p><b>howto:</b><br>
+<a href="../">/wiki</a><br>
+<a href="../shell/">/shell</a><br>
+<a href="../apex/">/apex</a><br>
+<a href="../windows/">/windows</a><br>
+&raquo; <i>/games</i><br>
+<a href="../wifi/">/wifi</a><br>
+<a href="../install/">/install</a><br>
+<a href="../trouble/">/trouble</a><br>
+</p>
+<p><b>complain:</b><br>
+<a href="https://github.com/odxnoj-sh/XII/issues">/issues</a><br>
+</p>
+</td>
+<td valign="top">
+<h2>games</h2>
+
+<p>all of these come with <tt>cpkg install</tt> and a name. start them from the shell or with
+<tt>super+d</tt>. they run in a window or on the whole screen when wm is off. only one program can
+use the sound at a time.</p>
+
+<h3>quake</h3>
+
+<p>the engine is quake, the maps are from LibreQuake, which is free. it's about 25 MB.</p>
+
+<pre>
+arrows or w s         walk, left and right turn
+a d                   step sideways
+ctrl                  shoot
+space                 jump
+1 to 8                pick a weapon, q takes the next one
+f6 f9                 save and load
+esc                   menu
+f10 then y            quit
+</pre>
+
+<p>do you own the real one? put <tt>pak0.pak</tt> and <tt>pak1.pak</tt> into
+<tt>~/.quake/id1</tt> and it uses those.</p>
+
+<h3>doom</h3>
+
+<p>arrows walk, ctrl shoots, space opens doors, <tt>,</tt> and <tt>.</tt> step sideways. the second
+Freedoom game is its own package:</p>
+
+<pre>
+cpkg install doom freedoom2-wad
+doom -iwad /usr/local/share/freedoom2-wad
+</pre>
+
+<h3>nes and game boy</h3>
+
+<p><tt>nes game.nes</tt> and <tt>gb game.gb</tt> open a file you have. these ones are free and need
+no file: <tt>twin-dragons</tt>, <tt>thwaite</tt>, <tt>falling</tt> and <tt>croom</tt> for the nes,
+<tt>libbet</tt> for the game boy.</p>
+
+<pre>
+arrows                move
+x                     A
+z                     B
+enter                 start
+backspace             select
+esc                   quit
+</pre>
+
+<p>the game boy is the grey one, so games that only work in color won't start. a game that saves
+keeps its save next to the file, in <tt>game.gb.sav</tt>.</p>
+
+<h3>in the terminal</h3>
+
+<p><tt>angband</tt>, <tt>nethack</tt>, <tt>brogue</tt> and <tt>rogue</tt> if you have a lot of time.
+<tt>tty-solitaire</tt>, <tt>freesweep</tt>, <tt>petris</tt> and <tt>cavezofphear</tt> if you don't.
+<tt>gtypist</tt> teaches you to type. <tt>cpkg list</tt> shows everything.</p>
+</td>
+</tr>
+</table>
+
+<hr>
+<table border="0" width="100%">
+<tr>
+<td align="left"><small>powered by cat(1)</small></td>
+<td align="right"><small>ages: 12 &amp; up</small></td>
+</tr>
+</table>
+
+</body>
+</html>

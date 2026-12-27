@@ -32,6 +32,7 @@
 <a href="shell/">/shell</a><br>
 <a href="apex/">/apex</a><br>
 <a href="windows/">/windows</a><br>
+<a href="games/">/games</a><br>
 <a href="wifi/">/wifi</a><br>
 <a href="install/">/install</a><br>
 <a href="trouble/">/trouble</a><br>
@@ -47,6 +48,7 @@
 <a href="shell/">the shell</a><br>
 <a href="apex/">the editor</a><br>
 <a href="windows/">the windows</a><br>
+<a href="games/">games</a><br>
 <a href="wifi/">wi-fi</a><br>
 <a href="install/">installing</a> it on a real computer<br>
 <a href="trouble/">when it breaks</a>
@@ -61,7 +63,7 @@ internet yet.</p>
 qemu:</p>
 
 <pre>
-qemu-system-x86_64 -m 512M -cdrom xii-0.3-amd64.iso -boot d \
+qemu-system-x86_64 -m 512M -cdrom xii-0.3.1-amd64.iso -boot d \
     -serial stdio -monitor none -nic user,model=e1000 \
     -audiodev pa,id=a -device intel-hda -device hda-output,audiodev=a
 </pre>
