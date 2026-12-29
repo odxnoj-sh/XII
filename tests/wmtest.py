@@ -1,12 +1,14 @@
 import struct, time, zlib
 from pathlib import Path
 
-BLACK = bytes((0, 0, 0))
-WHITE = bytes((255, 255, 255))
+INK = bytes((0, 0, 0))
+PAPER = bytes((255, 255, 255))
+WORK = bytes((196, 196, 196))
+BORDER = bytes((140, 140, 140))
 
 class Driver:
     def __init__(self, vm, save=None):
-        self.vm = vm; self.save = save; self.pos = [320, 240]; self.limit = [640, 480]; self.row = 20
+        self.vm = vm; self.save = save; self.pos = [320, 240]; self.limit = [640, 480]; self.row = 18; self.last = {}
     def events(self, items):
         self.vm.qmp('input-send-event', {'events': items}); time.sleep(.06)
     def btn(self, which, down):
@@ -29,13 +31,16 @@ class Driver:
         self.sendkey(code)
     def type(self, s):
         for c in s: self.key(c)
+    def entry(self, y, item, which='right'):
+        top = max(0, y - 2 - self.last.get(which, 0) * self.row - self.row // 2)
+        return top + 5 + item * self.row + self.row // 2
     def menu(self, x, y, item, which='right'):
         self.moveto(x, y); self.btn(which, True); time.sleep(.2)
-        self.moveto(x, y + 1 + item * self.row + self.row // 2); time.sleep(.2)
+        self.moveto(x, self.entry(y, item, which)); self.last[which] = item; time.sleep(.2)
         self.btn(which, False); time.sleep(.3)
     def menu_cancel(self, x, y, item):
         self.moveto(x, y); self.btn('right', True); time.sleep(.2)
-        self.moveto(x, y + 1 + item * self.row + self.row // 2); time.sleep(.2)
+        self.moveto(x, self.entry(y, item)); time.sleep(.2)
         self.moveto(x, y + 200); time.sleep(.2)
         self.btn('right', False); time.sleep(.3)
     def click(self, x, y, which='left'):
@@ -69,13 +74,13 @@ class Driver:
         for j in range(y, y + h):
             for i in range(x, x + w):
                 at = (j * width + i) * 3
-                if img[at:at + 3] == BLACK: n += 1
+                if img[at:at + 3] == INK: n += 1
         return n
     def border(self, side, fixed):
         w, h, img = self.shot()
         def dark(x, y):
             at = (y * w + x) * 3
-            return img[at:at + 3] == BLACK
+            return img[at:at + 3] == INK
         if side == 'left': return next(x for x in range(w) if dark(x, fixed))
         if side == 'right': return next(x for x in range(w - 1, -1, -1) if dark(x, fixed))
         if side == 'top': return next(y for y in range(h) if dark(fixed, y))
@@ -91,8 +96,8 @@ class Driver:
             b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>2I5B', w, h, 8, 2, 0, 0, 0))
             + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
 
-def title(d, x, y, active):
-    return all(abs(got - want) < 4 for got, want in zip(d.pixel(x, y), (128, 0, 0) if active else (170, 170, 170)))
+def edge(d, x, y, active):
+    return d.pixel(x, y) == (INK if active else BORDER)
 
 def geometry(d, want):
     d.moveto(639, 479)
@@ -119,9 +124,9 @@ def graphical(Guest, tmp, ram, save=None):
                 d.sendkey('meta_l-shift-q'); time.sleep(1.2)
                 vm.prompt()
 
-        assert title(d, 300, 33, True), 'initial window is not active'
-        assert d.region(600, 400, 4, 4).count(WHITE) == 12, 'desktop is not the light weave'
-        assert d.ink(312, 232, 20, 20) > 8, 'kitty paw cursor not drawn'
+        assert edge(d, 300, 23, True), 'initial window is not active'
+        assert d.region(600, 400, 4, 4).count(WORK) == 16, 'desktop is not grey'
+        assert d.ink(312, 232, 20, 20) > 8, 'arrow cursor not drawn'
 
         d.sendkey('meta_l-q'); time.sleep(.5)
         assert d.ink(0, 0, 300, 200) == 0, 'closed window left pixels'
@@ -129,12 +134,12 @@ def graphical(Guest, tmp, ram, save=None):
 
         d.sendkey('meta_l-ret'); time.sleep(.8)
         d.sendkey('meta_l-ret'); time.sleep(.8)
-        assert title(d, 300, 58, False), 'first new window should be inactive'
-        assert title(d, 300, 83, True), 'top window should be active'
+        assert edge(d, 300, 45, False), 'first new window should be inactive'
+        assert edge(d, 300, 67, True), 'top window should be active'
         d.capture('wm-overlap')
 
         d.moveto(100, 60); d.btn('left', True); d.btn('left', False); time.sleep(.4)
-        assert title(d, 300, 58, True), 'click did not focus the lower window'
+        assert edge(d, 300, 45, True), 'click did not focus the lower window'
         d.capture('wm-active')
 
         before_a = d.region(68, 76, 200, 80)
@@ -143,8 +148,8 @@ def graphical(Guest, tmp, ram, save=None):
         assert d.region(68, 76, 200, 80) != before_a, 'typing did not reach the active window'
         assert d.region(440, 110, 12, 120) == before_b, 'typing leaked into the inactive window'
 
-        d.moveto(445, 150); d.btn('left', True); d.btn('left', False); time.sleep(.4)
-        assert title(d, 300, 83, True), 'clicking the visible strip did not focus'
+        d.moveto(438, 150); d.btn('left', True); d.btn('left', False); time.sleep(.4)
+        assert edge(d, 300, 67, True), 'clicking the visible strip did not focus'
         before_a = d.region(52, 110, 12, 120)
         before_b = d.region(93, 101, 200, 80)
         d.type('echo two\n'); time.sleep(.5)
@@ -157,7 +162,7 @@ def graphical(Guest, tmp, ram, save=None):
         d.btn('right', False); time.sleep(.3)
 
         d.menu_cancel(590, 300, 2)
-        assert title(d, 300, 83, True), 'menu cancel changed focus'
+        assert edge(d, 300, 67, True), 'menu cancel changed focus'
 
         d.sendkey('meta_l-q'); time.sleep(.6)
         d.sendkey('meta_l-q'); time.sleep(.6)
@@ -174,7 +179,7 @@ def graphical(Guest, tmp, ram, save=None):
         geometry(d, (100, 500, 100, 400))
 
         d.type('echo touch /tmp/sent\n'); time.sleep(.5)
-        d.drag(118, 153, 118, 171)
+        d.drag(115, 132, 115, 150)
         d.capture('wm-selection')
         d.menu(300, 200, 2, 'middle'); time.sleep(.5)
         d.menu(590, 300, 1); d.click(300, 250, 'right')
@@ -200,8 +205,8 @@ def graphical(Guest, tmp, ram, save=None):
         d.btn('right', True); time.sleep(.4)
         d.capture('wm-hidden-menu')
         d.btn('right', False); time.sleep(.3)
-        d.menu(590, 300, 8); time.sleep(.5)
-        assert title(d, 500, 25, True), 'restored window missing or inactive'
+        d.menu(590, 300, 8); d.last['right'] = 0; time.sleep(.5)
+        assert edge(d, 500, 21, True), 'restored window missing or inactive'
         d.menu(300, 25, 3); d.click(300, 250, 'right')
         assert d.ink(480, 22, 40, 20) == 0, 'deleted window still drawn'
 
@@ -226,7 +231,7 @@ def apexed(Guest, tmp, ram, save=None):
         time.sleep(1.3)
         d = Driver(vm, save)
         def cell(cx, cy):
-            return (43 + cx * 8 + 4, 51 + cy * 18 + 9)
+            return (39 + cx * 8 + 4, 45 + cy * 18 + 9)
         d.type('cd /tmp\n'); time.sleep(.4)
         d.type('apex apex.txt\n'); time.sleep(1.5)
         d.moveto(*cell(0, 2)); d.btn('left', True); d.btn('left', False); time.sleep(.4)
@@ -262,7 +267,7 @@ def wallpaper(Guest, tmp, ram, save=None):
             return img[at:at + 3]
         assert px(610, 100) == bytes((0, 255, 0)), px(610, 100)
         assert px(100, 400) == bytes((0, 0, 255)), px(100, 400)
-        assert px(300, 250) == WHITE, px(300, 250)
+        assert px(300, 250) == PAPER, px(300, 250)
         d.capture('wm-wallpaper')
         d.sendkey('meta_l-shift-q'); time.sleep(1.0)
         vm.prompt()
@@ -287,10 +292,10 @@ def resolutions(Guest, tmp, save=None):
             d.limit = list(want); d.pos = [want[0] // 2, want[1] // 2]
             w, h, img = d.shot()
             assert (w, h) == want, (w, h)
-            assert img[-3:] == WHITE, 'desktop does not reach the last pixel'
+            assert img[-3:] == WORK, 'desktop does not reach the last pixel'
             d.moveto(w - 1, h - 1)
             d.moveto(0, 0)
-            assert title(d, 300, 35 * (1 if scale == '1' or w < 1920 and scale == 'auto' else 2), True)
+            assert title(d, 300, 42 * (1 if scale == '1' or w < 1920 and scale == 'auto' else 2), True)
             d.capture(f'wm-{w}x{h}-{scale}')
             d.sendkey('meta_l-shift-q'); time.sleep(1.0)
             vm.prompt()

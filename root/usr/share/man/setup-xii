@@ -2,6 +2,7 @@ setup-xii [--wizard] [--disk N] [--partition N|free] [--size MIB]
             [--hostname NAME] [--user NAME] [--user-password PW]
             [--root-password PW] [--may] [--may-nopass] [--wm] [--login]
             [--resolution auto|WIDTHxHEIGHT] [--wallpaper NAME]
+            [--keyboard NAME]
 
 Install XII from the live system to a disk, writing the boot loader, kernel
 and a fresh MINIX V3 root filesystem. A disk or partition that is too small is
@@ -9,7 +10,7 @@ left untouched. /kern/partitions lists the disks, their partitions and the
 free space; the numbers in it are the ones used here.
 
 On a terminal, or with --wizard, an interactive wizard shows the disks and
-asks where to install, how large the system should be, the hostname, root
+asks for the keyboard, where to install, how large the system should be, the hostname, root
 password, an optional user account, whether that user may use the may
 authenticator, and how the window system starts and looks. Pressing Enter
 accepts the shown default. An empty root password locks root, an empty name
@@ -45,6 +46,7 @@ Options configure the installed system without prompting:
                         with a password
   --resolution MODE     size of the screen
   --wallpaper NAME      background, as in man wm
+  --keyboard NAME       layout, as in man keyboard
 
 These settings end up in /etc/wm.conf, where autostart and login take yes or
 no. The boot loader sets the screen size from the gfxpayload line of

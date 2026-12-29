@@ -12,8 +12,9 @@ APEX = r'''
 #undef main
 #include <stdlib.h>
 static char *disk;static int disksize,diskat;
+static char paint[20000];static int painted;
 long sys(int n,syscall_arg a,syscall_arg b,syscall_arg c){
- if(n==WRITE)return c;
+ if(n==WRITE){if(a==1&&painted+c<(long)sizeof(paint)){memcpy(paint+painted,(char*)b,c);painted+=c;}return c;}
  if(n==OPEN)return 5;
  if(n==STAT){if(disk)((struct stat*)b)->type=REG;return 0;}
  if(n==READ&&a==5){int k=disksize-diskat;if(k>(int)c)k=c;memcpy((char*)b,disk+diskat,k);diskat+=k;return k;}
@@ -156,6 +157,20 @@ static void help_test(void){
  assert(q->rows[0].n>0&&!memcmp(q->rows[0].s,"left click",10));
  puts("help pane opens with the key reference: PASS");
 }
+static void colors_test(void){
+ reset();start_file("/tmp/t");active=0;struct win*q=wins;assert(edit_insert(q,0,0,"ab c",4));int name=tagcmds(q)+1;
+ render();
+ assert(screen[0].attr==A_TAG&&screen[name].attr==A_FOCUS&&screen[cols-1].attr==A_TAG&&screen[(rows-1)*cols+cols-1].attr==A_TAG);
+ q->tagsel=1;q->tags=0;q->tage=3;render();assert(screen[0].attr==A_SELECT&&screen[3].attr==A_TAG);q->tagsel=0;
+ q->hassel=1;q->sr=q->er=0;q->sc=1;q->ec=3;render();
+ assert(screen[cols].attr==A_TEXT&&screen[cols+1].attr==A_SELECT&&screen[cols+2].attr==A_SELECT&&screen[cols+3].attr==A_TEXT);
+ fullredraw=1;painted=0;present();paint[painted]=0;
+ assert(!strncmp(paint,"\033[m\033[H\033[J",9)&&strstr(paint,"\033[1;1H\033[0;30;47mNew")&&strstr(paint,"\033[0;97;41m")&&strstr(paint,"\033[2;1H\033[ma\033[0;7mb \033[mc\033[K"));
+ renaming=2;renamebuf[0]=0;renamelen=0;render();
+ assert(screen[name].attr==A_TAG&&screen[(rows-1)*cols].attr==A_FOCUS&&screen[(rows-1)*cols+6].attr==A_TAG);
+ renaming=0;
+ puts("tag, focus and selection are three looks and strips reach the edge: PASS");
+}
 static void render_test(void){
  reset();start_file("/tmp/t");
  struct win*q=wins;
@@ -165,7 +180,10 @@ static void render_test(void){
  assert(screen[1*cols+0].cp=='a'&&!screen[1*cols+0].skip);
  for(int x=1;x<8;x++)assert(screen[1*cols+x].cp==' '&&!screen[1*cols+x].skip);
  assert(screen[1*cols+8].cp=='b'&&!screen[1*cols+8].skip);
- puts("render places tab stops as separate cells: PASS");
+ edit_insert(q,0,3,"012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",90);
+ setpos(q,0,0);layout();render();
+ assert(screen[1*cols+79].cp=='0'&&screen[2*cols].cp=='1'&&screen[2*cols+18].cp=='9'&&screen[2*cols+19].cp==' ');
+ puts("render places tab stops as separate cells and wraps long lines: PASS");
 }
 static void output_test(void){
  reset();
@@ -317,7 +335,7 @@ static void jump_test(void){
 }
 int main(void){
  typing_test();order_test();jump_test();
- tabs_test();layout_test();model_test();big_test();runaway_test();edit_test();snarf_test();look_test();tagclick_test();bodymouse_test();rename_test();help_test();render_test();output_test();
+ tabs_test();layout_test();model_test();big_test();runaway_test();edit_test();snarf_test();look_test();tagclick_test();bodymouse_test();rename_test();help_test();render_test();colors_test();output_test();
  return 0;
 }
 '''

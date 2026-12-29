@@ -2286,7 +2286,7 @@ cp frotz "$OUT/frotz"
 
 [source.upgrade-xii]
 path = "ports/upgrade"
-version = "0.3.1"
+version = "0.3.2"
 license = "MITNC-1.0"
 notice = ["$PORTS/../../LICENSE"]
 needs = ["zlib"]
@@ -2389,6 +2389,71 @@ test = ["nes", "usage: nes"]
 compile = ["$ROOT/ports/nes/nes.c", "$ROOT/ports/screen/screen.c", "$ROOT/ports/screen/sound.c"]
 flags = ["-I$SRC"]
 uses = ["ports/screen/screen.h"]
+
+[source.ffmpeg]
+url = "https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz"
+sha256 = "8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac"
+version = "8.1.4"
+license = "LGPL-2.1-or-later"
+notice = ["LICENSE.md", "COPYING.LGPLv2.1"]
+prepare = '''
+unset CFLAGS CPPFLAGS LDFLAGS
+video=h264,hevc,vp8,vp9,mpeg1video,mpeg2video,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,wmv1,wmv2,h263,flv,vp6,vp6a,vp6f,theora,cinepak,mjpeg,svq1,svq3
+sound=aac,mp2float,mp3float,ac3,vorbis,opus,flac,wmav1,wmav2,nellymoser,speex,adpcm_ima_wav,adpcm_ms,adpcm_swf,adpcm_ima_qt
+sound=$sound,pcm_u8,pcm_s16le,pcm_s16be,pcm_s24le,pcm_f32le,pcm_alaw,pcm_mulaw
+mkdir obj && cd obj
+../configure --prefix="$PREFIX" --enable-cross-compile --target-os=none --arch=x86_64 --cc="$CC" --host-cc="$HOSTCC" \
+    --disable-everything --disable-autodetect --disable-programs --disable-doc --disable-debug --disable-network --disable-pthreads \
+    --disable-avdevice --disable-avfilter --disable-iamf --disable-avx --disable-xop --disable-fma3 --disable-fma4 \
+    --enable-decoder=$video,$sound --enable-demuxer=mov,matroska,flv,avi,mpegps,mpegts,ogg,mp3,aac,wav,flac,asf \
+    --enable-parser=h264,hevc,mpeg4video,mpegvideo,vp8,vp9,h263,aac,mpegaudio,ac3,opus,vorbis,flac
+make -j4
+make install-headers install-libs
+cd .. && rm -r obj
+'''
+
+[package.catnip]
+source = "ffmpeg"
+about = "video player for files, web addresses and YouTube"
+version = "0.1.0"
+test = ["catnip", "usage: catnip"]
+compile = ["$ROOT/ports/catnip/catnip.c", "$ROOT/ports/screen/screen.c", "$ROOT/build/amd64/whisker.o"]
+libs = ["-lavformat", "-lavcodec", "-lswresample", "-lswscale", "-lavutil", "-lm"]
+uses = ["ports/screen/screen.h", "user/httpurl.h", "font/unicode.h"]
+
+[source.pounce]
+url = "https://codeload.github.com/odxnoj-sh/pounce/tar.gz/refs/tags/0.1"
+sha256 = "91be6b4bfcf0195b5fe33a2ade318e2054cf7b4377a003274740e332cf30bad1"
+version = "0.1.0"
+license = "GPL-3.0-only"
+notice = ["LICENSE", "notices.txt"]
+
+[package.pounce]
+source = "pounce"
+about = "pounce! search engine, works without network"
+deps = "pounce-index>=0.1.0"
+test = ["pounce capital of australia", "Canberra"]
+compile = ["pounce.c"]
+libs = ["-lm"]
+
+[source.pounce-index]
+url = "https://github.com/odxnoj-sh/pounce/releases/download/0.1/pounce.idx"
+sha256 = "3fc07a572ea38a162c20370c124b2c44572c060bb7a26595f32c5858553a373f"
+single = "pounce.idx"
+version = "0.1.0"
+license = "mixed, see its notice"
+notice = ["NOTICES"]
+prepare = '''
+curl -fsLO https://github.com/odxnoj-sh/pounce/releases/download/0.1/NOTICES
+echo "70216989bdc7002564b7906c05626c3fc68b506d8308ed2995b15782b2c5c2ac  NOTICES" | sha256sum -c -
+'''
+
+[package.pounce-index]
+source = "pounce-index"
+about = "The pages of pounce!"
+test = ["ls /usr/local/share", "pounce-index"]
+data = true
+build = 'cp pounce.idx "$OUT/pounce-index"'
 
 [source.peanutgb]
 url = "https://codeload.github.com/deltabeard/Peanut-GB/tar.gz/d0bcca771c83a2638c93a9ae61f3d51f226dc905"

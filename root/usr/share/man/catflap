@@ -1,0 +1,15 @@
+catflap [pid host]
+Move a running program, and the programs it started, to another XII machine.
+There, in the terminal it should live in:	catflap
+Here:	catflap pid host
+Without arguments the flap opens: it shows the address and the key of this
+machine and waits. The program that comes in takes the place of catflap.
+The first time, catflap here asks for that key and keeps it in .catflap in the
+home directory. Both sides need the same key. Everything on the way is
+encrypted. Whoever has the key can run programs as you while the flap is open.
+The program stops here, and ends here only once it is awake there. If
+something goes wrong it goes on here.
+Files it has open go along if they are missing there. If another file has that
+name, nothing moves. Files it opens later do not go along.
+What copycat cannot save does not move either: see copycat.
+Port 1212, TCP.

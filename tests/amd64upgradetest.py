@@ -17,7 +17,8 @@ OLD = os.environ.get('OLD_ISO', ROOT / 'dist/xii-amd64-dev.iso')
 NEW = (ROOT / 'root/etc/version').read_text().strip()
 FINISHING = b'finishing the upgrade\n'
 KEEP = ('echo mine > /home/ann/note; echo "wallpaper = navy" >> /etc/wm.conf; echo "echo hi >/tmp/rc" >> /etc/rc; '
-        'printf "#!/bin/sh\\necho tool\\n" > /usr/local/bin/tool; chmod 755 /usr/local/bin/tool')
+        'printf "#!/bin/sh\\necho tool\\n" > /usr/local/bin/tool; chmod 755 /usr/local/bin/tool; sed -i s/index3/index2/ /etc/cpkg/repos.conf; '
+        'sleep 1000 & copycat $! /home/ann/nap; kill $!')
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -35,6 +36,8 @@ def check(g, upgraded):
     out = g.cmd('ls -l /bin/su /bin/may /bin/ls | cut -c1-10; test -e /bin/setup-xii || echo gone; test -e /upgrade || echo clean')
     assert out == '-r-xr-xr-x\n-r-sr-xr-x\n-r-sr-xr-x\ngone\nclean\n# ', out
     if upgraded:
+        assert '/index3|' in g.cmd('cat /etc/cpkg/repos.conf')
+        assert 'sleep 1000' in g.cmd('/home/ann/nap & sleep 1; ps; kill $!')
         assert f'{NEW} x86_64' in g.cmd('cat /etc/version') and NEW in g.cmd('cat /kern/version')
         assert '\n0\n' in '\n' + g.cmd('grep -c broken /usr/share/man/wm')
         assert 'USER PASS' in g.cmd('check', limit=90)

@@ -1,12 +1,15 @@
-img2ppm [-a] [-s WxH | -m WxH | -c WxH] input [output]
+img2ppm [-a | -t] [-b RRGGBB] [-s WxH | -m WxH | -c WxH] input [output]
 Convert an image into a PPM.
 Input formats: PNG (all color types and bit depths, palette and alpha,
 non-interlaced or Adam7), JPEG (baseline and progressive, grayscale and
-YCbCr, restart markers), GIF (first frame, transparent pixels become white)
-and PNM (P6, P5, P3, P2).
+YCbCr, restart markers), GIF (first frame), WebP (first frame), SVG (shapes,
+no text) and PNM (P6, P5, P3, P2). Transparent pixels become white, or the
+colour given with -b.
 The output is a binary P6 PPM, or P3 text with -a. Without an output name
 the input extension is replaced by .ppm; input and output must differ. The
 output name - writes to standard output.
+-t writes the 216-colour picture that wm terminals show; pixels that are just
+the -b colour stay transparent there.
 The size stays as it is unless one of these is given:
   -s WxH  exactly this size
   -m WxH  small enough to fit inside

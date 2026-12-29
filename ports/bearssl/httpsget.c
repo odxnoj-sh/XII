@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,23 +19,29 @@
 #define CA_FILES 8
 #define CA_BYTES 1048576
 #define PEERS 2
+#define ORDERS 8
+#define TRIES 4
+#define TLS_HANDSHAKE 22
+#define TLS_DATA 23
 static br_x509_decoder_context decoder;
 static br_x509_trust_anchor *anchors;
 static size_t anchor_count;
 static unsigned char dn[1024];
 static size_t dn_len;
-static int dn_error,include,anystatus,serving,persistent,heard,discard;
+static int dn_error,include,anystatus,serving,persistent,heard,discard,ordercount,deaf;
 static struct peer {
-    int fd,plain,at,end,ready;unsigned used;
+    int fd,plain,at,end,ready,shy,lasting;unsigned used;
     char host[256],port[8];
     br_ssl_client_context client;br_x509_minimal_context verifier;br_sslio_context io;
     unsigned char buf[8192],iobuf[BR_SSL_BUFSIZE_BIDI];
 } peers[PEERS]={{-1},{-1}},*peer=peers;
 static char problem[256];
 static char response_header[16384],response_line[8192];
-static char extra[16384],*payload;
-static int extra_len,payload_len=-1;
-static char current_url[8192],current_host[256],current_authority[256],current_port[8],current_path[8192],current_location[8192],next_url[8192];
+static struct order {
+    int plain,sent,size;
+    char url[8192],host[256],authority[256],port[8],path[8192],extra[16384],*payload;
+} *orders[ORDERS],*now;
+static char current_location[8192],next_url[8192];
 
 static void append_dn(void *ctx,const void *data,size_t n)
 {
@@ -134,18 +141,76 @@ static int emit(const void *data,int n)
     }
     return 0;
 }
-static int request(const char *authority,const char *path)
+static int compose(const struct order *o,char *text,int cap)
 {
-    static char text[sizeof(current_path)+sizeof(current_authority)+sizeof(extra)+128];
-    int n=snprintf(text,sizeof(text),"%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: httpsget/0.1\r\n%s%s\r\n",
-        payload_len<0?"GET":"POST",path,authority,serving?ENCODING:"Connection: close\r\n",extra);
-    if(peer->plain)return write_all(peer->fd,text,n)<0||(payload_len>0&&write_all(peer->fd,payload,payload_len)<0)?-1:0;
-    if(br_sslio_write_all(&peer->io,text,n)||(payload_len>0&&br_sslio_write_all(&peer->io,payload,payload_len)))return -1;
+    return snprintf(text,cap,"%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: httpsget/0.1\r\n%s%s\r\n",
+        o->payload?"POST":"GET",o->path,o->authority,serving?ENCODING:"Connection: close\r\n",o->extra);
+}
+static int request(struct order *o)
+{
+    static char text[sizeof(o->path)+sizeof(o->authority)+sizeof(o->extra)+128];
+    int n=compose(o,text,sizeof(text));
+    o->sent=1;
+    if(peer->plain)return write_all(peer->fd,text,n)<0||(o->payload&&write_all(peer->fd,o->payload,o->size)<0)?-1:0;
+    if(br_sslio_write_all(&peer->io,text,n)||(o->payload&&br_sslio_write_all(&peer->io,o->payload,o->size)))return -1;
     return br_sslio_flush(&peer->io);
+}
+static int shake(struct order *o)
+{
+    br_ssl_engine_context *e=&peer->client.eng;
+    unsigned char *flight=peer->buf,*b;size_t n;int held=0;
+    for(;;){
+        unsigned state=br_ssl_engine_current_state(e);
+        if(state&BR_SSL_CLOSED)return -1;
+        if(state&BR_SSL_SENDREC){
+            b=br_ssl_engine_sendrec_buf(e,&n);
+            if(n>sizeof(peer->buf)-held)n=sizeof(peer->buf)-held;
+            memcpy(flight+held,b,n);held+=n;br_ssl_engine_sendrec_ack(e,n);
+            if(held<(int)sizeof(peer->buf))continue;
+        }
+        if(!(state&BR_SSL_SENDREC)&&!(state&BR_SSL_SENDAPP)&&!o->sent&&!o->payload&&!peer->shy&&!e->incrypt&&e->out.vtable!=&br_sslrec_out_clear_vtable){
+            e->application_data=1;e->record_type_out=TLS_DATA;
+            if((b=br_ssl_engine_sendapp_buf(e,&n))){
+                int size=compose(o,(char *)b,n);
+                if(size<(int)n){br_ssl_engine_sendapp_ack(e,size);br_ssl_engine_flush(e,0);o->sent=1;}
+            }
+            e->application_data=0;e->record_type_out=TLS_HANDSHAKE;
+            if(o->sent)continue;
+        }
+        if(held&&write_all(peer->fd,flight,held)<0){transport_error=errno;return -1;}
+        held=0;
+        if(state&BR_SSL_SENDAPP)return 0;
+        if(!(state&BR_SSL_RECVREC))continue;
+        b=br_ssl_engine_recvrec_buf(e,&n);
+        int got=rd(&peer->fd,b,n);
+        if(got<0)return -1;
+        br_ssl_engine_recvrec_ack(e,got);
+    }
+}
+static int parseurl(struct order *o,const char *url);
+static int order(void);
+static void ahead(void)
+{
+    for(int i=1;i<ordercount&&peer->lasting;i++){
+        struct order *o=orders[i];
+        if(!orders[i-1]->sent||orders[i-1]->payload||o->payload||o->plain!=peer->plain||strcmp(o->host,peer->host)||strcmp(o->port,peer->port))return;
+        if(!o->sent&&request(o))return;
+    }
+}
+static void listen_both(void)
+{
+    struct pollfd ready[2]={{peer->fd,POLLIN,0},{0,POLLIN,0}};
+    while(include&&serving&&!deaf&&ordercount<ORDERS&&(peer->plain||!(br_ssl_engine_current_state(&peer->client.eng)&BR_SSL_RECVAPP))){
+        if(poll(ready,2,-1)<1||!ready[1].revents)return;
+        if(order()<0){deaf=1;return;}
+        ahead();
+        if(ready[0].revents)return;
+    }
 }
 static int take(char *out,int n)
 {
     if(peer->at==peer->end){
+        listen_both();
         int r=peer->plain?rd(&peer->fd,peer->buf,sizeof(peer->buf)):br_sslio_read(&peer->io,peer->buf,sizeof(peer->buf));
         if(r<=0)return -1;
         peer->at=0;peer->end=r;heard=1;
@@ -207,13 +272,13 @@ static int readline(char *s,size_t cap)
         if(c=='\n'&&prev=='\r'){s[n-2]=0;return (int)n-2;}prev=c;}
     return -1;
 }
-static int number(const char *p,int *out)
+static int number(const char *p,long *out)
 {
-    int n=0;if(!*p)return -1;
-    while(*p){if(*p<'0'||*p>'9'||n>(2147483647-(*p-'0'))/10)return -1;n=n*10+*p++-'0';}
+    long n=0;if(!*p)return -1;
+    while(*p){if(*p<'0'||*p>'9'||n>(LONG_MAX-(*p-'0'))/10)return -1;n=n*10+*p++-'0';}
     *out=n;return 0;
 }
-static int body(int length,int chunked)
+static int body(long length,int chunked)
 {
     char buf[8192],line[128];
     if(chunked){
@@ -236,9 +301,9 @@ static int body(int length,int chunked)
 }
 static int response(char *location,size_t loccap)
 {
-    char *header=response_header,*line=response_line;int n=0,status=0,length=-1,chunked=0;
+    char *header=response_header,*line=response_line;int n=0,status=0,chunked=0;long length=-1;
     do{if(n==(int)sizeof(response_header)-1||getbyte(header+n)<0)return -1;n++;}
-    while(n<4||memcmp(header+n-4,"\r\n\r\n",4));header[n]=0;
+    while(n<4||memcmp(header+n-4,"\r\n\r\n",4));header[n]=0;heard=1;
     char *sp=strchr(header,' ');if(!sp||strncmp(header,"HTTP/1.",7)||sp-header>12||strlen(sp+1)<4){complain("bad status line");return -1;}
     if(sp[1]<'0'||sp[1]>'9'||sp[2]<'0'||sp[2]>'9'||sp[3]<'0'||sp[3]>'9'||(sp[4]!=' '&&sp[4]!='\r')){complain("bad status code");return -1;}
     status=(sp[1]-'0')*100+(sp[2]-'0')*10+sp[3]-'0';
@@ -248,7 +313,7 @@ static int response(char *location,size_t loccap)
     while(*p&&*p!='\r'){
         char *end=strstr(p,"\r\n");if(!end){complain("malformed header line");return -1;}int l=end-p;
         if(l>=(int)sizeof(response_line)){complain("header line too long");return -1;}memcpy(line,p,l);line[l]=0;
-        if(!strncasecmp(line,"Content-Length:",15)){char *v=line+15;while(*v==' '||*v=='\t')v++;int x;
+        if(!strncasecmp(line,"Content-Length:",15)){char *v=line+15;while(*v==' '||*v=='\t')v++;long x;
             if(number(v,&x)<0||(length>=0&&length!=x)){complain("invalid Content-Length");return -1;}length=x;
         }else if(!strncasecmp(line,"Transfer-Encoding:",18)){char *v=line+18;while(*v==' '||*v=='\t')v++;
             if(strcasecmp(v,"chunked")){complain("unsupported transfer coding");return -1;}chunked=1;
@@ -262,6 +327,7 @@ static int response(char *location,size_t loccap)
         *end=0;p=end+2;
     }
     if(chunked&&length>=0){complain("conflicting body framing");return -1;}
+    peer->lasting=reusable&&(chunked||length>=0||status==204||status==304);ahead();
     if(!anystatus&&(status==301||status==302||status==303||status==307||status==308)){
         discard=1;
         persistent=reusable&&(chunked||length>=0)&&!body(length,chunked);
@@ -277,9 +343,11 @@ static int response(char *location,size_t loccap)
     persistent=reusable;
     return 0;
 }
-static int parseurl(const char *url,char *host,size_t hcap,char *authority,size_t acap,char *port,size_t pcap,char *path,size_t pathcap)
+static int parseurl(struct order *o,const char *url)
 {
-    int plain=serving&&!strncmp(url,"http://",7);
+    char *host=o->host,*authority=o->authority,*port=o->port,*path=o->path;
+    size_t hcap=sizeof(o->host),acap=sizeof(o->authority),pcap=sizeof(o->port),pathcap=sizeof(o->path);
+    int plain=o->plain=serving&&!strncmp(url,"http://",7);
     if(!plain&&strncmp(url,"https://",8))return -1;const char *p=url+(plain?7:8),*end=p;
     for(const unsigned char*q=(const unsigned char*)url;*q;q++)if(*q<33||*q>126||*q=='#')return -1;
     while(*end&&*end!='/'&&*end!='?'&&*end!='#')end++;
@@ -290,7 +358,7 @@ static int parseurl(const char *url,char *host,size_t hcap,char *authority,size_
     else strcpy(port,plain?"80":"443");
     if(strlen(hostpart)>=hcap||!*hostpart||!*port)return -1;strcpy(host,hostpart);
     for(const char *q=port;*q;q++)if(*q<'0'||*q>'9')return -1;
-    int pv=0;if(number(port,&pv)<0||pv<1||pv>65535)return -1;
+    long pv=0;if(number(port,&pv)<0||pv<1||pv>65535)return -1;
     int letters=0;for(const char*q=host;*q;q++){if((*q>='a'&&*q<='z')||(*q>='A'&&*q<='Z'))letters++;
         else if(!(*q>='0'&&*q<='9')&&*q!='.'&&*q!='-')return -1;}
     if(!letters&&!plain)return -1;
@@ -299,22 +367,35 @@ static int parseurl(const char *url,char *host,size_t hcap,char *authority,size_
     return 0;
 }
 #include "../../user/httpurl.h"
-static int dial(const struct addrinfo *peer)
+static int dial(const struct addrinfo *found)
 {
-    for(int attempt=0;attempt<3;attempt++){
-        int fd=socket(AF_INET,SOCK_STREAM,0),error=0;socklen_t n=sizeof(error);
-        if(fd<0)return -1;
-        struct pollfd ready={fd,POLLOUT,0};
-        if(!fcntl(fd,F_SETFL,O_NONBLOCK)&&(!connect(fd,peer->ai_addr,peer->ai_addrlen)||errno==EINPROGRESS)&&
-           poll(&ready,1,6000)==1&&!getsockopt(fd,SOL_SOCKET,SO_ERROR,&error,&n)&&!error&&!fcntl(fd,F_SETFL,0))return fd;
-        close(fd);
+    struct pollfd tries[TRIES];const struct addrinfo *to=found;int count=0,open=0,won=-1;
+    for(int i=0;i<TRIES;i++)tries[i]=(struct pollfd){-1,POLLOUT,0};
+    while(won<0&&(count<TRIES||open)){
+        if(count<TRIES){
+            int fd=socket(AF_INET,SOCK_STREAM,0);
+            if(fd<0)break;
+            if(!fcntl(fd,F_SETFL,O_NONBLOCK)&&(!connect(fd,to->ai_addr,to->ai_addrlen)||errno==EINPROGRESS)){tries[count].fd=fd;open++;}
+            else close(fd);
+            count++;to=to->ai_next?to->ai_next:found;
+        }
+        if(open&&!poll(tries,TRIES,count<TRIES?500:6000)&&count==TRIES)break;
+        for(int i=0;i<TRIES&&won<0;i++){
+            int error=0;socklen_t n=sizeof(error);
+            if(tries[i].fd<0||!tries[i].revents)continue;
+            if(!getsockopt(tries[i].fd,SOL_SOCKET,SO_ERROR,&error,&n)&&!error&&!fcntl(tries[i].fd,F_SETFL,0))won=tries[i].fd;
+            else close(tries[i].fd);
+            tries[i].fd=-1;open--;
+        }
     }
-    return -1;
+    for(int i=0;i<TRIES;i++)if(tries[i].fd>=0)close(tries[i].fd);
+    return won;
 }
 static void hangup(void)
 {
     if(peer->fd>=0)close(peer->fd);
-    peer->fd=-1;persistent=0;
+    peer->fd=-1;persistent=peer->lasting=0;
+    for(int i=0;i<ordercount;i++)orders[i]->sent=0;
 }
 static int secure(const char *host,int resume)
 {
@@ -337,38 +418,40 @@ static int secure(const char *host,int resume)
     if(!br_ssl_client_reset(&peer->client,host,resume)){complain("TLS initialization failed");return -1;}
     return 0;
 }
-static int reach(int plain,const char *address)
+static int reach(const char *address)
 {
     static unsigned clock;
-    int same=0;
+    int same=0,plain=now->plain;
     for(struct peer *p=peers;p<peers+PEERS&&!same;p++)
-        if(!strcmp(current_host,p->host)&&!strcmp(current_port,p->port)&&plain==p->plain){peer=p;same=1;}
+        if(!strcmp(now->host,p->host)&&!strcmp(now->port,p->port)&&plain==p->plain){peer=p;same=1;}
     if(!same)for(struct peer *p=peers;p<peers+PEERS;p++)if(p->used<peer->used)peer=p;
     peer->used=++clock;
-    if(peer->fd>=0&&same&&payload_len<0)return 1;
+    if(peer->fd>=0&&same&&!now->payload)return 1;
     hangup();
     struct in_addr ip;if(address&&inet_pton(AF_INET,address,&ip)!=1)return -1;
-    if(!plain&&secure(current_host,same)<0)return -1;
-    strcpy(peer->host,current_host);strcpy(peer->port,current_port);
+    if(!plain&&secure(now->host,same)<0)return -1;
+    if(!same)peer->shy=0;
+    strcpy(peer->host,now->host);strcpy(peer->port,now->port);
     peer->plain=plain;peer->at=peer->end=0;
     struct addrinfo hints={0},*res=0;hints.ai_socktype=SOCK_STREAM;
-    if(getaddrinfo(address?address:current_host,current_port,&hints,&res)){complain("DNS lookup failed");return -1;}
+    if(getaddrinfo(address?address:now->host,now->port,&hints,&res)){complain("DNS lookup failed");return -1;}
     peer->fd=dial(res);freeaddrinfo(res);
     if(peer->fd<0){complain("connection failed");return -1;}
     if(!plain)br_sslio_init(&peer->io,&peer->client.eng,rd,&peer->fd,wr,&peer->fd);
     return 0;
 }
-static int exchange(int plain,const char *address)
+static int exchange(const char *address)
 {
+    int plain=now->plain;
     for(int again=0;;again=1){
-        int reused=reach(plain,address);
+        int reused=reach(address);
         if(reused<0)return -1;
         heard=transport_error=0;current_location[0]=0;
         packed=window_at=head_at=head_flags=head_skip=tail_at=0;tail[0]=tail[1]=length_out=0;sum=MZ_CRC32_INIT;tinfl_init(&inflater);
-        int handshake=reused||plain?0:br_sslio_flush(&peer->io);
-        int r=handshake?handshake:request(current_authority,current_path);
+        int handshake=reused||plain?0:shake(now);
+        int r=handshake?handshake:now->sent?0:request(now);
         if(!r)r=response(current_location,sizeof(current_location));
-        if(r<0&&reused&&!heard&&!again){hangup();continue;}
+        if(r<0&&!heard&&!again&&(reused||(!plain&&now->sent&&!now->payload))){peer->shy=!reused;hangup();continue;}
         int tls=plain?0:br_ssl_engine_last_error(&peer->client.eng);
         if(!persistent||r<0)hangup();
         if(r<0&&r>-400){
@@ -377,24 +460,22 @@ static int exchange(int plain,const char *address)
             else if(tls==BR_ERR_X509_EXPIRED)complain("certificate is outside its validity period");
             else if(tls==BR_ERR_X509_TIME_UNKNOWN)complain("certificate time cannot be checked");
             else if(tls==BR_ERR_IO||(plain&&transport_error))complain("%s during %s with %s",
-                transport_error?strerror(transport_error):"unexpected TCP EOF",handshake?"TLS handshake":"HTTP exchange",current_host);
+                transport_error?strerror(transport_error):"unexpected TCP EOF",handshake?"TLS handshake":"HTTP exchange",now->host);
             else if(tls)complain("TLS failure %d",tls);
             else complain("incomplete or malformed response");
         }
         return r;
     }
 }
-static int fetch(const char *url,const char *address,int limit)
+static int fetch(const char *address,int limit)
 {
-    char *current=current_url;
-    if(strlen(url)>=sizeof(current_url))return -1;strcpy(current,url);
     for(int redirects=0;redirects<=limit;redirects++){
-        if(parseurl(current,current_host,sizeof(current_host),current_authority,sizeof(current_authority),current_port,sizeof(current_port),current_path,sizeof(current_path))<0){complain("invalid or insecure redirect URL");return -1;}
-        int r=exchange(!strncmp(current,"http://",7),address);
+        if(parseurl(now,now->url)<0){complain("invalid or insecure redirect URL");return -1;}
+        int r=exchange(address);
         if(r<=0)return r;
         if(redirects==limit){complain("redirect limit exceeded");return -1;}
-        if(httpredirect(next_url,sizeof(next_url),current,current_location)<0||strncmp(next_url,"https://",8)){complain("invalid or insecure redirect");return -1;}
-        strcpy(current,next_url);
+        if(httpredirect(next_url,sizeof(next_url),now->url,current_location)<0||(!now->plain&&strncmp(next_url,"https://",8))){complain("invalid or insecure redirect");return -1;}
+        strcpy(now->url,next_url);now->sent=0;
     }
     return -1;
 }
@@ -407,40 +488,51 @@ static int line(char *s,int cap)
     }
     return -1;
 }
-static int details(void)
+static int details(struct order *o)
 {
-    int n,got=0;
-    extra_len=0;payload_len=-1;extra[0]=0;
-    while((n=line(extra+extra_len,sizeof(extra)-extra_len-2))>0){
-        if(!strncmp(extra+extra_len,"Content-Length: ",16)&&number(extra+extra_len+16,&payload_len)<0)return -1;
-        extra_len+=n;
-        strcpy(extra+extra_len,"\r\n");extra_len+=2;
+    int n,len=0,got=0;long size=-1;
+    while((n=line(o->extra+len,sizeof(o->extra)-len-2))>0){
+        if(!strncmp(o->extra+len,"Content-Length: ",16)&&(number(o->extra+len+16,&size)<0||size>=INT_MAX))return -1;
+        len+=n;
+        strcpy(o->extra+len,"\r\n");len+=2;
     }
     if(n<0)return -1;
-    extra[extra_len]=0;
-    if(payload_len<0)return 0;
-    free(payload);
-    if(!(payload=malloc(payload_len+1)))return -1;
-    while(got<payload_len&&(n=read(0,payload+got,payload_len-got))>0)got+=n;
-    return got==payload_len?0:-1;
+    o->extra[len]=0;
+    if(size<0)return 0;
+    if(!(o->payload=malloc(size+1)))return -1;
+    while(got<size&&(n=read(0,o->payload+got,size-got))>0)got+=n;
+    o->size=size;
+    return got==size?0:-1;
+}
+static int order(void)
+{
+    struct order *o=malloc(sizeof(*o));
+    if(!o)return -1;
+    o->sent=o->size=0;o->payload=0;
+    int r=line(o->url,sizeof(o->url));
+    if(r<0||details(o)<0){free(o->payload);free(o);return r==-2?-2:-1;}
+    if(parseurl(o,o->url)<0)o->host[0]=0;
+    orders[ordercount++]=o;return 0;
 }
 static int serve(const char *address,int limit)
 {
-    int r;
-    serving=1;include=anystatus=!limit;
-    while((r=line(next_url,sizeof(next_url)))>=0){
-        if(details()<0)return 1;
+    int r=0;
+    serving=1;if(!limit)include=anystatus=1;
+    while(ordercount||(r=order())>=0){
+        now=orders[0];
         problem[0]=0;
-        int end=fetch(next_url,address,limit)?-1:0;
+        int end=fetch(address,limit)?-1:0;
         if(end&&!*problem)complain("request failed");
         if(end)end=-(int)strlen(problem);
         if(write_all(1,&end,sizeof(end))<0||(end&&write_all(1,problem,-end)<0))return 1;
+        free(now->payload);free(now);
+        memmove(orders,orders+1,--ordercount*sizeof(*orders));
     }
     return r!=-2;
 }
 int main(int argc,char **argv)
 {
-    const char *ca[CA_FILES]={"/etc/ca.der"},*address=0;int ca_count=1,explicit_ca=0,i=1,limit=-1;
+    const char *ca[CA_FILES]={"/etc/ca.der"},*address=0;int ca_count=1,explicit_ca=0,i=1;long limit=-1;
     while(i<argc-1){
         if(!strcmp(argv[i],"-C")&&i+1<argc){if(!explicit_ca){ca_count=0;explicit_ca=1;}if(ca_count==CA_FILES){fprintf(stderr,"httpsget: too many CA files\n");return 2;}ca[ca_count++]=argv[i+1];i+=2;}
         else if(!strcmp(argv[i],"-a")&&i+1<argc){address=argv[i+1];i+=2;}
@@ -469,7 +561,10 @@ int main(int argc,char **argv)
         if(used==(int)sizeof(next_url)-1||!used)return 1;
         next_url[used]=0;url=next_url;
     }
-    int r=fetch(url,address,limit<0?5:limit);
+    static struct order one;
+    if(strlen(url)>=sizeof(one.url))return 1;
+    strcpy(one.url,url);now=&one;
+    int r=fetch(address,limit<0?5:limit);
     if(*problem)fprintf(stderr,"httpsget: %s\n",problem);
     return r?1:0;
 }

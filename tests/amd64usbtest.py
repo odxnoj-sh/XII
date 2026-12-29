@@ -118,7 +118,7 @@ def pulled(controller):
             assert '\n0\n' in '\n' + g.cmd('head -5 /dev/zero >/dev/null; seq 1 200000 >/home/big; sync; echo $?')
             keys = Keys(f'{t}/qmp')
             keys.call('device_del', id='stick')
-            g.wait('echo x >/home/after; sync; echo $?', '\n1\n')
+            g.wait('echo x >/home/after && sync; echo $?', '\n1\n')
             assert 'echoed' in g.cmd('echo echoed')
             keys.call('device_add', driver='usb-kbd', bus='x.0', port='3', id='late')
             assert 'echoed again' in g.cmd('echo echoed again')

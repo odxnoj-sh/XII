@@ -18,6 +18,9 @@ uchar _binary_build_font_start[]={@FONT@};
 uchar _binary_build_consolefont_start[]={@CONSOLE@};
 uchar _binary_build_unicodefont_start[]={@UNICODE@};
 uchar _binary_build_gallant_start[]={@GALLANT@};
+uchar _binary_build_gallantmore_start[]={@MORE@};
+uchar _binary_build_whisker_start[]={@WHISKER@};
+uchar _binary_build_claw_start[]={@CLAW@};
 static struct {const char*path,*data;int size,at;} files[]={{"/tmp/i"},{"/etc/wm.conf"},{"/home/.wmrc"},{"/w"},{"/etc/wm.last"},{"/etc/passwd"},{"/home/cat/.wmrc"}};
 static void file(int i,const char*text){files[i].data=text;files[i].size=text?strlen(text):0;}
 static int forks;
@@ -112,22 +115,23 @@ static void at(int x,int y,int b){mouse((struct mouse_event){x-mx,y-my,b,0});}
 static void click(int x,int y,int b){at(x,y,buttons);at(x,y,b);at(x,y,0);}
 static void choosemenu(int x,int y,int b,int item){
  at(x,y,0);at(x,y,b);assert(state==(b==2?S_MENU:S_TEXTMENU));
- at(menux+U(4),menuy+U(1)+item*menurow+menurow/2,b);at(mx,my,0);
+ at(menux+U(4),menuy+U(2)+item*menurow+menurow/2,b);at(mx,my,0);
 }
 static void menu_test(void){
  reset();openwindow(0,10,10,200,150);openwindow(1,300,200,200,150);
  openmenu();assert(menucount==8&&!strcmp(menu[0].text,"New")&&!strcmp(menu[OP_RUN].text,"Run"));closemenu();
  choosemenu(600,20,2,OP_HIDE);assert(state==S_PICK&&focus==1);
  click(50,50,2);assert(windows[0].hidden&&!windows[1].hidden&&focus==1&&state==S_IDLE);
- openmenu();assert(menucount==9&&!strcmp(menu[8].text,"sh I"));closemenu();
+ openmenu();assert(menucount==9&&!strcmp(menu[8].text,"sh 1"));closemenu();
  choosemenu(600,20,2,8);assert(!windows[0].hidden&&focus==0);
  choosemenu(600,20,2,OP_DELETE);
  at(350,250,2);at(600,20,2);at(600,20,0);assert(windows[1].pid&&state==S_IDLE);
  choosemenu(600,20,2,OP_DELETE);click(350,250,2);assert(!windows[1].pid&&count==1);
  choosemenu(600,20,2,OP_DELETE);click(600,20,2);assert(count==1&&state==S_IDLE);
- bindingaction(&(struct binding){.action=BA_MENU});assert(state==S_MENU);
- keymenu(KEY_DOWN);assert(menuhover==0);keymenu('\n');assert(state==S_NEW);keymenu(27);assert(state==S_IDLE);
- click(600,H-20,2);assert(state==S_MENU);click(mx,menuy+U(1)+menurow/2,1);assert(state==S_NEW);keymenu(27);
+ at(600,300,0);bindingaction(&(struct binding){.action=BA_MENU});assert(state==S_MENU&&menuhover==OP_DELETE&&my>menuy+U(2)+OP_DELETE*menurow&&my<menuy+U(2)+(OP_DELETE+1)*menurow);
+ while(menuhover)keymenu(KEY_DOWN);
+ keymenu('\n');assert(state==S_NEW);keymenu(27);assert(state==S_IDLE);
+ click(600,H-20,2);assert(state==S_MENU);click(mx,menuy+U(2)+menurow/2,1);assert(state==S_NEW);keymenu(27);
  click(600,20,2);assert(state==S_MENU);click(100,300,1);assert(state==S_IDLE);
  menucount=0;menuadd("1 sh",-2);menuopen(S_MENU);click(menux+U(4),menuy+U(4),1);assert(state==S_IDLE);
  puts("menu picks its target window, cancel, hidden entries and keyboard use: PASS");
@@ -171,7 +175,7 @@ static void cursor_test(void){
  for(int j=0;j<UNDER_H;j++)for(int i=0;i<UNDER_W;i++)if(pixels[(savedy+j)*W+savedx+i]==BLACK)cross++;
  assert(cross>10);
  restorecursor();state=S_IDLE;
- puts("paw cursor visible on white and black, crosshair state and restore: PASS");
+ puts("arrow cursor visible on white and black, crosshair state and restore: PASS");
 }
 static void damage_test(void){
  reset();
@@ -211,6 +215,32 @@ static void unicode_test(void){
  puts("unicode wide glyph clipping and compressed bounds: PASS");
 }
 static void say(struct window*q,const char*s){while(*s)output(q,*s++);}
+static int shown(int x,int y,int w,int h,int color){
+ int n=0;for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++)n+=pixels[j*W+i]==color;return n;
+}
+static void look_test(void){
+ reset();openwindow(0,10,10,250,200);struct window*q=openwindow(7,300,40,250,300);
+ mx=W-1;my=H-1;dirty=1;draw(1);
+ assert(pixels[H/2*W+5]==WORK&&pixels[q->y*W+q->x+q->w-1]==ACTIVE&&pixels[(q->y+EDGE)*W+q->x+q->w-1-EDGE]==WHITE&&pixels[10*W+259]==BORDER);
+ assert(shown(q->x,q->y,EDGE,q->h,ACTIVE)==EDGE*q->h&&shown(q->x+EDGE,q->y+EDGE,SBAR-EDGE,q->h-2*EDGE,BORDER)==(SBAR-EDGE)*(q->h-2*EDGE)&&shown(10,10,SBAR,200,BORDER)==SBAR*200&&!shown(10,10,250,200,ACTIVE));
+ for(int i=0;i<60;i++)say(q,"x\n");
+ dirty=1;draw(1);
+ int trough=shown(q->x,q->y,SBAR,q->h,FACE);assert(trough>(SBAR-EDGE)*q->h/2&&trough<(SBAR-EDGE)*q->h);
+ assert(shown(q->x+TEXTX-1,q->y+FRAME+(rows(q)-1)*CH,3,CH,BLACK)==CH+12);
+ openlauncher();draw(1);assert(pixels[q->y*W+q->x+q->w-1]==BORDER);state=S_IDLE;
+ windows[0].hidden=1;openmenu();mx=W-1;my=H-1;menuhover=2;draw(1);
+ int row=menuy+U(2)+2*menurow;
+ assert(pixels[(row+1)*W+menux+2]==HIGH&&!shown(menux,row,menuw,menurow,BLACK)&&!shown(menux,row+menurow,menuw,menurow,HIGH));
+ closemenu();
+ state=S_NEW;rubberon=1;rubber=(struct rect){60,60,80,60};dirty=1;draw(1);
+ assert(shown(60,60,80,EDGE,ACTIVE)==80*EDGE&&shown(60+EDGE,60+EDGE,80-2*EDGE,1,WHITE)==80-2*EDGE);
+ rubberon=0;state=S_IDLE;
+ say(q,"\033[2J\033[H\033[30;47m \033[97;41m \033[0m");dirty=1;draw(1);
+ int at=(q->y+FRAME+1)*W+q->x+TEXTX;assert(pixels[at]==FACE&&pixels[at+CW]==ACTIVE&&pixels[at+3*CW]==WHITE);
+ conf.scale=2;conf.w=1280;conf.h=960;assert(!apply(1)&&FRAME==10);
+ q->w=minw();dirty=1;draw(1);
+ puts("focus and selection colors, scroll bar, menu, sweep outline and narrow windows: PASS");
+}
 static void history_test(void){
  reset();conf.scrollback=300;struct window*q=openwindow(0,0,0,320,240);
  assert(q->depth>H/CH&&q->depth<300);
@@ -241,6 +271,9 @@ static void escape_test(void){
  output(q,'X');
  assert(q->row==4&&q->col==10&&q->length[4]==10&&line(q,4)[8].cp==' '&&line(q,4)[9].cp=='X');
  q->col=3;const char*el="\033[K";while(*el)output(q,*el++);assert(q->length[4]==3);
+ int wide=cols(q);const char*bar="\033[47m\033[K";while(*bar)output(q,*bar++);assert(q->length[4]==wide);
+ q->w-=3*CW;for(bar="\033[K";*bar;)output(q,*bar++);
+ assert(cols(q)==wide-3&&q->length[4]==wide-3);
  puts("terminal CSI clear, home and erase: PASS");
 }
 static void state_test(void){
@@ -258,28 +291,29 @@ static void state_test(void){
  at(now.x+50,now.y+now.h-1,0);at(mx,my,2);assert(state==S_MOVEDRAG);at(mx-20,my-20,2);
  assert(windows[0].x==280&&windows[0].y==280);keymenu(27);assert(windows[0].x==300&&windows[0].y==300);at(mx,my,0);
  nudge(3,1);assert(windows[0].w==113);nudge(0,0);assert(windows[0].y==288);
- at(windows[0].x+50,windows[0].y+10,0);at(mx,my,1);at(0,0,1);assert(windows[0].x==0&&windows[0].y==0);
- at(60,20,1);assert(windows[0].x==10&&windows[0].y==10);at(60,20,0);
+ at(windows[0].x+50,windows[0].y,0);at(mx,my,2);at(0,0,2);assert(windows[0].x==0&&windows[0].y==0);
+ at(60,10,2);assert(windows[0].x==10&&windows[0].y==10);at(60,10,0);
+ at(12,12,0);at(mx,my,1);assert(state==S_RESIZEDRAG&&opedges==5);at(mx,my,0);at(60,12,0);at(mx,my,1);assert(state==S_RESIZEDRAG&&opedges==4);at(mx,my,0);
  puts("move, sweep resize, border move, cancel and keyboard resize: PASS");
 }
 static void select_test(void){
- reset();openwindow(0,0,0,TEXTX+FRAME+U(2)+10*CW,300);
+ reset();openwindow(0,0,0,TEXTX+FRAME+10*CW,300);
  struct window*q=windows;assert(cols(q)==10);
  say(q,"hello w\303\266rld\nab\n");
  assert(q->soft[0]&&q->length[0]==10&&q->row==3&&line(q,0)[7].cp==0xf6);
  draw(1);
- at(TEXTX+6*CW,TBAR+U(1)+CH/2,0);at(mx,my,1);assert(state==S_SELECT);
- at(TEXTX+CW,TBAR+U(1)+2*CH+CH/2,1);at(mx,my,0);assert(q->selected&&state==S_IDLE);
- choosemenu(TEXTX+20,TBAR+40,4,0);
+ at(TEXTX+6*CW,FRAME+CH/2,0);at(mx,my,1);assert(state==S_SELECT);
+ at(TEXTX+CW,FRAME+2*CH+CH/2,1);at(mx,my,0);assert(q->selected&&state==S_IDLE);
+ choosemenu(TEXTX+20,FRAME+40,4,0);
  assert(snarflen==8&&!memcmp(snarf,"w\303\266rld\na",8));
- choosemenu(TEXTX+20,TBAR+40,4,1);assert(q->paste==0);
+ choosemenu(TEXTX+20,FRAME+40,4,1);assert(q->paste==0);
  flush(q);assert(q->paste==-1&&q->ktail==8&&!memcmp(q->keys,snarf,8));
- choosemenu(TEXTX+20,TBAR+40,4,2);assert(snarf[snarflen-1]=='\n');
+ choosemenu(TEXTX+20,FRAME+40,4,2);assert(snarf[snarflen-1]=='\n');
  for(int i=0;i<60;i++)say(q,"line\n");
  draw(1);assert(q->total>rows(q)&&!q->scroll);
- click(FRAME+2,TBAR+3*CH,1);assert(q->scroll==3);
- click(FRAME+2,TBAR+3*CH,2);assert(q->scroll==0&&state==S_IDLE);
- at(FRAME+2,TBAR,0);at(mx,my,4);assert(state==S_SCROLL);at(mx,my,0);draw(1);assert(q->first==0);
+ click(FRAME,FRAME+3*CH,1);assert(q->scroll==3);
+ click(FRAME,FRAME+3*CH,2);assert(q->scroll==0&&state==S_IDLE);
+ at(FRAME,FRAME,0);at(mx,my,4);assert(state==S_SCROLL);at(mx,my,0);draw(1);assert(q->first==0);
  int first=q->first;say(q,"more\n");draw(1);assert(q->first==first);
  q->autoscroll=1;say(q,"more\n");assert(!q->scroll);
  say(q,"\033[2J\346\227\245\346\234\254");assert(q->col==4&&(line(q,0)[1].attr&VT_RIGHT)&&line(q,0)[2].cp==0x672c);
@@ -297,9 +331,21 @@ static void image_test(void){
  say(q,"\033]image;10;50;/tmp/i\007ok");
  assert(q->imagecount==1&&q->images[0].row==1&&q->images[0].skip==10&&q->col==2);
  draw(1);
- int x=q->x+TEXTX,y=q->y+TBAR+U(1)+CH;
+ int x=q->x+TEXTX,y=q->y+FRAME+CH;
  for(int j=0;j<20;j++)assert(pixels[(y+j)*W+x+100]==CUBE+10+j);
  assert(pixels[(y+20)*W+x+100]==WHITE);
+ say(q,"\033[2J\033[48;5;20m\302\240\302\240 \302\240\302\240\r\n\302\240\302\240 \033[1A\r\033]image;0;28;/tmp/i\007\033[m");
+ imagefile[8+200*20+CW+1]=255;dirty=1;draw(1);y-=CH;
+ for(int j=0;j<28;j++)assert(pixels[(y+j)*W+x+CW]==CUBE+j&&pixels[(y+j)*W+x+2*CW]==shade[20]&&pixels[(y+j)*W+x+150]==CUBE+j);
+ assert(pixels[(y+20)*W+x+CW+1]==shade[20]&&pixels[(y+28)*W+x+CW]==shade[20]&&pixels[(y+28)*W+x+150]==WHITE);
+ imagefile[8]=77;
+ say(q,"\033[2Ja\033[47mb\033[48;5;231mc\033[m\r\n\r\n\033[2A\033]tile;0;-4;150;36;0;20;/tmp/i\007");dirty=1;draw(1);
+ for(int j=0;j<36;j++)assert(pixels[(y+j)*W+x+4*CW]==(j<4||j>33?shade[20]:CUBE+j-4)&&pixels[(y+j)*W+x+151]==shade[20]&&pixels[(y+j)*W+x+152]==WHITE);
+ assert(shown(x,y,CW,CH,BLACK)&&shown(x+CW,y,CW,CH,CUBE)==0&&shown(x+CW,y,CW,CH,FACE)&&shown(x+2*CW,y,CW,CH,shade[231])&&pixels[(y+36)*W+x+40]==WHITE);
+ say(q,"\033]noimage\007\033]tile;190;29;250;36;3;0;/tmp/i\007");dirty=1;draw(1);
+ assert(pixels[y*W+x+40]==CUBE+29&&pixels[(y+2)*W+x+40]==CUBE+1&&pixels[(y+31)*W+x+40]==CUBE&&pixels[(y+1)*W+x+210]==CUBE+77&&pixels[(y+1)*W+x+209]==CUBE);
+ say(q,"\033]tile;99999;-99999;99999;99999;0;0;/tmp/i\007\033]tile;-99999;99999;-5;-5;3;0;/tmp/i\007\033]tile;\007");assert(q->imagecount==3);dirty=1;draw(1);
+ say(q,"\033[2J\033]image;0;1;/tmp/i\007");
  say(q,"\033]image;0;1;relative\007\033]other;text\007");assert(q->imagecount==1&&q->parser.state==0);
  q->khead=q->ktail=0;say(q,"\033[16t");q->keys[q->ktail]=0;assert(eq(q->keys,"\033[6;18;8t"));
  for(int i=0;i<20;i++)say(q,"\033]image;0;1;/tmp/i\007");assert(q->imagecount==21&&q->imagecap>=21);
@@ -307,7 +353,7 @@ static void image_test(void){
  say(q,"\033]");for(int i=0;i<200;i++)output(q,'x');output(q,7);assert(q->parser.state==0);
  say(q,"\033[2J");assert(!q->imagecount);
  palette.rgb[100][0]=255;palette.rgb[100][1]=palette.rgb[100][2]=0;colorcube(1);assert(cube[180]==100||palette.rgb[cube[180]][0]==255);
- puts("bold, underline, inline images, clipping and malformed sequences: PASS");
+ puts("bold, underline, inline images, backgrounds, clipping and malformed sequences: PASS");
 }
 static void overlap_test(void){
  reset();openwindow(0,50,50,300,200);openwindow(1,150,100,300,200);
@@ -356,17 +402,17 @@ static void config_test(void){
  file(2,"wallpaper = wine\nbind.super+x = quit\n");
  reload(1);
  assert(!notice&&W==640&&H==480&&CW==16&&CH==36&&COLS==40&&conf.wallpaper==wallcolor()-8&&eq(wallnames[conf.wallpaper],"wine"));
- assert(conf.scrollback==10000&&conf.palette.rgb[FACE][0]==170&&conf.bind[KEY_WM_BIND_BASE+23].action==BA_QUIT);
+ assert(conf.scrollback==10000&&conf.palette.rgb[FACE][0]==228&&conf.bind[KEY_WM_BIND_BASE+23].action==BA_QUIT);
  assert(q->x+q->w<=W&&q->y+q->h<=H&&q->sizepending&&line(q,0)[0].cp=='k');
  file(1,"font = gallant\nscale = 1\n");screen=(struct fbinfo){800,600,800,600};
  reload(1);assert(!notice&&W==800&&CH==22&&line(q,0)[3].cp=='t');
- assert(palette.rgb[ACTIVE][0]==120&&palette.rgb[FACE][0]==184&&palette.rgb[DARK][0]==92);
- file(2,"color.active = #010203\nwallpaper = teal\n");reload(1);assert(palette.rgb[ACTIVE][0]==1&&palette.rgb[FACE][1]==176);
+ assert(palette.rgb[ACTIVE][0]==120&&palette.rgb[FACE][0]==228&&onactive==WHITE);
+ file(2,"color.active = #010203\nwallpaper = teal\n");reload(1);assert(palette.rgb[ACTIVE][0]==1&&palette.rgb[FACE][1]==228);
  file(2,"color.frame = #AAAAAA\nwallpaper = teal\n");reload(1);assert(palette.rgb[ACTIVE][1]==88&&palette.rgb[FACE][1]==170);
- file(1,"wallpaper = weave\n");file(2,"");reload(1);assert(palette.rgb[ACTIVE][0]==128&&palette.rgb[FACE][1]==170&&palette.rgb[LIGHT][0]==255);
+ file(1,"wallpaper = weave\n");file(2,"");reload(1);assert(!palette.rgb[ACTIVE][0]&&palette.rgb[FACE][0]==228&&palette.rgb[WHITE][0]==255&&onactive==WHITE);
  file(1,"font = gallant\nscale = 1\n");file(2,"wallpaper = wine\n");reload(1);
  file(2,"wallpaper = navy\nnonsense = 1\n");reload(1);
- assert(eq(notice,"/home/.wmrc:2: invalid setting")&&eq(wallnames[conf.wallpaper],"weave")==0&&CH==22);
+ assert(eq(notice,"/home/.wmrc:2: invalid setting")&&eq(wallnames[conf.wallpaper],"grey")==0&&CH==22);
  file(2,"resolution = 320x200\nscale = 2\n");reload(1);assert(notice&&W==800&&H==600&&running);
  file(2,"wallpaper = /missing\n");reload(1);assert(eq(notice,"invalid or unreadable wallpaper")&&!wall&&W==800);
  static char huge[90000];memset(huge,'#',sizeof(huge)-20);strcpy(huge+sizeof(huge)-20,"\nwallpaper = navy\n");
@@ -403,9 +449,9 @@ static void client_test(void){
  while(*size)output(q,*size++);
  assert(q->sizereport==1);
  drained(q,seq,sizeof(seq));
- assert(eq(seq,"\033[8;14;47t"));
+ assert(eq(seq,"\033[8;16;47t"));
  q->modes=M_MOUSE|M_SGR;q->rawmode=1;
- mx=q->x+TEXTX+3*CW;my=q->y+TBAR+U(1)+2*CH;
+ mx=q->x+TEXTX+3*CW;my=q->y+FRAME+2*CH;
  buttons=0;state=S_IDLE;
  mouse((struct mouse_event){0,0,1,0});
  drained(q,seq,sizeof(seq));
@@ -423,7 +469,7 @@ static void gallant(void){memset(pixels,WHITE,W*H);}
 static void gallant_test(void){
  reset();
  assert(!set("font.terminal = gallant")&&!set("font.ui = gallant")&&!apply(1));
- assert(CW==12&&CH==22&&TBAR==31&&textw("ab")==24);
+ assert(CW==12&&CH==22&&textw("ab")==24);
  int n=mxu_count(_binary_build_unicodefont_start);
  assert(sizeof(_binary_build_gallant_start)==(95+2*n)*44u);
  for(int i=0;i<n;i++){
@@ -435,7 +481,21 @@ static void gallant_test(void){
  gallant();termcell(100,100,(struct vtcell){.cp='A'},0);assert(inkcolumns(100,103,12,1)==0x60&&!inkcolumns(100,100,12,3)&&!inkcolumns(100,117,12,5));
  gallant();termcell(100,100,(struct vtcell){.cp=0xfe59,.attr=VT_WIDE},0);assert(inkcolumns(100,100,24,22)==0x70);
  gallant();struct rect r;cascaderect(&r);assert(r.w==W*3/5*12/8&&!((r.h-minh())%CH)&&r.h<=H*3/5*22/18&&r.h>H*3/5*22/18-CH);
- puts("Sun Gallant cells, extension glyphs, titles and window size: PASS");
+ uint plain=0,same=0;
+ for(int k=0;k<3;k++){
+  static const char*const lines[]={"font.terminal = gallant","font.terminal = whisker","font.terminal = claw"};
+  static const uint cps[]={'A','n',0x259,0x15f,0x130,0x44f,0x2500};
+  uint seen[7];
+  assert(!set(lines[k])&&!apply(1)&&CW==12&&CH==22);
+  for(int i=0;i<7;i++){
+   gallant();termcell(100,100,(struct vtcell){.cp=cps[i]},0);seen[i]=0;
+   for(int y=0;y<22;y++)seen[i]=seen[i]*31+inkcolumns(100,100+y,12,1);
+   assert(inkcolumns(100,100,12,22)&&!inkcolumns(112,100,12,22));
+  }
+  if(!k){plain=seen[0];same=seen[5]*31+seen[6];}
+  else assert(seen[0]!=plain&&seen[5]*31+seen[6]==same);
+ }
+ puts("whisker and claw with Gallant behind them, Sun Gallant cells, extension glyphs, titles and window size: PASS");
 }
 int main(void){
  testmode("640x480",640,480,"1",1);
@@ -453,7 +513,7 @@ int main(void){
  testmode("640x480",0,0,"9",0);
  testmode("640x480",0,0,"17",0);
  optc=0;
- geometry_test();stack_test();menu_test();launcher_test();state_test();select_test();image_test();overlap_test();cursor_test();damage_test();bindings_test();unicode_test();gallant_test();history_test();escape_test();client_test();wallpaper_test();config_test();login_test();
+ geometry_test();stack_test();menu_test();launcher_test();state_test();select_test();image_test();overlap_test();cursor_test();damage_test();look_test();bindings_test();unicode_test();gallant_test();history_test();escape_test();client_test();wallpaper_test();config_test();login_test();
  return 0;
 }
 '''
@@ -468,6 +528,8 @@ if __name__=='__main__':
                 .replace('@CONSOLE@',','.join(map(str,console)))
                 .replace('@UNICODE@',','.join(map(str,unicode)))
                 .replace('@GALLANT@',','.join(map(str,gallant))))
+        for name,mark in (('gallantmore','@MORE@'),('whisker','@WHISKER@'),('claw','@CLAW@')):
+            code=code.replace(mark,','.join(map(str,(ROOT/'build'/name).read_bytes())))
         src=tmp/'wm.c';src.write_text(code)
         exe=tmp/'wmtest'
         subprocess.run(['gcc','-O2','-fsanitize=address,undefined','-I'+str(ROOT/'tests/host'),'-fno-builtin','-ffunction-sections','-fdata-sections',

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import zlib
 from guest import Guest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -86,9 +87,10 @@ def main():
 
         first = [build(name, "1.0.0", "packa>=1.0.0" if name == "packb" else "-") for name in NAMES]
         asset = {name: record.strip().rpartition("/")[2] for name, record in zip(NAMES, first)}
-        publish(first, 1)
+        publish(first + [f"big|1.0.0|1|any|0|-|MIT|Test|268435455|{'0' * 64}|{'0' * 64}|{url}/big.cpkg\n"], 1)
         files["ca.der"] = run("openssl", "x509", "-in", d / "cert", "-outform", "DER")
         files["key"] = bytes.fromhex(run("openssl", "rsa", "-in", d / "key", "-modulus", "-noout").decode().strip().split("=")[1])
+        files["zeros"] = zlib.compress(bytes(40 << 20))
         files["repos.conf"] = f"on|test|{url}/index|test|10.0.2.2\n".encode()
         with Guest("-cdrom", ROOT / "dist/xii-amd64-dev.iso", "-boot", "d", "-monitor", "none", "-nic", "user,model=e1000") as guest:
             guest.wait("ifconfig ether0", "lease bound")
@@ -103,7 +105,8 @@ def main():
             def installed():
                 return re.findall(r"^(pack\w) (\S+) ([MA])$", cpkg("installed"), re.M)
 
-            cpkg("update")
+            assert guest.cmd(f"httpget -o /tmp/zeros http://10.0.2.2:{plain}/zeros; mz d /tmp/zeros - | wc -c").split()[0] == str(40 << 20)
+            assert "17 packages" in cpkg("update")
             for fault, message in (("damaged", "asset hash or size mismatch"), ("long", "download failed"), ("short", "asset hash or size mismatch|download failed"),
                                    ("missing", "HTTP status 404"), ("plain", "insecure redirect")):
                 faults[asset["packf"]] = fault

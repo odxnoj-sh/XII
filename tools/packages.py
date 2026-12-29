@@ -149,7 +149,7 @@ def package(name,entry,sources,url):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--url',default='https://github.com/odxnoj-sh/xii-packages/releases/download/x86_64-4')
+    parser.add_argument('--url',default='https://github.com/odxnoj-sh/xii-packages/releases/download/x86_64-5')
     parser.add_argument('names',nargs='*')
     args=parser.parse_args()
     with (PORTS/'packages.toml').open('rb') as f:

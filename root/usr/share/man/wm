@@ -16,10 +16,13 @@ user. Without login it leaves a shell, and leaving that starts wm again. If wm
 cannot start, a text login or a shell takes its place.
 
 Each window runs a shell. Click a window to select it and bring it forward.
+The window that gets the keys is black, the others are grey. The grey left
+side is the scroll bar, and marked text is grey. There are no titles.
 The right button opens the menu: New, Resize, Move, Delete, Hide, Save, Lives,
-Run and the hidden windows. Hold, move to an item and release, or click and
-click again.
-  New       sweep a rectangle with the right button for the new window
+Run and the hidden windows with their process ids. Hold, move to an item and
+release, or click and click again. It opens with the last choice under the
+pointer.
+  New       sweep a rectangle for the new window
   Resize    click a window, then sweep its new rectangle
   Move      press on a window and drag it
   Delete    click the window to close
@@ -27,15 +30,15 @@ click again.
   Save      click the window to save it with its running programs
   Lives     lists the saved windows, newest first; pick one to bring it back
   Run       opens the launcher
-Esc or another button cancels. The left button drags a title bar to move and
-a border or corner to resize; the right button drags a border to move.
+Esc or another button cancels. The left button drags a
+border or corner to resize, the right button drags a border to move.
 
-The left button selects text. The middle button opens the text menu: snarf
-copies, paste inserts, send snarfs and pastes with a newline, scroll or
-noscroll sets whether output waits for the reader. In the scroll bar the
+The left button selects text. The middle button opens the text menu: Snarf
+copies, Paste inserts, Send snarfs and pastes with a newline, Scroll or
+Noscroll sets whether output waits for the reader. In the scroll bar the
 left button goes back, the right one forward and the middle one jumps.
 Super+Enter new, Super+D launcher, Super+B stray, Super+Q delete, Super+M hide,
-Super+J/K next and previous,
+Super+F full screen and back, Super+J/K next and previous,
 Super+arrows or H/L/U/S move, with Shift resize, Super+C saves the window,
 Super+Z brings back the newest saved one, Super+R rereads the config,
 Super+Shift+Q quits. Page Up/Down and the wheel scroll. Ctrl-C interrupts
@@ -61,17 +64,25 @@ everything the programs had in memory, passwords too, and only their owner and
 root can read them. Remove the directory to forget them.
 
 The terminal reads UTF-8 and CSI H f J K A B C D G d. SGR 1, 4, 7 and 22, 24,
-27 control bold, underline and reverse. CSI 18 t reports rows and columns,
-CSI 16 t the cell size, CSI 6 n the cursor position. CSI ? 1000 h and ? 1006 h
-enable SGR mouse reports, CSI ? 9001 h raw keys, CSI ? 5 h swaps the text and
+27 control bold, underline and reverse. A background of color 1 is color.active
+and one of color 7 is color.frame, so programs match the windows.
+CSI 18 t reports rows and columns, CSI 16 t the cell size, CSI 6 n the cursor
+position. CSI ? 1000 h and ? 1006 h enable SGR mouse reports, CSI ? 1003 h also
+reports every movement, CSI ? 9001 h raw keys, CSI ? 5 h swaps the text and
 background colors of the window; l disables them.
 CSI ? 9002 h sends every key press and release as a keyboard scancode, and byte
 255 when all keys count as released: at the start and when the window loses the
 focus. In that mode ESC ] frame;W;H BEL and then W*H bytes, each a color
 36*red+6*green+blue with parts from 0 to 5, fill the window with a picture.
-It ends with CSI ? 9002 l or with the program. Doom runs this way.
+Mouse reports then count its pixels, and only the left button and the wheel
+reach the program. It ends with CSI ? 9002 l or with the program. Doom runs this
+way.
 ESC ] image;SKIP;ROWS;/path BEL shows an indexed image at the cursor and
 ESC ] noimage BEL removes the images of the window.
+ESC ] tile;LEFT;SKIP;WIDE;HIGH;REPEAT;COLOR;/path BEL lays an image under the
+text, WIDE by HIGH pixels from the cursor. LEFT and SKIP pixels of it are cut
+off, REPEAT is 1 for across, 2 for down or 3 for both, and COLOR is painted
+first unless it is 0.
 
 Configuration: /etc/wm.conf, then .wmrc in the home directory, of any size.
 One key = value per line; # starts a comment and a later line wins. Keys:
@@ -80,17 +91,19 @@ color.active, color.border, color.frame, font.ui, font.terminal,
 font.terminal.scale, scrollback, autosave, startup, autostart, login and
 bind.super+KEY
 or bind.super+shift+KEY = ACTION. KEY is a letter, digit, enter or an arrow.
-Actions: terminal, launcher, close, hide, save, wake, menu, focus-next,
+Actions: terminal, launcher, close, hide, full, save, wake, menu, focus-next,
 focus-prev, move-up/down/left/right, resize-up/down/left/right, reload, quit, none, which
 removes the binding, and launch:/absolute/path.
 Super+R applies a changed config at once, resolution, fonts and wallpaper
 included, and keeps the windows. If something in it is wrong, a notice names
 the file and line and nothing changes. Only startup, autostart and login wait
 for the next start.
+Fonts: whisker, claw (the font of the text console), gallant, sony, bunix,
+terminal and fixedsys.
 scrollback is the number of lines a window keeps, 10000 by default. Memory for
 them is taken as they fill.
-Wallpaper: weave, none, black, graphite, slate, navy, teal, forest, wine, sand,
-#RRGGBB or the path of a PNG, JPEG, GIF, PPM or MXW1 file of any size. Frames
-and the active title match a named wallpaper unless color.frame or
-color.active is set.
+Wallpaper: grey, none, black, graphite, slate, navy, teal, forest, wine, sand,
+#RRGGBB or the path of a PNG, JPEG, GIF, PPM or MXW1 file of any size. none
+is color.background. color.active changes with slate, navy, teal, forest, wine
+and sand unless it is set.
 wallpaper.scale: stretch, fit, fill, center or tile.

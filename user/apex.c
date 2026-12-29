@@ -1,5 +1,6 @@
 #include "u.h"
 #include "../font/unicode.h"
+#include <signal.h>
 
 #define NWIN 64
 #define PATHW 192
@@ -9,6 +10,7 @@
 
 enum { W_FILE, W_OUT };
 enum { U_INS, U_DEL };
+enum { A_TEXT, A_SELECT, A_TAG, A_FOCUS };
 
 struct uop { int kind,row,col,len,off,with; };
 struct row { char *s; int n,room,cells; };
@@ -35,6 +37,7 @@ struct cell { ushort cp; uchar attr; uchar skip; };
 static struct win wins[NWIN];
 static int nwins,active=-1;
 static int rows=24,cols=80,sized;
+static volatile int moved;
 static int pane_y[NWIN],pane_h[NWIN];
 static char *snarf,*selbuf,*searchbuf,*picked;
 static int snarf_len,snarfcap,selcap,searchcap,pickedcap;
@@ -47,6 +50,7 @@ static int renaming,big,leaving,alone=1;
 static char renamebuf[PATHW],order[PATHW];
 static int renamelen,renamepos;
 static const char *const asks[]={"","rename: ","order: "};
+static const char *const looks[]={"\033[m","\033[0;7m","\033[0;30;47m","\033[0;97;41m"};
 static uchar inbuf[1024];
 static int inlen;
 static int hitpos(struct win*q,int px,int py,int*orow,int*ocol);
@@ -1282,10 +1286,9 @@ static void gs(int y,int x,const char*s,int attr,int maxx){
 }
 static void drawtag(struct win*q,int y,int isactive,int maxx){
 	char full[PATHW+80];int n=tagtext(q,full,sizeof(full));
-	for(int k=0;k<n&&k<maxx;k++){
+	for(int k=0;k<maxx;k++){
 		int sel=q->tagsel&&k>=q->tags&&k<q->tage;
-		int attr=isactive?!sel:sel;
-		gput(y,k,(uchar)full[k],attr,1);
+		gput(y,k,k<n?(uchar)full[k]:' ',sel?A_SELECT:isactive&&k>tagcmds(q)&&k<n?A_FOCUS:A_TAG,1);
 	}
 }
 static void drawchunk(struct win*q,int row,int part,int y,int maxx){
@@ -1312,9 +1315,9 @@ static void drawchunk(struct win*q,int row,int part,int y,int maxx){
 			int dw=w-(dc-cell);
 			if(dc+dw>end)dw=end-dc;
 			if(dw>0){
-				if(lr[i]=='\t')for(int k=0;k<dw;k++)gput(y,dc+k,' ',inv,1);
-				else if(dw==w)gput(y,dc,cp,inv,w);
-				else for(int k=0;k<dw;k++)gput(y,dc+k,' ',inv,1);
+				if(lr[i]=='\t')for(int k=0;k<dw;k++)gput(y,dc-start+k,' ',inv,1);
+				else if(dw==w)gput(y,dc-start,cp,inv,w);
+				else for(int k=0;k<dw;k++)gput(y,dc-start+k,' ',inv,1);
 			}
 		}
 		cell+=w;i+=used;
@@ -1336,7 +1339,7 @@ static void drawbody(struct win*q,int y0,int nrows){
 	}
 }
 static void drawstatus(int y){
-	for(int x=0;x<cols;x++)gput(y,x,' ',1,1);
+	for(int x=0;x<cols;x++)gput(y,x,' ',A_TAG,1);
 	const char*msg=notice;
 	char buf[PATHW+80];
 	if(renaming){
@@ -1348,16 +1351,18 @@ static void drawstatus(int y){
 	if(!msg){
 		struct win*q=cur();
 		if(q){
-			int n=0;const char*p=q->name;while(*p&&n<PATHW-1)buf[n++]=*p++;
+			int n=0,column=1;const char*p=q->name;while(*p&&n<PATHW-1)buf[n++]=*p++;
+			for(int i=0;i<q->col;i++)column+=(q->rows[q->row].s[i]&0xc0)!=0x80;
 			if(n<(int)sizeof(buf)-1)buf[n++]=' ';
 			n+=fmtint(buf+n,q->row+1);
 			buf[n++]=':';
-			n+=fmtint(buf+n,q->col+1);
+			n+=fmtint(buf+n,column);
 			if(q->modified){const char*m=" *";while(*m&&n<(int)sizeof(buf)-1)buf[n++]=*m++;}
 			buf[n]=0;msg=buf;
 		}else msg="apex";
 	}
-	gs(y,0,msg,1,cols);
+	gs(y,0,msg,A_TAG,cols);
+	if(renaming)gs(y,0,asks[renaming],A_FOCUS,len(asks[renaming])-1);
 }
 static void layout(void){
 	int avail=rows-1;if(avail<1)avail=1;
@@ -1381,7 +1386,7 @@ static void render(void){
 		struct win*q=wins+i;
 		int y=pane_y[i],h=pane_h[i];
 		if(h<1)continue;
-		drawtag(q,y,i==active,cols);
+		drawtag(q,y,i==active&&!renaming,cols);
 		if(h>1)drawbody(q,y+1,h-1);
 	}
 	drawstatus(rows-1);
@@ -1427,12 +1432,14 @@ static int cursorpos(int*cy,int*cx){
 	return 1;
 }
 static void present(void){
+	if(fullredraw)oput("\033[m\033[H\033[J");
 	for(int y=0;y<rows;y++){
-		int diff=fullredraw,last=-1;
+		int diff=fullredraw,last=-1,tail=screen[y*cols+cols-1].attr;
+		if(tail==A_SELECT)tail=A_TEXT;
 		for(int x=0;x<cols;x++){
 			struct cell*c=&screen[y*cols+x];
 			if(c->cp!=shown[y*cols+x].cp||c->attr!=shown[y*cols+x].attr||c->skip!=shown[y*cols+x].skip)diff=1;
-			if(c->cp!=' '&&c->cp!=0)last=x;
+			if((c->cp!=' '&&c->cp!=0)||c->attr!=tail)last=x;
 		}
 		if(!diff)continue;
 		oput("\033[");onum(y+1);oputc(';');onum(1);oputc('H');
@@ -1440,11 +1447,12 @@ static void present(void){
 		for(int x=0;x<=last;x++){
 			struct cell*c=&screen[y*cols+x];
 			if(c->skip)continue;
-			if(c->attr!=attr){oput(c->attr?"\033[7m":"\033[27m");attr=c->attr;}
+			if(c->attr!=attr){oput(looks[c->attr]);attr=c->attr;}
 			char u[4];int n=utf8encode(c->cp,u);
 			for(int k=0;k<n;k++)oputc(u[k]);
 		}
-		oput("\033[K");
+		if(tail!=attr)oput(looks[tail]);
+		if(last<cols-1)oput("\033[K");
 		for(int x=0;x<cols;x++)shown[y*cols+x]=screen[y*cols+x];
 	}
 	int cy,cx;
@@ -1574,6 +1582,14 @@ static void feed(const uchar*data,int n){
 	redraw=1;
 }
 
+static void onmove(int sig){(void)sig;moved=1;}
+static void greet(int ask){
+	struct mxwinsize now;
+	oput("\033[?9001h\033[?1000h\033[?1006h");
+	if(ask&&S(PTYWIN,0,&now,0)>=0&&now.rows&&now.cols)insize(now.rows,now.cols);
+	else if(ask)oput("\033[18t");
+	oflush();
+}
 int main(int ac,char**av){
 	if(S(GETCWD,cwd,sizeof(cwd),0)<0){cwd[0]='/';cwd[1]=0;}
 	int givensize=0;
@@ -1589,9 +1605,8 @@ int main(int ac,char**av){
 	}
 	struct mxtermios saved,raw;int tty=!S(TTYGET,0,&saved,0);
 	if(tty){raw=saved;raw.lflag=0;S(TTYSET,0,&raw,0);}
-	oput("\033[?9001h\033[?1000h\033[?1006h");
-	if(!givensize)oput("\033[18t");
-	oflush();
+	signal(SIGWINCH,onmove);
+	greet(!givensize);
 	if(!givensize){
 		for(int t=0;t<100&&!sized;t++){
 			if(S(READY,0,RD,0)>0){
@@ -1605,6 +1620,7 @@ int main(int ac,char**av){
 	redraw=1;
 	while(!quit){
 		int did=0;
+		if(moved){moved=0;greet(1);redraw=fullredraw=1;}
 		if(S(READY,0,RD,0)>0){
 			char b[256];int n=read(0,b,sizeof(b));
 			if(n<=0)break;
@@ -1624,9 +1640,12 @@ int main(int ac,char**av){
 			}
 		}
 		if(redraw){render();present();redraw=0;}
-		if(!did&&!quit)S(SLEEP,1,0,0);
+		if(did||quit)continue;
+		struct mxpollfd fd[1+NWIN]={{0,MPOLLIN,0}};
+		for(int i=0;i<NWIN;i++)fd[1+i]=(struct mxpollfd){wins[i].used?wins[i].outfd:-1,MPOLLIN,0};
+		S(POLL,fd,1+NWIN,moved?0:-1);
 	}
-	oput("\033[27m\033[?1006l\033[?1000l\033[?9001l\033[");onum(rows);oput(";1H\n");
+	oput("\033[m\033[?1006l\033[?1000l\033[?9001l\033[");onum(rows);oput(";1H\n");
 	oflush();
 	if(tty)S(TTYSET,0,&saved,0);
 	for(int i=0;i<NWIN;i++)if(wins[i].used)closewin(i);

@@ -16,6 +16,8 @@ and only a program itself, which finds the file always open as fd -12:
   euid N       egid N      groups N N   session    job
   mask BITS    signal N HANDLER MASK FLAGS RETURN  return
   alarm TICKS EVERY        break ADDRESS           end PID
+/proc/PID/fd lists its open files, with their names for its owner.
+/proc/PID/image is the whole program. Opened for writing too, it also stops it.
 
 /dev/fd/N is open file N, /dev/fd/N/name is a name inside directory N.
 /dev/fd/Nctl is what the system knows about it:

@@ -2,7 +2,8 @@ apex [-g rowsxcols] [file or folder ...]
 A text editor where every word on the screen can be run or opened.
 
 Each file has a pane. The first line of a pane is its tag: commands, then
-the name. The last line of the screen shows where you are.
+the name, which is red in the pane that gets the keys. The last line of the
+screen shows where you are.
 
 MOUSE
 left     place the cursor, or drag to select. On a command, run it.

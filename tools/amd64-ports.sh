@@ -45,6 +45,7 @@ echo '#define MINIZ_EXPORT' >"$mz/miniz_export.h"
 program httpsget -I "$ssl/inc" -I "$mz" -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DMINIZ_NO_TIME \
     "$mz/miniz.c" "$mz/miniz_tdef.c" "$mz/miniz_tinfl.c" ports/bearssl/httpsget.c "$ssl/libbearssl.a"
 program wifi -I "$ssl/inc" -I "$ssl/src" ports/bearssl/wifi.c "$ssl/libbearssl.a"
+program catflap -Wall -Wextra -I "$ssl/inc" -I "$ssl/src" ports/bearssl/catflap.c "$ssl/libbearssl.a"
 program cpkg -I "$ssl/inc" ports/cpkg/cpkg.c "$ssl/libbearssl.a"
 program mz -I "$mz" -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DMINIZ_NO_TIME \
     "$mz/miniz.c" "$mz/miniz_tdef.c" "$mz/miniz_tinfl.c" ports/miniz/mz.c
@@ -64,3 +65,9 @@ fetch dr_mp3.h $dr/dr_mp3.h bd539c0cafee96a73b6075607aa3caae375ca1eda7eeb8479b87
 fetch stb_vorbis.c https://raw.githubusercontent.com/nothings/stb/21866938dc8288aec83f31bb02e655a0d3847cd7/stb_vorbis.c \
     97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764
 compile -w -I "$out" -c ports/play/decode.c -o "$out/decode.o"
+fetch simplewebp.h https://raw.githubusercontent.com/MikuAuahDark/simplewebp/2b1eb0bc747c3aa2e0a53f403f97651e431d19d2/simplewebp.h \
+    f0931b3017d50d2f738e7d2143d4b19fa22f69be348138653c5b05736cc65b23
+svg=https://raw.githubusercontent.com/memononen/nanosvg/239e102ec2c691f2902e20ace2ed36ee4a35cfe6/src
+fetch nanosvg.h $svg/nanosvg.h e34fd5d084be106cea972d19ce5d27fd96d17ba89f8d06bdceee058420c8b2b0
+fetch nanosvgrast.h $svg/nanosvgrast.h 79a9c5f4db19debf9f3a648a1589e96d92854f245a5cb4f3d823f263785234d8
+compile -w -I "$out" -c ports/img2ppm/decode.c -o "$out/picture.o"

@@ -2,7 +2,7 @@
 #include "password.h"
 #include "account.h"
 
-struct setup { const char *host, *user, *upass, *rpass, *autostart, *login, *mode, *wall; int may, nopass; uint disk, part, mib; };
+struct setup { const char *host, *user, *upass, *rpass, *autostart, *login, *mode, *wall, *keys; int may, nopass; uint disk, part, mib; };
 
 static void usage(void)
 {
@@ -11,11 +11,11 @@ static void usage(void)
            "                   [--may] [--may-nopass] [--disk N] [--size MIB]\n"
            "                   [--partition N|free]\n"
            "                   [--wm] [--login] [--resolution auto|WIDTHxHEIGHT]\n"
-           "                   [--wallpaper NAME]\n");
+           "                   [--wallpaper NAME] [--keyboard NAME]\n");
 }
 
 static const char *const modes[] = { "auto", "800x600", "1024x768", "1280x720", "1280x800", "1280x1024", "1440x900", "1600x900", "1920x1080", "other", 0 };
-static const char *const walls[] = { "weave", "white", "black", "graphite", "slate", "navy", "teal", "forest", "wine", "sand", 0 };
+static const char *const walls[] = { "grey", "white", "black", "graphite", "slate", "navy", "teal", "forest", "wine", "sand", 0 };
 
 static int listed_in(const char *s, const char *const *list)
 {
@@ -268,9 +268,29 @@ static void askwifi(void)
     put(1, "\n");
 }
 
+static void askkeys(struct setup *o)
+{
+    static char name[33];
+    struct dirent60 d;
+    int f = open("/usr/share/keys", RD);
+    put(1, "keyboard (");
+    for (int n = 0; f >= 0 && readdir(f, &d) > 0;)
+        if (d.name[0] != '.') { if (n++) put(1, " "); put(1, d.name); }
+    if (f >= 0) close(f);
+    put(1, ")\n");
+    for (;;) {
+        put(1, "keyboard [us]: ");
+        if (readline(name, sizeof(name)) < 0 || !name[0]) return;
+        if (!acc_keyboard(name)) break;
+        put(1, "invalid keyboard\n");
+    }
+    o->keys = name;
+}
+
 static void wizard(struct setup *o)
 {
     static char host[64], user[33], upass[128], rpass[128];
+    askkeys(o);
     askwifi();
     askdisk(o);
     put(1, "\n");
@@ -370,6 +390,12 @@ static int configure(struct setup *o)
         acc_put(line, &n, o->host); acc_put(line, &n, "\n");
         if (acc_write("/etc/hostname", line, n, 0644) < 0) { put(2, "setup-xii: hostname failed\n"); return -1; }
     }
+    if (o->keys) {
+        char line[40];
+        int n = 0;
+        acc_put(line, &n, o->keys); acc_put(line, &n, "\n");
+        if (acc_write("/etc/keyboard", line, n, 0644) < 0) { put(2, "setup-xii: keyboard failed\n"); return -1; }
+    }
     if (o->rpass) {
         char hash[160];
         if (mkhash(o->rpass, hash, sizeof(hash)) < 0 || acc_sethash("root", hash) < 0) {
@@ -421,6 +447,7 @@ int main(int ac, char **av)
     int wizardmode = 0;
     for (int i = 1; i < ac; i++) {
         if (eq(av[i], "--hostname") && i + 1 < ac) o.host = av[++i];
+        else if (eq(av[i], "--keyboard") && i + 1 < ac && len(av[i + 1]) < 33 && !acc_keyboard(av[i + 1])) o.keys = av[++i];
         else if (eq(av[i], "--user") && i + 1 < ac) o.user = av[++i];
         else if (eq(av[i], "--user-password") && i + 1 < ac) o.upass = av[++i];
         else if (eq(av[i], "--root-password") && i + 1 < ac) o.rpass = av[++i];

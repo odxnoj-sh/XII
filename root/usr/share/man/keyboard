@@ -1,0 +1,20 @@
+keyboard
+The right Alt key (AltGr) gives letters US keyboards lack, with Shift for
+capitals:	e = schwa, g, i, s, o, u, c, a = the Azerbaijani, Turkish
+and German ones, 5 = euro.
+
+Layouts are the files in /usr/share/keys: us, az, tr, gb and de.
+Use one now:	cat /usr/share/keys/az >/dev/kbd
+At every boot:	echo az >/etc/keyboard
+The installer asks for it.
+Where a layout has nothing for AltGr, AltGr gives the letter of the US
+layout on that key: with az, AltGr and [ types [.
+Super and Ctrl shortcuts stay on the letters.
+
+Your own layout is text. Each line is the number of a key in hexadecimal and
+the letters it types alone, with Shift, with AltGr and with both:
+	reset
+	11 w W
+	12 e E
+reset forgets the layout before. A key that is not in the file types what it
+types on a US keyboard. There are no dead keys.

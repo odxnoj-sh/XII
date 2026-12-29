@@ -26,8 +26,9 @@ static int phase, launches, waits, resets, groups, exits, envok, banners;
 static uint ticks;
 static struct mxtermios original;
 static int mockopen(const char *s){
- if(!strcmp(s,"/proc")||!strcmp(s,"/etc/passwd")||!strcmp(s,"/home/.lives"))return -1;
+ if(!strcmp(s,"/proc")||!strcmp(s,"/etc/passwd")||!strcmp(s,"/home/.lives")||!strcmp(s,"/etc/keyboard"))return -1;
  if(!strcmp(s,"/etc/wm.conf")){offset=0;if(phase==2&&step==sizeof(steps)/sizeof(*steps))longjmp(stop,3);return phase==2?8:-1;}
+ if(!strcmp(s,"/kern/nextpid"))return 7;
  assert(!strcmp(s,"/etc/hostname"));return 9;}
 static int mockread(int fd,char *b,int n){
  if(fd==9){assert(n==64);memcpy(b,"box\n",4);return 4;}
@@ -36,9 +37,10 @@ long sys(int op,syscall_arg a,syscall_arg b,syscall_arg c){
  switch(op){
  case OPEN:return mockopen((char*)a);
  case READ:return mockread(a,(char*)b,c);
- case CLOSE:assert(a==8||a==9);return 0;
+ case CLOSE:assert(a>=7&&a<=9);return 0;
  case STAT:assert(!strcmp((char*)a,"/etc/rc")||!strcmp((char*)a,"/upgrade"));return -2;
- case WRITE:assert(a==1&&strstr((char*)b,VERSION));banners++;return c;
+ case WRITE:if(a==7){int first=atoi((char*)b);assert(first>=1000&&first<31000);return c;}
+  assert(a==1&&strstr((char*)b,VERSION));banners++;return c;
  case TTYGET: assert(!a);memcpy((void*)b,&original,sizeof original);return 0;
  case GETPID:return 1;
  case HOSTNAME:assert(!memcmp((char*)a,"box",3)&&b==3&&c==1);return 0;
@@ -60,6 +62,8 @@ long sys(int op,syscall_arg a,syscall_arg b,syscall_arg c){
  }
 }
 static void mockexit(int status){assert(status==127);exits++;longjmp(stop,2);}
+#undef exec
+#define exec(p,a,e) S(EXEC,p,a,e)
 #undef fork
 #define fork() (phase==2?(setjmp(child)?2:0):S(FORK,0,0,0))
 #define exit(s) mockexit(s)

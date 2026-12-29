@@ -4,33 +4,36 @@
 #include "../font/vt.h"
 static int W,H,scale,termscale,COLS;
 static struct fbinfo screen;
-enum {AUTO=-1,BUNIX,CONSOLE,TERMINAL,FIXEDSYS,GALLANT};
-struct face {const uchar *bits;int w,h,cw,ch,top;uchar own[95*24*2];};
+enum {AUTO=-1,BUNIX,CONSOLE,TERMINAL,FIXEDSYS,GALLANT,WHISKER,CLAW};
+struct face {const uchar *bits,*more;int w,h,cw,ch,top;uchar own[95*24*2];};
 static struct face ui,term;
 extern uchar _binary_build_consolefont_start[];
 extern uchar _binary_build_unicodefont_start[];
 extern uchar _binary_build_font_start[];
 extern uchar _binary_build_gallant_start[];
+extern uchar _binary_build_gallantmore_start[];
+extern uchar _binary_build_whisker_start[];
+extern uchar _binary_build_claw_start[];
 #define U(n) ((n)*scale)
 #define TS(n) ((n)*termscale)
 #define CW TS(term.cw)
 #define CH TS(term.ch)
-#define TITLE U(ui.ch+4)
-#define FRAME U(4)
-#define TBAR (FRAME+TITLE+U(1))
-#define EDGE FRAME
+#define EDGE U(3)
+#define FRAME U(5)
 #define KEYQ 1024
 #define SETTLE_TICKS 200
 #define PATHMAX 192
 #define BLACK 0
-#define DARK 1
 #define ACTIVE 2
 #define BORDER 3
 #define FACE 4
-#define LIGHT 5
+#define WORK 5
 #define WHITE 7
-#define SBAR U(12)
-#define TEXTX (FRAME+SBAR+U(2))
+#define HIGH 17
+#define PALE 18
+#define MARK 19
+#define SBAR U(9)
+#define TEXTX (SBAR+U(4))
 #define IMAGE_MAGIC 0x31474d49u
 #define CUBE 32
 static uchar *pixels;
@@ -39,7 +42,7 @@ static uchar cube[216];
 static uchar shade[256];
 static const char *notice;
 struct rect {int x,y,w,h;};
-struct image {char path[PATHMAX];int row,col,skip,rows;};
+struct image {char path[PATHMAX];int row,col,skip,rows,under,left,wide,repeat,paper;};
 struct window {
 	int x,y,w,h,pid,tty,hidden;
 	int col,row,scroll,firstrow,bottom;
@@ -64,24 +67,25 @@ struct window {
 	uchar *frame;
 };
 static struct window *windows;
+static struct rect *small;
 static struct mxpollfd *polled;
 static int *order,capacity,count,focus=-1,mx,my,buttons;
 static int fwdwin=-1,fwdbuttons;
-static int keywin=-1,chord;
+static int keywin=-1,chord,letters;
 static int dirty=1,running=1,failed;
 static int state;
 enum { S_IDLE,S_MENU,S_TEXTMENU,S_NEW,S_PICK,S_RESIZEBAND,S_MOVEDRAG,S_RESIZEDRAG,S_SELECT,S_SCROLL,S_LOGIN,S_RUN };
 enum { OP_NEW,OP_RESIZE,OP_MOVE,OP_DELETE,OP_HIDE,OP_SAVE,OP_LIVES,OP_RUN };
-static int menux,menuy,menuw,menuh,menurow,menucount,menuhover;
+static int menux,menuy,menuw,menuh,menurow,menucount,menuhover,menulast[2];
 static struct item {char text[24];int window;} *menu;
 static struct rect opstart,rubber;
 static int opwin,opx,opy,opedges,rubberon,rubberstarted,pickop,dragbutton;
 static char *snarf;
 static int snarflen,snarfcap;
-enum {BA_NONE,BA_TERM,BA_CLOSE,BA_HIDE,BA_NEXT,BA_PREV,BA_MENU,BA_UP,BA_DOWN,BA_LEFT,BA_RIGHT,BA_RUP,BA_RDOWN,BA_RLEFT,BA_RRIGHT,BA_LAUNCH,BA_RELOAD,BA_QUIT,BA_SAVE,BA_WAKE,BA_RUN};
-enum {M_MOUSE=1,M_SGR=2,M_DARK=4,M_STAY=8};
+enum {BA_NONE,BA_TERM,BA_CLOSE,BA_HIDE,BA_NEXT,BA_PREV,BA_MENU,BA_UP,BA_DOWN,BA_LEFT,BA_RIGHT,BA_RUP,BA_RDOWN,BA_RLEFT,BA_RRIGHT,BA_LAUNCH,BA_RELOAD,BA_QUIT,BA_SAVE,BA_WAKE,BA_RUN,BA_FULL};
+enum {M_MOUSE=1,M_SGR=2,M_DARK=4,M_STAY=8,M_MOVES=16};
 struct settings {
-	int w,h,scale,termscale,termfont,uifont,wallpaper,plain,wallmode,scrollback,autosave,ownframe,ownactive;
+	int w,h,scale,termscale,termfont,uifont,wallpaper,plain,wallmode,scrollback,autosave,ownactive;
 	const char *wallpath,*startup;
 	struct fbpalette palette;
 	struct binding {uchar action;const char *program;} bind[256];
@@ -90,22 +94,23 @@ struct settings {
 static const struct settings defaults={
 	.termfont=AUTO,.uifont=AUTO,.wallpaper=-1,.scrollback=10000,.autosave=30,
 	.palette={FB_PALETTE_MAGIC,{
-		[DARK]={85,85,85},[ACTIVE]={128,0,0},[FACE]={170,170,170},[LIGHT]={255,255,255},[WHITE]={255,255,255},[8]={0,0,0},{36,36,36},{48,60,72},{16,28,56},
-		{16,56,56},{24,48,32},{64,24,36},{100,88,68}
+		[BORDER]={140,140,140},[FACE]={228,228,228},[WORK]={196,196,196},[WHITE]={255,255,255},[8]={0,0,0},{36,36,36},{48,60,72},{16,28,56},
+		{16,56,56},{24,48,32},{64,24,36},{100,88,68},
+		[HIGH]={98,107,124},[PALE]={102,102,102},[MARK]={204,204,204}
 	}},
 #define BIND(c) KEY_WM_BIND_BASE+(c)-'a'
 #define SHIFTED(c) BIND(c)+37
 	.bind={
 		[KEY_WM_BIND_BASE+36]={BA_TERM,0},[BIND('r')]={BA_RELOAD,0},[BIND('q')]={BA_CLOSE,0},[BIND('m')]={BA_HIDE,0},
 		[BIND('j')]={BA_NEXT,0},[BIND('k')]={BA_PREV,0},[SHIFTED('q')]={BA_QUIT,0},
-		[BIND('c')]={BA_SAVE,0},[BIND('z')]={BA_WAKE,0},[BIND('d')]={BA_RUN,0},[BIND('b')]={BA_LAUNCH,"/bin/stray"},
+		[BIND('c')]={BA_SAVE,0},[BIND('z')]={BA_WAKE,0},[BIND('d')]={BA_RUN,0},[BIND('f')]={BA_FULL,0},[BIND('b')]={BA_LAUNCH,"/bin/stray"},
 		[BIND('h')]={BA_LEFT,0},[BIND('l')]={BA_RIGHT,0},[BIND('u')]={BA_UP,0},[BIND('s')]={BA_DOWN,0},
 		[SHIFTED('h')]={BA_RLEFT,0},[SHIFTED('l')]={BA_RRIGHT,0},[SHIFTED('u')]={BA_RUP,0},[SHIFTED('s')]={BA_RDOWN,0},
 	}
 };
 static struct settings conf;
 static struct fbpalette palette;
-static int reloadpending,plainlook,borrowed,ink=BLACK,ground=WHITE;
+static int reloadpending,plainlook,borrowed,ink=BLACK,ground=WHITE,onactive=WHITE;
 static struct {char text[128];struct command {char name[61];} *names;int count,cap,at;} launcher;
 static struct {int field,entered;char text[2][128];const char *why;struct account who;} login;
 static struct vtcell *line(struct window*q,int row){return q->lines+(row%q->depth)*q->span;}
@@ -120,24 +125,12 @@ static void fill(int x,int y,int w,int h,int color){
 		for(uint i=0;i<n;i++)dst[i]=color;
 	}
 }
-static void outline(int x,int y,int w,int h,int color){
-	fill(x,y,w,1,color);fill(x,y+h-1,w,1,color);
-	fill(x,y,1,h,color);fill(x+w-1,y,1,h,color);
+static void box(struct rect r,int edge,int line,int color){
+	fill(r.x,r.y,r.w,r.h,line);fill(r.x+edge,r.y+edge,r.w-2*edge,r.h-2*edge,color);
 }
-static void bevel(int x,int y,int w,int h,int top,int bottom){
-	fill(x,y,w,U(1),top);fill(x,y,U(1),h,top);
-	fill(x,y+h-U(1),w,U(1),bottom);fill(x+w-U(1),y,U(1),h,bottom);
-}
-static void raised(int x,int y,int w,int h,int face){
-	fill(x,y,w,h,face);bevel(x,y,w,h,face==FACE?LIGHT:DARK,DARK);
-}
-static void weave(int x,int y,int w,int h,int color,int thread){
-	static const uchar at[4]={3,1,2,0};
-	fill(x,y,w,h,color);
-	int left=clamp(x,clip.l,clip.r),right=clamp(x+w,clip.l,clip.r),bottom=clamp(y+h,clip.t,clip.b);
-	for(int j=clamp(y,clip.t,clip.b);j<bottom;j++)
-		for(int i=left/(4*scale)*4*scale+at[j/scale%4]*scale;i<right;i+=4*scale)
-			for(int k=0;k<scale;k++)if(i+k>=left&&i+k<right)pixels[j*W+i+k]=thread;
+static void tick(int x,int y,int h,int color,int mag){
+	fill(x,y,mag,h,color);
+	fill(x-mag,y,3*mag,3*mag,color);fill(x-mag,y+h-3*mag,3*mag,3*mag,color);
 }
 static void bitmaprow(int x,int y,const uchar *p,int w,int color,int mag){
 	int i=0;while(i<w){
@@ -155,11 +148,13 @@ static void text(int x,int y,const char*s,int color){
 }
 static int textw(const char *s){return len(s)*U(ui.cw);}
 static void termcell(int x,int y,struct vtcell e,int selected){
-	uint cp=e.cp?e.cp:' ';
+	uint cp=e.cp&&e.cp!=0xa0?e.cp:' ';
 	int a=e.attr,bright=a&VT_BG&&a&VT_BOLD&&e.fg<8?8:0;
-	int color=a&VT_FG?shade[e.fg+bright]:ink,paper=a&VT_BG?shade[e.bg]:ground;
-	if(!!(a&VT_INVERSE)!=selected){int swap=color;color=paper;paper=swap;}
-	if(paper!=ground)fill(x,y,CW,CH,paper);
+	int color=a&VT_FG?shade[e.fg+bright]:ink,paper=!(a&VT_BG)?ground:e.bg==1?ACTIVE:e.bg==7?FACE:shade[e.bg];
+	if(paper==ACTIVE&&color==WHITE)color=onactive;
+	if(a&VT_INVERSE){int swap=color;color=paper;paper=swap;}
+	if(selected){color=BLACK;paper=MARK;}
+	if(paper!=ground||a&VT_BG)fill(x,y,CW,CH,paper);
 	if(a&VT_UNDER)fill(x,y+TS(term.ch-2),CW,termscale,color);
 	if(cp<128){
 		glyph(&term,x,y,cp,color,termscale);
@@ -168,8 +163,9 @@ static void termcell(int x,int y,struct vtcell e,int selected){
 	}
 	const struct mxuglyph *g=mx_unicode_find(_binary_build_unicodefont_start,cp);
 	int half=!!(a&VT_RIGHT);
-	if(g&&term.bits==_binary_build_gallant_start){
-		const uchar *p=term.bits+(95+(g-mxu_entry(_binary_build_unicodefont_start,0))*2+half)*term.h*2;
+	const uchar *p=term.more?mx_cell(term.more,cp):0;
+	if(!p&&term.more)p=g?_binary_build_gallant_start+(95+(g-mxu_entry(_binary_build_unicodefont_start,0))*2+half)*term.h*2:mx_cell(_binary_build_gallantmore_start,cp);
+	if(p){
 		for(int j=0;j<term.h;j++)bitmaprow(x,y+j*termscale,p+j*2,term.w,color,termscale);
 		return;
 	}
@@ -182,14 +178,19 @@ static void termcell(int x,int y,struct vtcell e,int selected){
 	}
 }
 static int fontnamed(const char *s){
-	static const char *const names[]={"bunix","console","terminal","fixedsys","gallant","sony","dos","notepad"};
-	for(int i=0;i<8;i++)if(eq(s,names[i]))return i<5?i:i-4;
+	static const char *const names[]={"bunix","console","terminal","fixedsys","gallant","whisker","claw","sony","dos","notepad"};
+	for(int i=0;i<10;i++)if(eq(s,names[i]))return i<7?i:i-6;
 	return -1;
 }
 static int loadface(struct face *f,int font,int terminal){
 	int bunix=font==BUNIX,fd,rc;
-	f->bits=f->own;f->top=0;
-	if(font==GALLANT){f->bits=_binary_build_gallant_start;f->w=f->cw=12;f->h=f->ch=22;return 0;}
+	f->bits=f->own;f->more=0;f->top=0;
+	if(font>=GALLANT){
+		f->more=font==WHISKER?_binary_build_whisker_start:font==CLAW?_binary_build_claw_start:_binary_build_gallantmore_start;
+		f->bits=font==GALLANT?_binary_build_gallant_start:mx_cell(f->more,32);
+		f->w=f->cw=12;f->h=f->ch=22;
+		return 0;
+	}
 	if(font==TERMINAL||font==FIXEDSYS){
 		uchar head[6],extra;
 		if((fd=open(font==TERMINAL?"/usr/share/fonts/terminal.mxf":"/usr/share/fonts/fixedsys.mxf",RD))<0)return -1;
@@ -207,19 +208,10 @@ static int loadface(struct face *f,int font,int terminal){
 	}
 	return 0;
 }
-static int cols(struct window*q){return clamp((q->w-TEXTX-FRAME-U(2))/CW,1,COLS);}
-static int rows(struct window*q){return clamp((q->h-TBAR-FRAME-U(2))/CH,0,H/CH);}
-static int minw(void){return TEXTX+FRAME+U(6)+CW;}
-static int minh(void){return TBAR+FRAME+CH+U(2);}
-static void title(char*s,int i){
-	static const struct{int value;const char*digits;}roman[]={{1000,"M"},{900,"CM"},{500,"D"},{400,"CD"},{100,"C"},{90,"XC"},
-		{50,"L"},{40,"XL"},{10,"X"},{9,"IX"},{5,"V"},{4,"IV"},{1,"I"}};
-	const char*p=windows[i].name;while(*p)*s++=*p++;*s++=' ';
-	int n=i+1;
-	for(uint k=0;k<sizeof(roman)/sizeof(*roman);k++)
-		for(;n>=roman[k].value;n-=roman[k].value)for(p=roman[k].digits;*p;)*s++=*p++;
-	*s=0;
-}
+static int cols(struct window*q){return clamp((q->w-TEXTX-FRAME)/CW,1,COLS);}
+static int rows(struct window*q){return clamp((q->h-2*FRAME)/CH,0,H/CH);}
+static int minw(void){return TEXTX+FRAME+CW;}
+static int minh(void){return 2*FRAME+CH;}
 static int rowcells(struct window*q,int row){
 	int n=q->length[row%q->depth];
 	return row==q->row&&q->col>=n?q->col+1:n;
@@ -246,7 +238,7 @@ static int selectedcell(struct window*q,int row,int col){
 }
 static struct pos locate(struct window*q){
 	int c=cols(q),nr=rows(q),k=0;
-	int want=q->first+clamp((my-q->y-TBAR-U(1))/CH,0,nr?nr-1:0);
+	int want=q->first+clamp((my-q->y-FRAME)/CH,0,nr?nr-1:0);
 	int col=clamp((mx-q->x-TEXTX+CW/2)/CW,0,c);
 	for(int row=oldest(q);row<=q->bottom;row++){
 		int n=chunks(q,row);
@@ -256,65 +248,90 @@ static struct pos locate(struct window*q){
 	return (struct pos){q->bottom,q->length[q->bottom%q->depth]};
 }
 static void scrollbar(struct window*q){
-	int x=q->x+FRAME,y=q->y+TBAR,h=q->h-TBAR-FRAME,nr=rows(q);
-	weave(x,y,SBAR,h,FACE,DARK);
+	int x=q->x+EDGE,y=q->y+EDGE,h=q->h-2*EDGE,nr=rows(q);
 	int top=q->total?q->first*h/q->total:0,size=q->total>nr?nr*h/q->total:h;
 	if(size<U(8))size=U(8);
 	if(top+size>h)top=h-size;
-	raised(x,y+top,SBAR,size,FACE);
-	fill(x+SBAR,y,U(1),h,BORDER);
+	fill(x,y,SBAR-EDGE,h,FACE);
+	fill(x,y+top,SBAR-EDGE,size,BORDER);
 }
-static void drawimage(struct window*q,struct image*m,int y){
+static int bare(struct window*q,int row,int col){
+	struct vtcell *e=line(q,row)+col;
+	return col>=q->length[row%q->depth]||e->cp==0xa0||(e->cp==' '&&!(e->attr&(VT_BG|VT_INVERSE)));
+}
+static void drawtile(struct window*q,struct image*m,int row,int y){
 	struct {uint magic;ushort w,h;} head;
-	int mag=termscale,x=q->x+TEXTX+m->col*CW;
-	uchar *row=0;
+	int mag=termscale,x=q->x+TEXTX+m->col*CW,from=(row-m->row)*term.ch,wide=clamp((q->x+q->w-FRAME-x)/mag,0,m->wide);
+	uchar *pixel=0;
+	if(from<0||from>=m->rows||y>=clip.b||y+CH<=clip.t)return;
+	if(m->paper)fill(x,y,(wide+term.cw-1)/term.cw*CW,CH,m->paper==255?ground:shade[m->paper]);
 	int fd=open(m->path,RD);
 	if(fd<0)return;
-	if(read(fd,&head,sizeof(head))==sizeof(head)&&head.magic==IMAGE_MAGIC&&(row=malloc(head.w))&&m->skip<head.h&&
-	   S(LSEEK,fd,sizeof(head)+m->skip*head.w,0)>=0){
-		int wide=clamp((q->x+q->w-FRAME-x)/mag,0,head.w),high=clamp(m->rows,0,head.h-m->skip);
-		high=clamp(high,0,(q->y+q->h-FRAME-y)/mag);
-		for(int j=0;j<high&&read(fd,row,head.w)==head.w;j++)
-			for(int i=0;i<wide;i++)if(row[i]<sizeof(cube))fill(x+i*mag,y+j*mag,mag,mag,cube[row[i]]);
-	}
-	free(row);
+	if(read(fd,&head,sizeof(head))==sizeof(head)&&head.magic==IMAGE_MAGIC&&head.w&&head.h&&(pixel=malloc(head.w)))
+		for(int j=0;j<term.ch&&from+j<m->rows;j++){
+			int line=from+j+m->skip,at=m->left;
+			if(m->repeat&2)line=(line%head.h+head.h)%head.h;
+			if(m->repeat&1)at=(at%head.w+head.w)%head.w;
+			if(line<0||line>=head.h||S(LSEEK,fd,sizeof(head)+(long)line*head.w,0)<0||read(fd,pixel,head.w)!=head.w)continue;
+			for(int i=0,n;i<wide;i+=n,at+=n){
+				if(m->repeat&1&&at==head.w)at=0;
+				int color=at<0||at>=head.w?255:pixel[at];
+				for(n=1;i+n<wide&&at+n>0&&at+n<head.w&&pixel[at+n]==color;n++);
+				if(color<(int)sizeof(cube))fill(x+i*mag,y+j*mag,n*mag,mag,cube[color]);
+			}
+		}
+	free(pixel);
 	close(fd);
 }
-static void drawframe(struct window*q){
-	int x=q->x+FRAME+SBAR+U(1),y=q->y+TBAR,w=q->x+q->w-FRAME-x,h=q->y+q->h-FRAME-y;
+static void drawimage(struct window*q,struct image*m,int row,int y){
+	struct {uint magic;ushort w,h;} head;
+	int mag=termscale,x=q->x+TEXTX+m->col*CW,from=(row-m->row)*term.ch,shown=0;
+	uchar *pixel=0;
+	if(from<0||from>=m->rows)return;
+	int fd=open(m->path,RD);
+	if(fd<0)return;
+	if(read(fd,&head,sizeof(head))==sizeof(head)&&head.magic==IMAGE_MAGIC&&(pixel=malloc(head.w))&&m->skip+from<head.h&&
+	   S(LSEEK,fd,sizeof(head)+(m->skip+from)*head.w,0)>=0){
+		int wide=clamp((q->x+q->w-FRAME-x)/mag,0,head.w),high=clamp(m->rows-from,0,head.h-m->skip-from);
+		high=clamp(high,0,row<q->bottom?term.ch:(q->y+q->h-FRAME-y)/mag);
+		for(int j=0;j<high&&read(fd,pixel,head.w)==head.w;j++)
+			for(int i=0;i<wide;i++){
+				if(i%term.cw==0)shown=j>=term.ch||bare(q,row,m->col+i/term.cw);
+				if(shown&&pixel[i]<sizeof(cube))fill(x+i*mag,y+j*mag,mag,mag,cube[pixel[i]]);
+			}
+	}
+	free(pixel);
+	close(fd);
+}
+static struct rect framed(struct window*q){
+	int w=q->w-2*EDGE,h=q->h-2*EDGE;
 	int wide=w*q->frameh<h*q->framew?w:h*q->framew/q->frameh,high=wide*q->frameh/q->framew;
-	uint step=wide?(q->framew<<16)/wide:0;
-	fill(x,y,w,h,BLACK);
-	x+=(w-wide)/2;y+=(h-high)/2;
-	int left=clamp(x,clip.l,clip.r),right=clamp(x+wide,clip.l,clip.r),bottom=clamp(y+high,clip.t,clip.b);
-	for(int row=clamp(y,clip.t,clip.b);row<bottom;row++){
-		uchar *from=q->frame+(row-y)*q->frameh/high*q->framew,*to=pixels+row*W;
-		for(int i=left;i<right;i++){uchar c=from[(i-x)*step>>16];to[i]=c<sizeof(cube)?cube[c]:BLACK;}
+	if((q->framew==cols(q)*CW&&q->frameh<=h)||(q->frameh==rows(q)*CH&&q->framew<=w)){wide=q->framew;high=q->frameh;}
+	return (struct rect){q->x+EDGE+(w-wide)/2,q->y+EDGE+(h-high)/2,wide,high};
+}
+static void drawframe(struct window*q){
+	struct rect at=framed(q);
+	uint step=at.w?(q->framew<<16)/at.w:0;
+	fill(q->x+EDGE,q->y+EDGE,q->w-2*EDGE,q->h-2*EDGE,BLACK);
+	int left=clamp(at.x,clip.l,clip.r),right=clamp(at.x+at.w,clip.l,clip.r),bottom=clamp(at.y+at.h,clip.t,clip.b);
+	for(int row=clamp(at.y,clip.t,clip.b);row<bottom;row++){
+		uchar *from=q->frame+(row-at.y)*q->frameh/at.h*q->framew,*to=pixels+row*W;
+		for(int i=left;i<right;i++){uchar c=from[(i-at.x)*step>>16];to[i]=c<sizeof(cube)?cube[c]:BLACK;}
 	}
 }
-static void drawscreen(struct window*q){
+static void drawscreen(struct window*q,int active){
 	struct vt*v=&q->vt;
 	for(int i=0;i<v->rows*v->cols;i++)
-		termcell(q->x+TEXTX+i%v->cols*CW,q->y+TBAR+U(1)+i/v->cols*CH,v->cell[i],0);
-	if(!v->hidden&&q==windows+focus)
-		fill(q->x+TEXTX+vt_clamp(v->pen.x,v->cols)*CW,q->y+TBAR+U(1)+v->pen.y*CH+TS(term.ch-2),TS(term.w),TS(1),ACTIVE);
+		termcell(q->x+TEXTX+i%v->cols*CW,q->y+FRAME+i/v->cols*CH,v->cell[i],0);
+	if(!v->hidden&&active)tick(q->x+TEXTX+vt_clamp(v->pen.x,v->cols)*CW,q->y+FRAME+v->pen.y*CH,CH,ink,termscale);
 }
 static void frame(int i){
-	struct window*q=windows+i;int x=q->x,y=q->y,w=q->w,h=q->h;
-	int active=i==focus;
-	fill(x,y,w,h,FACE);
-	bevel(x,y,w,h,BORDER,BORDER);
-	bevel(x+U(1),y+U(1),w-U(2),h-U(2),LIGHT,DARK);
-	bevel(x+FRAME-U(1),y+FRAME-U(1),w-2*FRAME+U(2),h-2*FRAME+U(2),BORDER,BORDER);
-	raised(x+FRAME,y+FRAME,w-2*FRAME,TITLE,active?ACTIVE:FACE);
-	fill(x+FRAME,y+TBAR-U(1),w-2*FRAME,U(1),BORDER);
-	ink=q->modes&M_DARK?WHITE:BLACK;ground=ink==BLACK?WHITE:BLACK;
-	fill(x+FRAME,y+TBAR,w-2*FRAME,h-TBAR-FRAME,ground);
-	char label[64];title(label,i);
-	label[clamp((w-2*FRAME-U(4))/U(ui.cw),0,(int)sizeof(label)-1)]=0;
-	text(x+(w-textw(label))/2,y+FRAME+U(2),label,active?WHITE:BLACK);
-	if(q->frame){q->total=q->first=0;scrollbar(q);drawframe(q);return;}
-	if(q->vt.alternate){q->total=q->vt.rows;q->first=q->scroll=0;scrollbar(q);drawscreen(q);return;}
+	struct window*q=windows+i;int x=q->x,y=q->y;
+	int active=i==focus&&state!=S_RUN;
+	ink=q->modes&M_DARK?WHITE:active?BLACK:PALE;ground=q->modes&M_DARK?BLACK:WHITE;
+	box((struct rect){x,y,q->w,q->h},EDGE,active?ACTIVE:BORDER,ground);
+	if(q->frame){q->total=q->first=0;drawframe(q);return;}
+	if(q->vt.alternate){q->total=q->vt.rows;q->first=q->scroll=0;scrollbar(q);drawscreen(q,active);return;}
 	int c=cols(q),nr=rows(q),total=visualrows(q),k=0;
 	q->scroll=clamp(q->scroll,0,total>nr?total-nr:0);
 	q->total=total;q->first=total-q->scroll>nr?total-q->scroll-nr:0;
@@ -323,11 +340,11 @@ static void frame(int i){
 		int n=chunks(q,row),len=q->length[row%q->depth];
 		for(int part=0;part<n;part++,k++){
 			if(k<q->first||k>=q->first+nr)continue;
-			int py=y+TBAR+U(1)+(k-q->first)*CH;
-			for(int j=0;!part&&j<q->imagecount;j++)if(q->images[j].row==row)drawimage(q,q->images+j,py);
+			int py=y+FRAME+(k-q->first)*CH;
+			for(int j=0;!part&&j<q->imagecount;j++)if(q->images[j].under)drawtile(q,q->images+j,row,py);
 			for(int j=0,at=part*c;j<c&&at<len;j++,at++)termcell(x+TEXTX+j*CW,py,line(q,row)[at],selectedcell(q,row,at));
-			if(active&&row==q->row&&q->col/c==part)
-				fill(x+TEXTX+q->col%c*CW,py+TS(term.ch-2),TS(term.w),TS(1),ink);
+			for(int j=0;!part&&j<q->imagecount;j++)if(!q->images[j].under)drawimage(q,q->images+j,row,py);
+			if(active&&row==q->row&&q->col/c==part)tick(x+TEXTX+q->col%c*CW,py,CH,ink,termscale);
 		}
 	}
 }
@@ -386,23 +403,20 @@ static int cursorstate(void){
 	}
 	return 0;
 }
-static const char *paw[]={
-	"......###...###......",
-	".....#ooo#.#ooo#.....",
-	"....#o##o#.#o##o#....",
-	".##.#o##o#.#o##o#.##.",
-	"#oo##o##o###o##o##oo#",
-	"#o##o#oo#ooo#oo#o##o#",
-	"#o##ooooooooooooo##o#",
-	"#oo#oooo#####oooo#oo#",
-	".#ooooo#######ooooo#.",
-	"..#ooo#########ooo#..",
-	"...#oo#########oo#...",
-	"...#o###########o#...",
-	"...#o###########o#...",
-	"...#oo###ooo###oo#...",
-	"....#ooooooooooo#....",
-	".....###########....."
+static const char *arrow[]={
+	"########.....",
+	"########.....",
+	"###..........",
+	"####.........",
+	"##.##........",
+	"##..##.......",
+	"##...##......",
+	"##....##.....",
+	".......##....",
+	"........##...",
+	".........##..",
+	"..........##.",
+	"...........##"
 };
 static const char *cross[]={
 	".......#........",
@@ -443,11 +457,10 @@ static const char *target[]={
 static const char *moveart[3]={".#.","###",".#."};
 static const char *resizeart[3]={"..#","..#","###"};
 static const struct art {const char *const *rows;int w,h,x,y;} arts[]={
-	{paw,21,16,7,0},{cross,15,15,7,7},{moveart,3,3,-14,-13},{resizeart,3,3,-14,-13},{target,13,13,6,6}
+	{arrow,13,13,0,0},{cross,15,15,7,7},{moveart,3,3,-14,-13},{resizeart,3,3,-14,-13},{target,13,13,6,6}
 };
 static int artink(const struct art *a,int i,int j){
-	int c=i<0||j<0||i>=a->w||j>=a->h?'.':a->rows[j][i];
-	return c=='#'?BLACK:c=='o'?WHITE:-1;
+	return i>=0&&j>=0&&i<a->w&&j<a->h&&a->rows[j][i]=='#'?BLACK:-1;
 }
 static void artdraw(const struct art *a){
 	for(int j=-1;j<=a->h;j++)for(int i=-1;i<=a->w;i++){
@@ -483,9 +496,8 @@ static void savecursor(void){
 }
 
 static const char *wallnames[]={"black","graphite","slate","navy","teal","forest","wine","sand"};
-static const uchar wallframe[8][3]={{152,152,152},{164,164,160},{156,166,178},{158,166,184},{154,176,172},{164,176,156},{184,164,166},{190,178,150}};
-static const uchar wallactive[8][3]={{0,0,0},{64,64,64},{56,76,104},{0,0,112},{0,88,88},{24,84,36},{120,0,32},{112,72,32}};
-static int wallcolor(void){return conf.wallpaper<0?WHITE:8+conf.wallpaper;}
+static const uchar wallactive[8][3]={{0,0,0},{0,0,0},{56,76,104},{0,0,112},{0,88,88},{24,84,36},{120,0,32},{112,72,32}};
+static int wallcolor(void){return conf.wallpaper>=0?8+conf.wallpaper:conf.plain?WHITE:WORK;}
 static uchar *wall;
 static struct {int w,h,left,top,dw,dh;} fit;
 static int hex(int c){
@@ -502,19 +514,14 @@ static int rgb(const char *s,uchar *out){
 	for(int j=0;j<3;j++)out[j]=v[j];
 	return 0;
 }
-static void setframe(uchar (*color)[3]){
-	for(int i=0;i<3;i++){int c=color[FACE][i];color[LIGHT][i]=clamp(c*3/2,0,255);color[DARK][i]=c/2;}
-}
 static void matchwall(void){
-	if(conf.wallpath||conf.wallpaper<0||conf.wallpaper>7)return;
-	if(!conf.ownactive)for(int i=0;i<3;i++)palette.rgb[ACTIVE][i]=wallactive[conf.wallpaper][i];
-	if(conf.ownframe)return;
-	for(int i=0;i<3;i++)palette.rgb[FACE][i]=wallframe[conf.wallpaper][i];
-	setframe(palette.rgb);
+	if(conf.ownactive||conf.wallpath||conf.wallpaper<0||conf.wallpaper>7)return;
+	for(int i=0;i<3;i++)palette.rgb[ACTIVE][i]=wallactive[conf.wallpaper][i];
 }
 static int setwall(const char *s){
 	conf.wallpath=0;
-	if(eq(s,"weave")||eq(s,"none")||eq(s,"white")){conf.wallpaper=-1;conf.plain=!eq(s,"weave");return 0;}
+	int grey=eq(s,"grey")||eq(s,"weave");
+	if(grey||eq(s,"none")||eq(s,"white")){conf.wallpaper=-1;conf.plain=!grey;return 0;}
 	if(*s=='/'){conf.wallpath=s;return 0;}
 	if(rgb(s,conf.palette.rgb[16])==0){conf.wallpaper=8;return 0;}
 	for(int i=0;i<8;i++)if(eq(s,wallnames[i])){conf.wallpaper=i;return 0;}
@@ -597,8 +604,11 @@ static void colorcube(int custom){
 	for(int i=0;i<256;i++){
 		uchar c[3];
 		vt_rgb(i,c);
-		shade[i]=cube[(c[0]+25)/51*36+(c[1]+25)/51*6+(c[2]+25)/51];
+		shade[i]=cube[i>=16&&i<232?i-16:(c[0]+25)/51*36+(c[1]+25)/51*6+(c[2]+25)/51];
 	}
+	shade[0]=BLACK;shade[15]=WHITE;
+	const uchar *c=palette.rgb[ACTIVE];
+	onactive=3*c[0]+6*c[1]+c[2]>1280?BLACK:WHITE;
 }
 static int loadindexed(int f){
 	struct wallreader r={.fd=f};
@@ -669,7 +679,6 @@ static int loadwall(void){
 	return rc;
 }
 static void background(int x,int y,int w,int h){
-	if(!wall&&conf.wallpaper<0&&!conf.plain){weave(x,y,w,h,WHITE,FACE);return;}
 	if(!wall){fill(x,y,w,h,wallcolor());return;}
 	int left=clamp(x,0,W),right=clamp(x+w,0,W),bottom=clamp(y+h,0,H);
 	for(int j=clamp(y,0,H);j<bottom;j++)copybytes(pixels+j*W+left,wall+j*W+left,right-left);
@@ -682,12 +691,13 @@ static void menuadd(const char *s,int window){
 static void menuopen(int next){
 	int maxw=0;
 	for(int i=0;i<menucount;i++)if(textw(menu[i].text)>maxw)maxw=textw(menu[i].text);
-	menurow=U(ui.ch+4);
-	menuw=maxw+U(10);
-	menuh=menucount*menurow+U(2);
-	menux=clamp(mx,0,W>menuw?W-menuw:0);
-	menuy=clamp(my,0,H>menuh?H-menuh:0);
-	menuhover=-1;
+	menurow=U(ui.ch+2);
+	menuw=maxw+U(8);
+	menuh=menucount*menurow+U(4);
+	menuhover=menulast[next==S_TEXTMENU];
+	if(menuhover>=menucount)menuhover=0;
+	menux=clamp(mx-menuw/2,0,W>menuw?W-menuw:0);
+	menuy=clamp(my-U(2)-menuhover*menurow-menurow/2,0,H>menuh?H-menuh:0);
 	state=next;dirty=1;
 	dragbutton=0;opx=mx;opy=my;
 }
@@ -695,47 +705,46 @@ static void openmenu(void){
 	static const char *const ops[]={"New","Resize","Move","Delete","Hide","Save","Lives","Run"};
 	menucount=0;
 	for(int i=0;i<8;i++)menuadd(ops[i],-1);
-	for(int z=count-1;z>=0&&(menucount+1)*U(ui.ch+4)+U(2)<=H;z--){
+	for(int z=count-1;z>=0&&(menucount+1)*U(ui.ch+2)+U(4)<=H;z--){
 		int i=order[z];if(!windows[i].hidden||windows[i].pid<=0)continue;
-		char label[64];title(label,i);menuadd(label,i);
+		char label[32];int n=0;
+		acc_put(label,&n,windows[i].name);label[n++]=' ';label[n+fmtint(label+n,windows[i].pid)]=0;
+		menuadd(label,i);
 	}
 	menuopen(S_MENU);
 }
 static void opentextmenu(int i){
 	menucount=0;
-	menuadd("snarf",i);menuadd("paste",i);menuadd("send",i);
-	menuadd(windows[i].autoscroll?"noscroll":"scroll",i);
+	menuadd("Snarf",i);menuadd("Paste",i);menuadd("Send",i);
+	menuadd(windows[i].autoscroll?"Noscroll":"Scroll",i);
 	menuopen(S_TEXTMENU);
 }
 static void closemenu(void){state=S_IDLE;menuhover=-1;dirty=1;}
 static struct rect loginpart(int i){
-	int gap=U(8),tall=U(ui.ch+8),w=clamp(U(ui.cw*36),0,W),h=TITLE+4*(tall+gap)+gap,x=(W-w)/2,y=(H-h)/2,label=U(ui.cw*10);
+	int gap=U(8),tall=U(ui.ch+8),w=clamp(U(ui.cw*36),0,W),head=U(ui.ch)+gap,h=head+4*(tall+gap)+gap,x=(W-w)/2,y=(H-h)/2,label=U(ui.cw*10);
 	if(i<0)return (struct rect){x,y,w,h};
-	y+=TITLE+gap+(i<2?i:3)*(tall+gap);
+	y+=head+gap+(i<2?i:3)*(tall+gap);
 	if(i<2)return (struct rect){x+label,y,w-label-gap,tall};
 	w=U(ui.cw*11);
 	return (struct rect){i==2?x+(W-2*x)-gap-w:x+gap,y,w,tall};
 }
-static void panel(struct rect b,const char *name){
-	raised(b.x,b.y,b.w,b.h,FACE);
-	outline(b.x-1,b.y-1,b.w+2,b.h+2,BORDER);
-	fill(b.x+U(2),b.y+U(2),b.w-U(4),TITLE-U(2),ACTIVE);
-	text(b.x+(b.w-textw(name))/2,b.y+U(3),name,WHITE);
-}
 static void entry(struct rect r,const char *s,int secret,int active){
-	char shown[128];int from=0,at=0,room=(r.w-U(8))/U(ui.cw)-1;
-	fill(r.x,r.y,r.w,r.h,WHITE);bevel(r.x,r.y,r.w,r.h,DARK,LIGHT);
-	if(len(s)>room)from=len(s)-room;
-	for(;s[from+at];at++)shown[at]=secret?'*':s[from+at];
-	shown[at]=0;
-	text(r.x+U(4),r.y+U(4),shown,BLACK);
-	if(active)fill(r.x+U(4)+textw(shown),r.y+U(3),U(2),r.h-U(6),BLACK);
+	uint shown[128],cp;int n=0,room=(r.w-U(8))/U(ui.cw)-1,x=r.x+U(4),y=r.y+U(4);
+	mxutf8 u;mxutf8_init(&u);
+	box(r,U(1),BORDER,WHITE);
+	for(;*s;s++)if(mxutf8_feed(&u,*s,&cp)==MXU_DONE)shown[n++]=secret?'*':cp;
+	for(int i=n>room?n-room:0;i<n;i++,x+=U(ui.cw)){
+		const uchar *p=shown[i]>127&&ui.more?mx_cell(ui.more,shown[i]):0;
+		if(!p)glyph(&ui,x,y,shown[i]<128?shown[i]:'?',BLACK,scale);
+		else for(int j=0;j<ui.h;j++)bitmaprow(x,y+j*scale,p+j*2,ui.w,BLACK,scale);
+	}
+	if(active)tick(x,y,U(ui.ch),BLACK,scale);
 }
 static void typeinto(char *s,int cap,int k){
 	int n=len(s);
-	if((k==8||k==127)&&n)s[n-1]=0;
+	if((k==8||k==127)&&n){while(n>1&&(s[n-1]&0xc0)==0x80)n--;s[n-1]=0;}
 	else if(k==21)s[0]=0;
-	else if(k>=32&&k<127&&n<cap-1){s[n]=k;s[n+1]=0;}
+	else if((letters||(k>=32&&k<127))&&n+letters<cap-1){s[n]=k;s[n+1]=0;}
 }
 static void loginbox(void){
 	static const char *const labels[]={"Name","Password","Log in","Shut down"};
@@ -743,10 +752,10 @@ static void loginbox(void){
 	char host[65];
 	int n=S(HOSTNAME,host,sizeof(host),0);
 	if(n<0)host[0]=0;
-	panel(b,host);
+	box(b,EDGE,ACTIVE,WHITE);text(b.x+U(8),b.y+U(8),host,BLACK);
 	for(int i=0;i<4;i++){
 		struct rect r=loginpart(i);
-		if(i>1){raised(r.x,r.y,r.w,r.h,FACE);text(r.x+(r.w-textw(labels[i]))/2,r.y+U(4),labels[i],BLACK);continue;}
+		if(i>1){box(r,U(1),BORDER,WHITE);text(r.x+U(4),r.y+U(4),labels[i],BLACK);continue;}
 		text(b.x+U(8),r.y+U(4),labels[i],BLACK);
 		entry(r,login.text[i],i,login.field==i);
 	}
@@ -826,20 +835,20 @@ static const char *match(int k){
 	return 0;
 }
 static struct rect launchpart(int row){
-	int gap=U(8),tall=U(ui.ch+8),line=U(ui.ch+4),top=TITLE+2*gap+tall,rows=clamp((H-top-gap)/line,1,10);
+	int gap=U(8),tall=U(ui.ch+8),line=U(ui.ch+4),top=2*gap+tall,rows=clamp((H-top-gap)/line,1,10);
 	int w=clamp(U(ui.cw*36),0,W),h=top+rows*line+gap,x=(W-w)/2,y=(H-h)/2;
 	if(row==-2)return (struct rect){x,y,w,h};
-	if(row==-1)return (struct rect){x+gap,y+TITLE+gap,w-2*gap,tall};
+	if(row==-1)return (struct rect){x+gap,y+gap,w-2*gap,tall};
 	return (struct rect){x+gap,y+top+row*line,w-2*gap,row<rows?line:0};
 }
 static void launchbox(void){
 	struct rect r=launchpart(0);const char *name;int rows=0;
 	while(launchpart(rows).h)rows++;
-	panel(launchpart(-2),"Run");
+	box(launchpart(-2),EDGE,ACTIVE,WHITE);
 	entry(launchpart(-1),launcher.text,0,1);
 	for(int i=0,first=launcher.at-launcher.at%rows;i<rows&&(name=match(first+i));i++,r.y+=r.h){
 		int on=first+i==launcher.at;
-		if(on)fill(r.x,r.y,r.w,r.h,ACTIVE);
+		if(on)fill(r.x,r.y,r.w,r.h,HIGH);
 		text(r.x+U(4),r.y+U(2),name,on?WHITE:BLACK);
 	}
 }
@@ -847,19 +856,14 @@ static void overlay(void){
 	if(state==S_LOGIN)loginbox();
 	if(state==S_RUN)launchbox();
 	if(state==S_MENU||state==S_TEXTMENU){
-		raised(menux,menuy,menuw,menuh,FACE);
-		outline(menux-1,menuy-1,menuw+2,menuh+2,BORDER);
+		box((struct rect){menux,menuy,menuw,menuh},U(2),ACTIVE,WHITE);
 		for(int i=0;i<menucount;i++){
-			int y=menuy+U(1)+i*menurow;
-			if(i==menuhover)fill(menux+U(1),y,menuw-U(2),menurow,ACTIVE);
-			text(menux+U(5),y+U(2),menu[i].text,i==menuhover?WHITE:BLACK);
+			int y=menuy+U(2)+i*menurow;
+			if(i==menuhover)fill(menux+U(2),y,menuw-U(4),menurow,HIGH);
+			text(menux+(menuw-textw(menu[i].text))/2,y+U(1),menu[i].text,i==menuhover?WHITE:BLACK);
 		}
 	}
-	if(rubberon){
-		int x=rubber.x,y=rubber.y,w=rubber.w,h=rubber.h;
-		if(w<1)w=1;if(h<1)h=1;
-		outline(x,y,w,h,BLACK);
-	}
+	if(rubberon)box(rubber,EDGE,ACTIVE,WHITE);
 }
 static void draw(int fb){
 	update.count=0;update.pixels=(uint)(unsigned long)pixels;
@@ -877,7 +881,7 @@ static void draw(int fb){
 			if(q->pid>0&&!q->hidden&&q->x<rr&&q->x+q->w>rl&&q->y<rb&&q->y+q->h>rt)frame(order[z]);
 		}
 		overlay();
-		if(notice){int y=H-U(ui.ch)-U(4);raised(0,y,W,U(ui.ch)+U(4),FACE);text(U(4),y+U(2),notice,BLACK);}
+		if(notice){int y=H-U(ui.ch)-U(4);fill(0,y,W,H-y,FACE);fill(0,y,W,U(1),BORDER);text(U(4),y+U(2),notice,BLACK);}
 		damage(rl,rt,rr-rl,rb-rt);
 	}
 	savecursor();
@@ -904,7 +908,8 @@ static int makeroom(void){
 	void *o=realloc(order,n*sizeof(*order));if(o)order=o;
 	void *f=realloc(polled,(n+2)*sizeof(*polled));if(f)polled=f;
 	void *m=realloc(menu,(n+8)*sizeof(*menu));if(m)menu=m;
-	if(!w||!o||!f||!m)return -1;
+	void *s=realloc(small,n*sizeof(*small));if(s)small=s;
+	if(!w||!o||!f||!m||!s)return -1;
 	for(;capacity<n;capacity++)windows[capacity]=(struct window){.tty=-1};
 	return 0;
 }
@@ -944,6 +949,7 @@ static struct window *slot(void){
 	while(i<capacity&&windows[i].pid>0)i++;
 	if(i==capacity&&makeroom()<0){failterm("wm: no memory for a window");return 0;}
 	windows[i]=(struct window){.tty=-1,.paste=-1,.saveat=ticks()+100*conf.autosave};
+	small[i]=(struct rect){0};
 	return windows+i;
 }
 static int start(struct window *q,const char *file,char **args){
@@ -989,7 +995,7 @@ static void cascaderect(struct rect*r){
 	int w=W*3/5*term.cw/8,h=H*3/5*term.ch/18;
 	h-=(h-minh())%CH;
 	if(w<minw())w=minw();if(h<minh())h=minh();
-	int span=TBAR;
+	int span=U(ui.ch+6);
 	int maxx=W-w,maxy=H-h;
 	int k=++cascade;
 	r->x=maxx>0?(k*span)%(maxx+1):0;
@@ -1035,7 +1041,7 @@ static void erase(struct window*q,int row,int from,int to){
 	int slot=row%q->depth;
 	struct vtcell *cells=line(q,row);
 	if(q->pen.attr&VT_BG){
-		if(to>cols(q))to=cols(q);
+		if(to>cols(q)){to=cols(q);if(q->length[slot]>to)q->length[slot]=to;}
 		while(q->length[slot]<to)cells[q->length[slot]++]=(struct vtcell){.cp=' '};
 	}else if(to>=q->length[slot]){if(from<q->length[slot])q->length[slot]=from;return;}
 	for(int i=from;i<to;i++)cells[i]=(struct vtcell){' ',q->pen.attr&VT_BG,0,q->pen.bg,0};
@@ -1053,6 +1059,7 @@ static void setkeymode(struct window*q,int on){
 	q->keymode=on;q->owner=S(TTYGETPGRP,q->tty,0,0);
 	if(on){enqueue(q,0xff);return;}
 	S(PTYWIN,q->tty,0,4);q->khead=q->ktail;
+	if(q->modes&M_MOVES)q->modes&=~(M_MOUSE|M_SGR|M_MOVES);
 	free(q->frame);q->frame=0;q->frameleft=0;q->changed=1;
 }
 static void termcsi(struct window*q){
@@ -1066,6 +1073,7 @@ static void termcsi(struct window*q){
 				int v=p->param[i];
 				if(v==47||v==1047||v==1049)q->selected=0;
 				else if(v==1000)q->modes=on?q->modes|M_MOUSE:q->modes&~M_MOUSE;
+				else if(v==1003)q->modes=on?q->modes|M_MOUSE|M_MOVES:q->modes&~(M_MOUSE|M_MOVES);
 				else if(v==1006)q->modes=on?q->modes|M_SGR:q->modes&~M_SGR;
 				else if(v==5)q->modes=on?q->modes|M_DARK:q->modes&~M_DARK;
 				else if(v==9001)q->rawmode=on;
@@ -1078,6 +1086,7 @@ static void termcsi(struct window*q){
 	switch(f){
 	case 'H':case 'f':q->row=termrow(q,vt_arg(p,0,1)-1);q->col=clamp(vt_arg(p,1,1)-1,0,last);break;
 	case 'J':
+		q->selected=0;
 		if(mode==2){clearscreen(q);mode=0;}
 		if(!mode&&q->pen.attr&VT_BG)termrow(q,rows(q)-1);
 		if(mode==1)for(int r=screentop(q);r<q->row;r++){emptyrow(q,r);erase(q,r,0,q->span);}
@@ -1104,10 +1113,11 @@ static void termcsi(struct window*q){
 	}
 }
 static int oscnumber(char **p){
-	int n=0;
+	int n=0,less=**p=='-';
+	*p+=less;
 	while(**p>='0'&&**p<='9'&&n<100000)n=n*10+*(*p)++-'0';
 	if(**p==';')(*p)++;
-	return n;
+	return less?-n:n;
 }
 static void osc(struct window*q){
 	char *p=q->parser.osc+6;
@@ -1122,7 +1132,9 @@ static void osc(struct window*q){
 		if(q->frame)q->frameleft=w*h;
 		return;
 	}
-	if(!starts(q->parser.osc,"image;"))return;
+	int under=starts(q->parser.osc,"tile;");
+	if(under)p--;
+	else if(!starts(q->parser.osc,"image;"))return;
 	if(q->imagecount==q->imagecap){
 		int cap=q->imagecap?2*q->imagecap:4;
 		struct image *more=realloc(q->images,cap*sizeof(*more));
@@ -1130,7 +1142,11 @@ static void osc(struct window*q){
 		q->images=more;q->imagecap=cap;
 	}
 	struct image *m=q->images+q->imagecount;
-	m->row=q->row;m->col=q->col;m->skip=oscnumber(&p);m->rows=oscnumber(&p);
+	*m=(struct image){.row=q->row,.col=q->col,.under=under};
+	if(under){
+		m->left=oscnumber(&p);m->skip=oscnumber(&p);m->wide=oscnumber(&p);m->rows=oscnumber(&p);
+		m->repeat=oscnumber(&p);m->paper=oscnumber(&p)&255;
+	}else{m->skip=clamp(oscnumber(&p),0,65535);m->rows=oscnumber(&p);}
 	if(*p=='/'&&copystr(m->path,sizeof(m->path),p)==0)q->imagecount++;
 }
 static void output(struct window*q,uchar c){
@@ -1188,7 +1204,7 @@ static void snarfselection(struct window*q){
 		int end=row==hi.row?hi.col:q->length[row%q->depth];
 		for(int col=row==lo.row?lo.col:0;col<end;col++){
 			struct vtcell e=line(q,row)[col];
-			if(!(e.attr&VT_RIGHT))snarfcp(e.cp);
+			if(!(e.attr&VT_RIGHT))snarfcp(e.cp==0xa0?' ':e.cp);
 		}
 		if(row<hi.row&&!q->soft[row%q->depth])snarfcp('\n');
 	}
@@ -1215,7 +1231,7 @@ static void report(struct window*q,int kind,int a,int b,int end){
 	for(int k=0;k<n;k++)enqueue(q,(uchar)s[k]);
 }
 static void send_size(struct window*q){
-	struct mxwinsize size={rows(q),cols(q),0,0};
+	struct mxwinsize size={rows(q),cols(q),cols(q)*CW,rows(q)*CH};
 	struct vt*v=&q->vt;
 	if(!size.rows)size.rows=1;
 	S(PTYWIN,q->tty,&size,1);
@@ -1227,7 +1243,13 @@ static void send_size(struct window*q){
 	if(q->sizereport)report(q,8,size.rows,size.cols,'t');
 }
 static void mousecell(struct window*q,int *x,int *y){
-	int ox=mx-(q->x+TEXTX),oy=my-(q->y+TBAR+U(1));
+	if(q->frame){
+		struct rect at=framed(q);
+		*x=at.w?clamp((mx-at.x)*q->framew/at.w,0,q->framew-1):0;
+		*y=at.h?clamp((my-at.y)*q->frameh/at.h,0,q->frameh-1):0;
+		return;
+	}
+	int ox=mx-(q->x+TEXTX),oy=my-(q->y+FRAME);
 	int px=ox<0?0:ox/CW,py=oy<0?0:oy/CH;
 	int c=cols(q),r=rows(q);
 	if(px>=c)px=c-1;if(py>=r)py=r-1;
@@ -1558,6 +1580,15 @@ static void setgeometry(struct window*q,struct rect r){
 	q->sizepending=1;
 	dirty=1;
 }
+static void fullwin(int i){
+	struct rect now;
+	if(i<0)return;
+	now=geometry(i);
+	if(now.w!=W||now.h!=H){small[i]=now;now=(struct rect){0,0,W,H};}
+	else if(small[i].w)now=fitrect(small[i]);
+	else cascaderect(&now);
+	setgeometry(windows+i,now);
+}
 static void cancelop(void){
 	if(state==S_MOVEDRAG||state==S_RESIZEDRAG)setgeometry(windows+opwin,opstart);
 	rubberon=0;state=S_IDLE;dirty=1;
@@ -1602,6 +1633,7 @@ static void choose(void){
 	int item=menuhover,text=state==S_TEXTMENU;
 	closemenu();
 	if(item<0)return;
+	menulast[text]=item;
 	if(text)textaction(item,menu[item].window);
 	else menuaction(item);
 }
@@ -1618,7 +1650,7 @@ static void scrollto(struct window*q,int next){
 	if(next!=q->scroll){q->scroll=next;exposewin(q);}
 }
 static void scrolldrag(struct window*q){
-	int h=q->h-TBAR-FRAME,at=clamp(my-q->y-TBAR,0,h);
+	int h=q->h-2*EDGE,at=clamp(my-q->y-EDGE,0,h);
 	scrollto(q,q->total-rows(q)-at*q->total/h);
 }
 static void sweep(int pressed,int now,int moved){
@@ -1653,21 +1685,14 @@ static void pick(int pressed,int released){
 }
 static void presswindow(int i,int pressed){
 	struct window*q=windows+i;
-	int x=mx-q->x,y=my-q->y,edges=0,current=i==focus;
-	if(x<EDGE)edges|=1;
-	if(x>=q->w-EDGE)edges|=2;
-	if(y<EDGE)edges|=4;
-	if(y>=q->h-EDGE)edges|=8;
+	int x=mx-q->x,y=my-q->y,edges=0,corner=U(20),current=i==focus;
+	if(x<FRAME||x>=q->w-FRAME||y<FRAME||y>=q->h-FRAME)
+		edges=(x<corner?1:x>=q->w-corner?2:0)|(y<corner?4:y>=q->h-corner?8:0);
 	if(edges&&(pressed&2)){selectwin(i);startdrag(i,2,S_MOVEDRAG);return;}
 	if(edges){
 		selectwin(i);opedges=edges;startdrag(i,pressed&1?1:4,S_RESIZEDRAG);return;
 	}
-	if(y<TBAR){
-		if(pressed&1){selectwin(i);startdrag(i,1,S_MOVEDRAG);}
-		else if(pressed&2)menupress(2,S_MENU,0);
-		return;
-	}
-	if((q->modes&M_MOUSE)&&x>=TEXTX){
+	if((q->modes&M_MOUSE)&&(q->frame?pressed&1:x>=TEXTX)){
 		selectwin(i);
 		fwdwin=i;fwdbuttons|=pressed;
 		if(pressed&1)sendmouse(q,0,0);
@@ -1675,9 +1700,9 @@ static void presswindow(int i,int pressed){
 		if(pressed&2)sendmouse(q,2,0);
 		return;
 	}
-	if(x<FRAME+SBAR){
+	if(x<TEXTX&&!q->frame){
 		selectwin(i);
-		int lines=clamp((y-TBAR)/CH,1,rows(q));
+		int lines=clamp((y-FRAME)/CH,1,rows(q));
 		if(pressed&4){opwin=i;dragbutton=4;state=S_SCROLL;scrolldrag(q);}
 		else scrollto(q,q->scroll+(pressed&1?lines:-lines));
 		return;
@@ -1719,8 +1744,9 @@ static void mouse(struct mouse_event e){
 		break;
 	case S_IDLE:{
 		int i=hitwindow();
+		if(moved&&i>=0&&windows[i].modes&M_MOVES&&windows[i].khead==windows[i].ktail)sendmouse(windows+i,35,0);
 		if(steps&&i>=0){
-			if((windows[i].modes&M_MOUSE)&&my>=windows[i].y+TBAR)for(int k=0;k<steps;k++)sendmouse(windows+i,wheel,0);
+			if(windows[i].modes&M_MOUSE)for(int k=0;k<steps;k++)sendmouse(windows+i,wheel,0);
 			else scrollto(windows+i,windows[i].scroll+e.wheel*3);
 		}
 		if(!pressed)break;
@@ -1731,8 +1757,8 @@ static void mouse(struct mouse_event e){
 		if(pressed&&dragbutton){closemenu();break;}
 		if(pressed)dragbutton=pressed;
 		if((now|released)&dragbutton){
-			int inside=mx>=menux&&mx<menux+menuw&&my>=menuy+U(1)&&my<menuy+menuh-U(1);
-			int hover=inside?(my-menuy-U(1))/menurow:-1;
+			int inside=mx>=menux&&mx<menux+menuw&&my>=menuy+U(2)&&my<menuy+menuh-U(2);
+			int hover=inside?(my-menuy-U(2))/menurow:-1;
 			if(hover!=menuhover){menuhover=hover;expose(menux,menuy,menuw,menuh);}
 		}
 		if(!(released&dragbutton))break;
@@ -1805,6 +1831,7 @@ static void bindingaction(struct binding *b){
 	case BA_SAVE:keep(focus);break;
 	case BA_WAKE:wakelife(0);break;
 	case BA_RUN:openlauncher();break;
+	case BA_FULL:fullwin(focus);break;
 	}
 }
 static int shortcut(uchar k){
@@ -1827,7 +1854,7 @@ static int keycode(const char *s,int shifted){
 static int actioncode(const char *s){
 	if(eq(s,"reload"))return BA_RELOAD;if(eq(s,"quit"))return BA_QUIT;if(eq(s,"none"))return BA_NONE;
 	if(eq(s,"terminal")||eq(s,"new"))return BA_TERM;if(eq(s,"close")||eq(s,"delete"))return BA_CLOSE;if(eq(s,"hide")||eq(s,"minimize"))return BA_HIDE;
-	if(eq(s,"menu"))return BA_MENU;if(eq(s,"save"))return BA_SAVE;if(eq(s,"wake"))return BA_WAKE;if(eq(s,"launcher"))return BA_RUN;
+	if(eq(s,"menu"))return BA_MENU;if(eq(s,"save"))return BA_SAVE;if(eq(s,"wake"))return BA_WAKE;if(eq(s,"launcher"))return BA_RUN;if(eq(s,"full"))return BA_FULL;
 	if(eq(s,"focus-next"))return BA_NEXT;if(eq(s,"focus-prev"))return BA_PREV;
 	if(eq(s,"move-up"))return BA_UP;if(eq(s,"move-down"))return BA_DOWN;if(eq(s,"move-left"))return BA_LEFT;if(eq(s,"move-right"))return BA_RIGHT;
 	if(eq(s,"resize-up"))return BA_RUP;if(eq(s,"resize-down"))return BA_RDOWN;if(eq(s,"resize-left"))return BA_RLEFT;if(eq(s,"resize-right"))return BA_RRIGHT;
@@ -1889,9 +1916,7 @@ static int configkey(char *k,char *v){
 	if(eq(k,"color.text"))return rgb(v,color[BLACK]);
 	if(eq(k,"color.active")){conf.ownactive=1;return rgb(v,color[ACTIVE]);}
 	if(eq(k,"color.border"))return rgb(v,color[BORDER]);
-	if(!eq(k,"color.frame")||rgb(v,color[FACE])<0)return -1;
-	conf.ownframe=1;setframe(color);
-	return 0;
+	return eq(k,"color.frame")?rgb(v,color[FACE]):-1;
 }
 static char message[PATHMAX+48];
 static int invalid(const char *path,int row){
@@ -2039,6 +2064,16 @@ int main(int ac,char**av){
 				continue;
 			}
 			chord=0;
+			if(k==KEY_LETTER){letters=1;continue;}
+			if(letters){
+				if(k>=0xc0)letters=k>=0xe0?3:2;
+				if(state==S_IDLE&&focus>=0){scrollto(windows+focus,0);enqueue(windows+focus,k);windows[focus].traffic=1;}
+				if(state==S_LOGIN)typeinto(login.text[login.field],sizeof(login.text[0]),k);
+				if(state==S_RUN)typeinto(launcher.text,sizeof(launcher.text),k);
+				if(state!=S_IDLE)dirty=1;
+				letters--;
+				continue;
+			}
 			if(state!=S_IDLE){keymenu(k);continue;}
 			if(shortcut(k))continue;
 			if(focus>=0){struct window*q=windows+focus;
@@ -2056,9 +2091,11 @@ int main(int ac,char**av){
 			if(q->pid<=0)continue;
 			if(q->keymode&&S(TTYGETPGRP,q->tty,0,0)!=q->owner)setkeymode(q,0);
 			if(S(READY,q->tty,RD,0)<=0)continue;
-			char buf[4096];int n=read(q->tty,buf,sizeof(buf));
+			static char buf[65536];
+			int direct=q->frameleft,n=read(q->tty,direct?(char*)q->frame+q->framew*q->frameh-direct:buf,direct?direct:(int)sizeof(buf));
 			if(n<=0){if(stay(q)<0)retire(i,1);continue;}
-			for(int j=0;j<n;){
+			if(direct)q->changed|=!(q->frameleft-=n);
+			else for(int j=0;j<n;){
 				int part=clamp(q->frameleft,0,n-j);
 				if(!part){output(q,buf[j++]);q->changed|=!q->frame;continue;}
 				copybytes(q->frame+q->framew*q->frameh-q->frameleft,buf+j,part);

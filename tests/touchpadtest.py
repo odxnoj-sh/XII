@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = (ROOT / 'kernel/input.c').read_text().replace('#include "k.h"', '')
+SOURCE = (ROOT / 'kernel/input.c').read_text().replace('#include "k.h"', '').replace('"../font', '"font')
 TEST = r"""
 #include <assert.h>
 #include <stdio.h>

@@ -7,7 +7,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #ifndef MAX_RAW
-#define MAX_RAW (32U*1024U*1024U)
+#define MAX_RAW (256U*1024U*1024U-1U)
 #endif
 #ifndef MAX_INPUT
 #define MAX_INPUT (9U*1024U*1024U)

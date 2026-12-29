@@ -62,7 +62,8 @@ def main():
             for line in ("6 wpa2 02:00:00:00:00:01 Home Network", "11 open 02:00:00:00:00:02 Cafe", "36 wpa3 02:00:00:00:00:03 Office"):
                 assert line in out, out
             pick(g, "wifi join", "")
-            out = g.cmd("setup-xii --wizard", b"Wi-Fi? [Y/n]: ")
+            g.cmd("setup-xii --wizard", b"keyboard [us]: ")
+            g.cmd("", b"Wi-Fi? [Y/n]: ")
             out = pick(g, "y", "Office", b"password: ")
             out = g.cmd("wrong password", b"Wi-Fi? [Y/n]: ")
             assert "wrong password" in out, out

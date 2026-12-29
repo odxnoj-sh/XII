@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install with the login screen, then log in with the keyboard."""
+"""Install with the login screen, then log in with a British keyboard."""
 from pathlib import Path
 import sys
 import tempfile
@@ -44,10 +44,10 @@ def run(save=None):
         with disk.open("wb") as f:
             f.truncate(160 << 20)
         drive = ("-drive", f"file={disk},format=raw,if=ide", "-nic", "none")
-        setup = "setup-xii --hostname box --login --wm --resolution 1280x720 --wallpaper teal"
+        setup = "setup-xii --hostname box --login --wm --resolution 1280x720 --wallpaper teal --keyboard gb"
         with Guest("-cdrom", "dist/xii-amd64-dev.iso", "-boot", "d", *drive) as g:
             assert "needs --root-password" in g.cmd(setup)
-            out = g.cmd(f"{setup} --root-password rootpw --user alice --user-password Secret1")
+            out = g.cmd(f"{setup} --root-password rootpw --user alice --user-password Secret1£")
             assert "XII installed to disk 1.\n" in out, out
         with Guest(*drive, "-vga", "std", "-monitor", "none", "-qmp", f"unix:{tmp}/qmp,server=on,wait=off",
                    ready=VERSION) as g:
@@ -63,14 +63,14 @@ def run(save=None):
             keys.tap("up")
             for _ in "alice":
                 keys.tap("backspace")
-            out = session(g, keys, "alice", "Secret1", "id", "pwd", "cat /etc/shadow", "sleep 500 & true")
+            out = session(g, keys, "alice", "Secret1#", "id", "pwd", "cat /etc/shadow", "sleep 500 & true")
             assert "uid 1000\n" in out and "/home/alice\n" in out and "$ksha$" not in out, out
             logout(keys)
             waitscreen(keys, tmp)
-            session(g, keys, "alice", "Secret1", "echo wallpaper = '#502048' >.wmrc; true")
+            session(g, keys, "alice", "Secret1#", "echo wallpaper = '\\502048' >.wmrc; true")
             logout(keys)
             waitscreen(keys, tmp, PLUM)
-            session(g, keys, "alice", "Secret1", "echo nonsense = 1 >>.wmrc; true")
+            session(g, keys, "alice", "Secret1#", "echo nonsense = 1 >>.wmrc; true")
             logout(keys)
             waitscreen(keys, tmp)
             keys.type("\n\n")
@@ -81,7 +81,7 @@ def run(save=None):
             g.cmd("alice", b"password: ")
             assert "wrong name or password" in g.cmd("nothing", b"box login: ")
             g.cmd("alice", b"password: ")
-            g.cmd("Secret1", PROMPT)
+            g.cmd("Secret1£", PROMPT)
             assert "uid 1000\n" in g.cmd("id", PROMPT)
             g.cmd("exit", b"box login: ")
     print("login screen, its look, sessions, leftover processes and text login: PASS")

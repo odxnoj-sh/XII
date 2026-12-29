@@ -6,6 +6,15 @@ static int memeq(const void *a, const void *b, int n)
 	for (int i = 0; i < n; i++) if (x[i] != y[i]) return 0;
 	return 1;
 }
+unsigned char *webp_decode(unsigned char *, int, int *, int *);
+unsigned char *svg_decode(unsigned char *, int, int *, int *);
+static uchar backdrop[3] = {255, 255, 255};
+static void blend(uchar *o, uint r, uint g, uint b, uint a)
+{
+	o[0] = (r * a + backdrop[0] * (255 - a)) / 255;
+	o[1] = (g * a + backdrop[1] * (255 - a)) / 255;
+	o[2] = (b * a + backdrop[2] * (255 - a)) / 255;
+}
 static int oversize(int w, int h) { return w < 1 || h < 1 || w > (1 << 28) / h; }
 struct bits { uchar *in; int len, pos; uint buf; int cnt; };
 static int getbit(struct bits *b)
@@ -215,8 +224,9 @@ static int png_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 	static const uchar sig[8] = {137,80,78,71,13,10,26,10};
 	if (n < 8 || !memeq(d, sig, 8)) return -1;
 	int pos = 8, pw = 0, ph = 0, depth = 0, ctype = 0, inter = 0;
-	uchar pal[256][3];
-	int npal = 0;
+	uchar pal[256][3], clear[256];
+	int npal = 0, key[3] = {-1, -1, -1};
+	for (int i = 0; i < 256; i++) clear[i] = 255;
 	uchar *idat = 0;
 	int idatn = 0, idatcap = 0, rc = -1;
 	while (pos + 12 <= n) {
@@ -233,6 +243,9 @@ static int png_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 			if (clen % 3 || clen / 3 > 256) goto done;
 			npal = clen / 3;
 			for (int i = 0; i < npal; i++) for (int j = 0; j < 3; j++) pal[i][j] = data[i*3 + j];
+		} else if (memeq(type, "tRNS", 4)) {
+			if (ctype == 3) copybytes(clear, data, clamp(clen, 0, 256));
+			else for (int i = 0; i < 3 && i * 2 + 2 <= (int)clen; i++) key[i] = data[i*2] << 8 | data[i*2 + 1];
 		} else if (memeq(type, "IDAT", 4)) {
 			if (idatn + (int)clen > idatcap) {
 				int cap = idatcap ? idatcap * 2 : 65536;
@@ -288,15 +301,17 @@ static int png_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 				uint r = 0, g = 0, bl = 0, a = 255;
 				if (ctype == 0) {
 					r = g = bl = pngsample(row, idx, depth);
+					if ((int)r == key[0]) a = 0;
 					if (depth < 8) { int max = (1 << depth) - 1; r = g = bl = r * 255 / max; }
 					else if (depth == 16) { r = g = bl = r >> 8; }
 				} else if (ctype == 2) {
 					r = pngsample(row, idx, depth); g = pngsample(row, idx+1, depth); bl = pngsample(row, idx+2, depth);
+					if ((int)r == key[0] && (int)g == key[1] && (int)bl == key[2]) a = 0;
 					if (depth == 16) { r >>= 8; g >>= 8; bl >>= 8; }
 				} else if (ctype == 3) {
 					int pi = pngsample(row, idx, depth);
 					if (pi >= npal) pi = 0;
-					r = pal[pi][0]; g = pal[pi][1]; bl = pal[pi][2];
+					r = pal[pi][0]; g = pal[pi][1]; bl = pal[pi][2]; a = clear[pi];
 				} else if (ctype == 4) {
 					r = g = bl = pngsample(row, idx, depth);
 					a = pngsample(row, idx+1, depth);
@@ -308,12 +323,7 @@ static int png_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 				}
 				int px = pp[0] + xx * pp[2], py = pp[1] + yy * pp[3];
 				uchar *o = rgb + (py * pw + px) * 3;
-				if (a == 255) { o[0] = r; o[1] = g; o[2] = bl; }
-				else {
-					o[0] = (r * a + 255 * (255 - a)) / 255;
-					o[1] = (g * a + 255 * (255 - a)) / 255;
-					o[2] = (bl * a + 255 * (255 - a)) / 255;
-				}
+				blend(o, r, g, bl, a);
 			}
 		}
 	}
@@ -387,7 +397,7 @@ static int gif_decode(uchar *d, int n, uchar **out, int *ow, int *oh)
 	if (p >= n || d[p] != 0x2c) return -1;
 	uchar *px = malloc(w * h * 3);
 	if (!px) return -1;
-	for (int i = 0; i < w * h * 3; i++) px[i] = 255;
+	for (int i = 0; i < w * h; i++) copybytes(px + i * 3, backdrop, 3);
 	if (gif_frame(d, n, p + 1, d + 13, npal, clear, px, w, h) < 0) { free(px); return -1; }
 	*out = px; *ow = w; *oh = h;
 	return 0;
@@ -735,10 +745,26 @@ static void fitsize(int w, int h, int maxw, int maxh, int cover, int *tw, int *t
 	if (wide != cover) { *tw = maxw; *th = clamp((double)h * maxw / w, 1, h); }
 	else { *th = maxh; *tw = clamp((double)w * maxh / h, 1, w); }
 }
+static uchar *enlarge(uchar *in, int iw, int ih, int ow, int oh, uchar *out)
+{
+	for (int y = 0; y < oh; y++) {
+		int v = clamp((int)((y + .5) * ih * 256 / oh) - 128, 0, (ih - 1) * 256), y0 = v >> 8, y1 = y0 + (y0 < ih - 1), fy = v & 255;
+		for (int x = 0; x < ow; x++) {
+			int u = clamp((int)((x + .5) * iw * 256 / ow) - 128, 0, (iw - 1) * 256), x0 = u >> 8, x1 = x0 + (x0 < iw - 1), fx = u & 255;
+			for (int k = 0; k < 3; k++) {
+				int a = in[(y0 * iw + x0) * 3 + k] * (256 - fx) + in[(y0 * iw + x1) * 3 + k] * fx;
+				int b = in[(y1 * iw + x0) * 3 + k] * (256 - fx) + in[(y1 * iw + x1) * 3 + k] * fx;
+				out[(y * ow + x) * 3 + k] = (a * (256 - fy) + b * fy) >> 16;
+			}
+		}
+	}
+	return out;
+}
 static uchar *resize_rgb(uchar *in, int iw, int ih, int ow, int oh)
 {
 	uchar *out = malloc(ow * oh * 3);
 	if (!out) return 0;
+	if (ow >= iw && oh >= ih) return enlarge(in, iw, ih, ow, oh, out);
 	for (int y = 0; y < oh; y++) {
 		int y0 = (double)y * ih / oh, y1 = (double)(y + 1) * ih / oh;
 		if (y1 <= y0) y1 = y0 + 1;
@@ -805,16 +831,65 @@ static int writepnm(const char *path, uchar *rgb, int w, int h, int ascii)
 	if (rc && f != 1) S(UNLINK, path, 0, 0);
 	return rc;
 }
+static int alpha_decode(uchar *d, int n, int maxw, int maxh, uchar **out, int *w, int *h)
+{
+	uchar *px;
+	*w = maxw; *h = maxh;
+	if (n > 16 && memeq(d, "RIFF", 4) && memeq(d + 8, "WEBP", 4)) px = webp_decode(d, n, w, h);
+	else {
+		int at = 0;
+		while (at < n && (d[at] <= 32 || d[at] >= 128)) at++;
+		if (at == n || d[at] != '<') return -1;
+		px = svg_decode(d, n, w, h);
+	}
+	if (!px) return -1;
+	for (int i = 0; i < *w * *h; i++) {
+		uchar rgba[4];
+		copybytes(rgba, px + i * 4, 4);
+		blend(px + i * 3, rgba[0], rgba[1], rgba[2], rgba[3]);
+	}
+	*out = px;
+	return 0;
+}
+static int writeterm(const char *path, uchar *rgb, int w, int h)
+{
+	static const uchar bayer[4][4] = {{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}};
+	struct { uint magic; ushort w, h; } head = {0x31474d49, w, h};
+	if (w > 65535 || h > 65535) return -1;
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) {
+			const uchar *p = rgb + (y * w + x) * 3;
+			int v[3];
+			if (memeq(p, backdrop, 3)) { rgb[y * w + x] = 255; continue; }
+			for (int k = 0; k < 3; k++) v[k] = (p[k] * 5 * 16 + 255 * bayer[y & 3][x & 3] + 127) / (255 * 16);
+			rgb[y * w + x] = v[0] * 36 + v[1] * 6 + v[2];
+		}
+	int f = open(path, WR|CREATE|TRUNC), rc;
+	if (f < 0) return -1;
+	rc = send(f, &head, sizeof(head)) | send(f, rgb, w * h);
+	return close(f) < 0 ? -1 : rc;
+}
+
 static void usage(void)
 {
-	put(2, "usage: img2ppm [-a] [-s WxH | -m WxH | -c WxH] input [output]\n");
+	put(2, "usage: img2ppm [-a | -t] [-b RRGGBB] [-s WxH | -m WxH | -c WxH] input [output]\n");
 }
 int main(int ac, char **av)
 {
-	int reqw = 0, reqh = 0, ascii = 0, fit = 0;
+	int reqw = 0, reqh = 0, ascii = 0, term = 0, fit = 0;
 	const char *in = 0, *out = 0;
 	for (int i = 1; i < ac; i++) {
 		if (eq(av[i], "-a")) ascii = 1;
+		else if (eq(av[i], "-t")) term = 1;
+		else if (eq(av[i], "-b") && i + 1 < ac) {
+			const char *s = av[++i];
+			for (int k = 0; k < 6; k++) {
+				int c = s[k], v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+				if (v < 0) { usage(); return 2; }
+				backdrop[k / 2] = backdrop[k / 2] << 4 | v;
+			}
+			if (s[6]) { usage(); return 2; }
+		}
 		else if ((eq(av[i], "-s") || eq(av[i], "-m") || eq(av[i], "-c")) && i + 1 < ac) {
 			fit = av[i][1];
 			char *s = av[++i];
@@ -850,7 +925,7 @@ int main(int ac, char **av)
 	else if (n >= 2 && data[0] == 0xff && data[1] == 0xd8) rc = jpeg_decode(data, n, &rgb, &w, &h);
 	else if (n >= 6 && (memeq(data, "GIF87a", 6) || memeq(data, "GIF89a", 6))) rc = gif_decode(data, n, &rgb, &w, &h);
 	else if (n >= 2 && data[0] == 'P') rc = pnmdecode(data, n, &rgb, &w, &h);
-	else rc = -1;
+	else rc = alpha_decode(data, n, reqw, reqh, &rgb, &w, &h);
 	free(data);
 	if (rc < 0) { put(2, "img2ppm: unsupported or corrupt image\n"); return 1; }
 	int tw = w, th = h;
@@ -862,7 +937,7 @@ int main(int ac, char **av)
 		if (!scaled) { free(rgb); put(2, "img2ppm: out of memory\n"); return 1; }
 		free(rgb);
 	}
-	rc = writepnm(out, scaled, tw, th, ascii);
+	rc = term ? writeterm(out, scaled, tw, th) : writepnm(out, scaled, tw, th, ascii);
 	free(scaled);
 	if (rc < 0) { put(2, "img2ppm: cannot write "); put(2, out); put(2, "\n"); return 1; }
 	return 0;

@@ -1,7 +1,7 @@
 import json,os,select,socket,struct,subprocess,time,zlib
 from pathlib import Path
 from guest import VERSION
-from wmtest import Driver,graphical
+from wmtest import WORK,Driver,graphical
 class AMD64Guest:
     machine=[]
     def __init__(self,temp,ram=16,disk=None,network=False,cpu='qemu64',timeout=20,lanfd=None,diskboot=False):
@@ -60,7 +60,7 @@ def native(Guest,tmp,save=None):
         vm.qmp('screendump',{'filename':str(p)})
         d.limit=list(map(int,p.read_bytes().split(b'\n',2)[1].split()))
         w,h,img=d.shot()
-        assert img[-3:]==b'\xff'*3 and w>=1024,(w,h)
+        assert img[-3:]==WORK and w>=1024,(w,h)
         d.capture('wm-amd64-native')
         d.sendkey('meta_l-shift-q');time.sleep(1.2)
         vm.prompt()

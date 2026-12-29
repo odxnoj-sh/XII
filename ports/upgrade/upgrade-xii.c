@@ -12,6 +12,8 @@
 #define READY "/upgrade"
 #define STAGE "/upgrade.new"
 #define KERNEL "/boot/kernel-amd64.elf"
+#define LIST "/etc/cpkg/repos.conf"
+#define OLD_LIST "on|stable|https://github.com/odxnoj-sh/xii-packages/releases/latest/download/index2|release\n"
 
 __asm__(".section .rodata\nsystem_gz: .incbin \"system.gz\"\nsystem_end: .byte 0\n.text");
 extern const unsigned char system_gz[],system_end[];
@@ -38,9 +40,17 @@ static void discard(const char *path)
 	rmdir(path);
 }
 static void clean(void) { discard(STAGE); }
+static int old_list(void)
+{
+	char now[sizeof(OLD_LIST)];
+	int fd=open(LIST,O_RDONLY),n=fd<0 ? -1 : read(fd,now,sizeof(now));
+	if (fd>=0) close(fd);
+	return n==sizeof(now)-1 && !memcmp(now,OLD_LIST,n);
+}
 static int kept(const char *name,int exists)
 {
 	if (!strcmp(name,"/bin/setup-xii")) return !exists;
+	if (!strcmp(name,LIST) && old_list()) return 0;
 	return exists && (!strcmp(name,"/boot/grubenv") || (!strncmp(name,"/etc/",5) && strcmp(name,"/etc/version")));
 }
 static void unpack(const char *name,uint32_t size)

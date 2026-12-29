@@ -1,5 +1,6 @@
-stray [-d [-w columns]] [URL]
-Web browser for a wm terminal. Without a URL it opens the home page.
+stray [-d [-w columns]] [URL | words]
+Web browser for a wm terminal. Without a URL it opens stray://home: a search
+box and your bookmarks.
 Pages are fetched with httpsget, so HTTPS certificates are always verified.
 A redirect or a form from HTTPS to HTTP is refused.
 
@@ -25,21 +26,24 @@ starting with / opens a local file.
 
 Settings, or the address stray://settings, changes and saves:
   theme      light or dark; dark needs wm
+  colours    on or off; off ignores the colours of web pages
   underline  some: links as the page wants them; all: every link
   pictures   on or off
   cookies    on or off; off neither sends nor keeps any
   search     the search engine
-  home       the page of the Home button and of stray without a URL; as long
-             as it is empty or the page of an engine it follows the engine
+  home       the page of the Home button and of stray without a URL; empty is
+             stray://home, whose box asks the search engine
 They are written to ~/.strayrc, one key = value per line, which goes over
 /etc/stray.conf. Lines starting with # stay. Web pages cannot open or change
 the settings.
 Bookmarks are at stray://bookmarks and in ~/.straymarks, one address and title
 per line, which only you can read.
 
-The engines are wiby, brave, duckduckgo, marginalia, mwmbl, rightdao and
-wikipedia. They work without scripts. For another one write its
-address up to where the words go:
+The engines are pounce, wiby, brave, duckduckgo, marginalia, mwmbl, rightdao
+and wikipedia. They work without scripts. pounce! runs on this computer and
+needs no network: cpkg install pounce. Its pages start with pounce://. When it
+is installed it is the first engine, otherwise wiby is. For another one write
+its address up to where the words go:
 
     search = https://wiki.archlinux.org/index.php?search=
     home = http://xii.nya.je/
@@ -50,6 +54,23 @@ shown as plain text. A line with [+] unfolds, one with [-] folds.
 a board is drawn from the data in the page. Posting there needs a captcha
 script and does not work. On GitHub, code, issues, commits and releases can be
 read, and [load] opens a part of the page that a script would have fetched.
+YouTube searches and video pages are drawn from the data in the page too. RSS
+and Atom feeds are shown as a page. A page that is empty without scripts shows
+what it says about itself and its feed, or a link to an old copy. Old copies at
+the Wayback Machine open without its toolbar.
+
+Films and music play in the same window with catnip: cpkg install catnip. Open
+the picture of a film, [video], [audio] or a link to a file; q comes back to the
+page. Moving the mouse shows the buttons, catnip alone shows the keys. It takes
+a file or an address too.
+YouTube tells the address of a film only to its script. Invidious servers run
+that script and pass the film on, so catnip asks yt.chocolatemoo53.com, then the
+open ones in the list at api.invidious.io, then Odysee, then the Internet
+Archive. The one that answers sees which film you watch. A server of your own is
+asked first with a line
+  server = https://invidious.example
+in ~/.catniprc. Live films and films that a site cuts into pieces (HLS, DASH)
+do not play.
 
 Forms are sent with GET or POST. Enter in a one-line field sends the form; in
 a larger field it starts a new line, shown as |. Passwords are shown as stars.
@@ -60,12 +81,13 @@ Cookies are kept in memory. Those with a date are also written to
 to forget them. Sheets and pictures from other sites get no cookies and set
 none, and a form on one site sent to another goes without them.
 
-Shown are headings, lists, tables, links, forms, frames as links, PNG, GIF
-(first frame) and JPEG images, and part of CSS: display, flex rows, visibility,
-clip, font-weight, text-decoration, text-align, list-style and white-space,
-@media widths with a column counted as 8 pixels, !important, and selectors of
-one or two parts made of tags, classes and ids. Table cells follow each other
-on one line. Letters outside the wm font appear as boxes. Images need wm;
-other terminals show their description.
+Shown are headings, lists, tables, links, forms, frames as links, PNG, JPEG,
+GIF and WebP (first frame) and SVG images, and most of the CSS that places
+things: blocks, floats, tables, flex and grid with named areas and lines,
+margins, padding, widths, colours, background pictures, variables, calc, nested
+rules, @import and @media. A column counts as 8 pixels, and as 12 for @media,
+so that a full window gets the page for desktops. Text has one size. Letters
+outside the wm font appear as boxes. Images need wm; other terminals show their
+description. Animation and shadows are left out.
 
 -d prints the page as text and exits; -w sets its width, 80 by default.

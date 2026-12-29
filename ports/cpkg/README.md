@@ -41,7 +41,7 @@ MANIFEST (payload hash, space, relative payload pathname, LF), and
 `usr/local/bin/name` or, for data, `usr/local/share/name`. Include the tar end
 blocks. A package holds one file. The client chooses the destination from the
 validated name. It rejects other entry types, additional entries and base
-command conflicts. Limits are 16 MiB compressed, 32 MiB expanded, 16 MiB per
+command conflicts. Limits are 256 MiB per package, 16 MiB per
 program, 256 KiB per signed index and 511 bytes per record. Archives are
 unpacked as a stream, so their size is bounded by the disk, not by memory. Catalog and inventory entries are
 allocated as they are read rather than capped at a fixed count.
@@ -95,12 +95,14 @@ administrator can generate and export the key as follows:
 Upload hash-named .cpkg files first, then publish the index. Never replace an
 existing package asset. One GitHub layout uses a versioned release for assets
 and its index, with the configured index URL ending in
-`/releases/latest/download/index2`. Systems older than 0.2 read the asset
+`/releases/latest/download/index3`. Systems older than 0.2 read the asset
 `index` and cannot run newer programs: copy it to every new release
-unchanged. Example commands for an authorized publisher:
+unchanged. Systems older than 0.3.2 read `index2` and reject a list with a
+package over 16 MiB: sign them the same records without those packages, with a
+lower sequence. Example commands for an authorized publisher:
 
-    cp build/packages/index index2
-    gh release create assets-1 build/packages/assets/*.cpkg index index2 --repo OWNER/xii-packages --title 'Repository sequence 1'
+    cp build/packages/index index3
+    gh release create assets-1 build/packages/assets/*.cpkg index index2 index3 --repo OWNER/xii-packages --title 'Repository sequence 1'
 
 A static HTTPS server can serve precisely the same files. Publish a new index
 on that server by renaming it into place after uploading its assets.

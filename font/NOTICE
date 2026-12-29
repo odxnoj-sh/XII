@@ -49,12 +49,19 @@ the drawn ones and those 16 code points are included in font/unicode.hex.
 
 The Bitstream Courier bitmap used by earlier releases is not included.
 
-WM font is Sun Gallant 12x22 (font/gallant-12x22.hex)
+WM and console fonts are whisker and claw (font/whisker.txt, font/claw.txt)
+Drawn for XII, 12x22, after the plain letters of Plan 9 and the thick and
+thin strokes of Sun Gallant; no glyph is copied from either. font/claw.txt
+holds the letters of claw that differ from whisker. tools/genxiifont.py puts
+the accented letters together. Signs they lack come from Sun Gallant.
+
+Sun Gallant 12x22 (font/gallant-12x22.hex)
 Glyph lines copied unchanged from gallant.hex in
 https://github.com/NanoBillion/gallant at commit
-ed9de4dfe047322d181618ed68a485ce8fa153e3, limited to ASCII, Latin-1,
-U+03C9, U+1D54, U+204F and its box drawing, block and symbol glyphs. tools/genxiifont.py builds font/gallant.hex
-from it; the other extension code points reuse the glyphs above.
+ed9de4dfe047322d181618ed68a485ce8fa153e3, limited to the one-cell glyphs
+of ASCII, Latin, IPA, Greek, Cyrillic, punctuation, arrows, mathematics, technical and
+other symbols, box drawing and Braille. tools/genxiifont.py builds font/gallant.hex and
+build/gallantmore from it; the other extension code points reuse the glyphs above.
 
   Copyright (c) 2025, Jens Schweikhardt
   Copyright (c) 1992-2023 The FreeBSD Project

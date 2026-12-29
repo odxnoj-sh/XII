@@ -1,0 +1,19 @@
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -11317,10 +11317,13 @@
+     mov->found_mdat = 0;
+ 
+     ret = mov_read_default(mov, s->pb, (MOVAtom){ AV_RL32("root"), INT64_MAX });
+-    if (ret < 0)
++    if (ret >= 0 && avio_feof(s->pb))
++        ret = AVERROR_EOF;
++    if (ret < 0) {
++        if (index >= 0 && index < mov->frag_index.nb_items && mov->frag_index.item[index].moof_offset == target)
++            mov->frag_index.item[index].headers_read = 0;
+         return ret;
+-    if (avio_feof(s->pb))
+-        return AVERROR_EOF;
++    }
+     av_log(s, AV_LOG_TRACE, "read fragments, offset 0x%"PRIx64"\n", avio_tell(s->pb));
+ 
+     return 1;

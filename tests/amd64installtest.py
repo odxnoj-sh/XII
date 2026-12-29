@@ -63,7 +63,7 @@ def install(tmp, kind, size, firmware):
     with Guest([(kind, disk)]) as g:
         assert f'1 disk {size >> 20} MiB {kind} QEMU ' in g.cmd('cat /kern/partitions')
         g.cmd('ln -s /etc/hostname /home/link; ln -s nowhere /home/dangling; mkfifo -m 600 /home/fifo')
-        out = g.cmd("printf '\\ntestbox\\nrootpw\\nrootpw\\ny\\nalice\\nsecret\\nsecret\\ny\\ny\\nn\\nn\\n10\\nbad\\n10\\n1152x864\\n6\\ny\\n' | setup-xii --wizard")
+        out = g.cmd("printf 'xx\\naz\\n\\ntestbox\\nrootpw\\nrootpw\\ny\\nalice\\nsecret\\nsecret\\ny\\ny\\nn\\nn\\n10\\nbad\\n10\\n1152x864\\n6\\ny\\n' | setup-xii --wizard")
         assert 'invalid resolution' in out and 'started with wm, 1152x864, navy\nlogin at boot: no\n' in out, out
         assert 'XII installed to disk 1.\n' in out, out
     subprocess.run(['/usr/sbin/sfdisk', '--verify', disk], check=True, stdout=subprocess.DEVNULL)
@@ -99,7 +99,7 @@ def refuse(tmp):
         assert 'not enough space' in g.cmd('setup-xii --disk 2 --hostname small')
         assert 'no such disk' in g.cmd('setup-xii --disk 3')
         assert 'no partition table' in g.cmd('setup-xii --disk 1 --partition free')
-        assert 'installed' not in g.cmd("printf '1\\n' | setup-xii --wizard")
+        assert 'installed' not in g.cmd("printf '\\n1\\n' | setup-xii --wizard")
         assert '\nxii\n' in g.cmd('cat /etc/hostname')
     assert all(disk.read_bytes() == data for _, disk in disks), 'a refused disk was changed'
     print('small, missing and unpartitioned disks are left alone: PASS')
@@ -137,7 +137,7 @@ def beside(tmp, firmware):
         g.cmd('cp /bin/setup-xii /tmp/setup')
         assert f'installed to disk {ahci}.' in g.cmd(f'setup-xii --disk {ahci} --hostname one --size 40')
         assert 'user name' in g.cmd(f'/tmp/setup --disk {nvme} --user 9bad')
-        out = g.cmd(f"printf '{nvme}\\n2\\n120\\ntwo\\n\\ny\\nAlice\\nsecret\\nsecret\\ny\\ny\\nn\\nn\\n\\n\\ny\\n' | /tmp/setup --wizard")
+        out = g.cmd(f"printf '\\n{nvme}\\n2\\n120\\ntwo\\n\\ny\\nAlice\\nsecret\\nsecret\\ny\\ny\\nn\\nn\\n\\n\\ny\\n' | /tmp/setup --wizard")
         assert f'installed to disk {nvme}.' in out, out
         assert 'erased' not in out, out
         assert 'boot code will be replaced' in out, out
@@ -154,7 +154,7 @@ def beside(tmp, firmware):
                     assert '\n/home/Alice\n' in g.cmd("su Alice -c 'cd; pwd'")
     with Guest(disks) as g:
         assert 'ramdisk' in g.cmd('cat /kern/storage')
-        out = g.cmd(f"printf '{nvme}\\n3\\n\\n2\\n\\n\\n\\n\\n\\n\\n\\nn\\n' | setup-xii --wizard")
+        out = g.cmd(f"printf '\\n{nvme}\\n3\\n\\n2\\n\\n\\n\\n\\n\\n\\n\\nn\\n' | setup-xii --wizard")
         assert f'partition 2 on disk {nvme} (64 MiB Linux filesystem) will be erased\n' in out and 'installed' not in out, out
         assert f'installed to disk {nvme}.' in g.cmd(f'setup-xii --disk {nvme} --partition 6 --hostname three')
     now = table(second)

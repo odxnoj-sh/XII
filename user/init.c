@@ -61,7 +61,7 @@ static int newestpid(const char *home)
 static void reservepids(void)
 {
     char *text=readfile("/etc/passwd",0),*p=text,*line,number[16];
-    int best=newestpid("/home"),f;
+    int start=1000+__builtin_ia32_rdtsc()/64%30000,best=newestpid("/home"),f;
     while (text&&(line=acc_line(&p))) {
         for (int i=0;i<5;i++) acc_tok(&line);
         char *home=acc_tok(&line);
@@ -69,7 +69,8 @@ static void reservepids(void)
         if (pid>best) best=pid;
     }
     free(text);
-    if (best&&(f=open("/kern/nextpid",WR))>=0) {
+    if (best<start) best=start;
+    if ((f=open("/kern/nextpid",WR))>=0) {
         send(f,number,fmtint(number,best+1));
         close(f);
     }
@@ -121,6 +122,9 @@ int main(int ac,char **av)
         for(int i=0;i<n;i++)if((uchar)host[i]<33||(uchar)host[i]>126)ok=0;
         if(ok)S(HOSTNAME,host,n,1);
     }
+    char *keys=readfile("/etc/keyboard",0),*rest=keys;
+    if(keys)acc_keyboard(acc_line(&rest));
+    free(keys);
     if(have_tty)put(1,VERSION "\n");
     reservepids();
     struct stat st;

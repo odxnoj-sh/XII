@@ -373,12 +373,12 @@ static int text_open(struct file *f,const char *name,int pid,int what)
 	f->kind=1; f->name=name; f->ino.size=n;
 	return 0;
 }
-static int image_open(struct file *f,int pid,int bypass)
+static int image_open(struct file *f,int pid,int bypass,int stop)
 {
 	void *shot=0;
 	int rc=image_access(pid,&f->ino.uid);
 	if (rc==-2 || (rc && !bypass)) return rc;
-	long size=bypass ? 0 : image_take(pid,&shot);
+	long size=bypass ? 0 : image_take(pid,&shot,stop);
 	if (size<0) return size;
 	if (size>UINT32_MAX) { image_free(shot); return -27; }
 	f->kind=12; f->text=shot; f->ino.size=size;
@@ -540,12 +540,12 @@ static long open_as(char path[192],unsigned flags,unsigned mode,unsigned options
 			pid=pid*10+digit;
 		}
 		if (*name=='/') name++;
-		if ((flags&(3|CREATE)) && __builtin_strcmp(name,"ctl")) return -30;
+		if ((flags&(3|CREATE)) && __builtin_strcmp(name,"ctl") && ((flags&(3|CREATE))!=RW || __builtin_strcmp(name,"image"))) return -30;
 		if (*name) {
 			while (what<7 && __builtin_strcmp(name,procfiles[what])) what++;
 			if (what==7) return -2;
 			if (what==5) {
-				if ((rc=image_open(&f,pid,bypass))) return rc;
+				if ((rc=image_open(&f,pid,bypass,flags&RW))) return rc;
 			} else {
 				if ((rc=text_open(&f,0,pid,what))) return rc;
 				if (what==6) {

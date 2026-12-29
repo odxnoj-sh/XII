@@ -25,6 +25,8 @@ from guest import VERSION
 ROOT = Path(__file__).resolve().parent.parent
 LOGO = (ROOT / 'root/usr/share/misc/mascot-default').read_text(encoding='utf-8')
 GALLANT = bytes.fromhex((ROOT / 'font/gallant.hex').read_text())
+CLAW = (ROOT / 'build/claw').read_bytes()
+OURS = struct.unpack_from('<%dH' % struct.unpack_from('<I', CLAW), CLAW, 4)
 BLOB = bytes.fromhex((ROOT / 'font/unicode.hex').read_text())
 COUNT = struct.unpack('<I', BLOB[:4])[0]
 ATLAS = {}
@@ -41,10 +43,13 @@ def row_pixels(text):
     rows = [[] for _ in range(22)]
     for ch in text:
         cp = ord(ch)
-        width, slot = (1, cp - 32) if cp < 128 else ATLAS[cp]
+        if cp in OURS:
+            glyphs, width, slot = CLAW[4 + 2 * len(OURS):], 1, OURS.index(cp)
+        else:
+            glyphs, (width, slot) = GALLANT, ATLAS[cp]
         for y in range(22 * width):
             at = slot * 44 + y * 2
-            bits = int.from_bytes(GALLANT[at:at + 2], 'big')
+            bits = int.from_bytes(glyphs[at:at + 2], 'big')
             rows[y % 22] += [bool(bits & (0x8000 >> x)) for x in range(12)]
     return rows
 

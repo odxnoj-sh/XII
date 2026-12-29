@@ -20,19 +20,22 @@ running the file goes on from that moment, after a reboot too. `wm` does this
 by itself: `Super+C` saves a window, `Super+Z` brings the last one back, and
 after a power cut your windows open again where they were.
 
+`catflap pid host` moves a running program to another XII machine: write half a
+sentence in `apex` here and finish it there, without saving. See `man catflap`.
+
 ## Window manager
 
 ![wm](screenshots/wm-amd64.png)
 ![menu](screenshots/wm-menu.png)
 
-Run `wm` in the guest to start it. The colours, the wallpaper and the fonts can be changed (see below). The text console uses
-Sun Gallant too.
+Run `wm` in the guest to start it. The colours, the wallpaper and the fonts can be changed (see below). The fonts are our own:
+`whisker` in windows and `claw` on the text console, with Sun Gallant for the signs they lack.
 
 Windows are created with `Super+Enter` or from the right click menu.
 
 
 Keyboard: `Super+Enter` new, `Super+D` a launcher for every installed program,
-`Super+B` the browser, `Super+Q` delete, `Super+M` hide,
+`Super+B` the browser, `Super+Q` delete, `Super+M` hide, `Super+F` whole screen,
 `Super+J`/`Super+K` next/previous, `Super+arrows` move,
 `Super+Shift+arrows` resize, `Super+Shift+Q` quit.
 
@@ -57,8 +60,8 @@ whoever logged in last.
 ```ini
 resolution = auto
 scale = auto
-font.ui = gallant
-font.terminal = gallant
+font.ui = whisker
+font.terminal = whisker
 bind.super+enter = terminal
 bind.super+q = close
 # wallpaper = /home/cat.png
@@ -67,14 +70,14 @@ bind.super+q = close
 
 - `resolution` - `auto` (default, the native size) or `WIDTHxHEIGHT`
 - `scale` - `auto` or `1`-`3`
-- `font.ui` - `gallant` (Sun Gallant 12x22), `sony` (Sony Fixed Bold), `bunix`,
-  `terminal` or `fixedsys`
-- `font.terminal`, `font.terminal.scale` - terminal bitmap font (`gallant`,
+- `font.ui` - `whisker`, `claw`, `gallant` (Sun Gallant), all 12x22, `sony` (Sony Fixed Bold),
+  `bunix`, `terminal` or `fixedsys`
+- `font.terminal`, `font.terminal.scale` - terminal bitmap font (`whisker`, `claw`, `gallant`,
   `console`, `bunix`, `terminal` or `fixedsys`) and scale
-- `wallpaper` - `weave` (default), `none`, a named color (`black`, `graphite`, `slate`, `navy`,
+- `wallpaper` - `grey` (default), `none`, a named color (`black`, `graphite`, `slate`, `navy`,
   `teal`, `forest`, `wine`, `sand`), `#RRGGBB`, or the absolute path of a PNG, JPEG,
   GIF, PPM or MXW1 file of any size;
-  `-w` overrides it. The frames and the active title match a named color
+  `-w` overrides it. The color of the active window follows a named color
 - `wallpaper.scale` - `stretch` (default), `fit`, `fill`, `center` or `tile`
 - `color.background`, `color.text`, `color.active`, `color.border`,
   `color.frame` - `#RRGGBB`
@@ -100,7 +103,7 @@ on a compiler error opens the file at that line. `man apex` has all of it. It
 runs in a `wm` window or directly on the console.
 
 `img2ppm` converts PNG (all color types, bit depths and Adam7 interlace), JPEG,
-GIF (first frame) and PPM/PGM images into PPM and can scale them. `wm` and `stray`
+GIF, WebP (first frame), SVG and PPM/PGM images into PPM and can scale them. `wm` and `stray`
 use it for their pictures:
 
     img2ppm -m 640x480 photo.jpg small.ppm
@@ -109,16 +112,17 @@ use it for their pictures:
 
 ![stray](screenshots/stray.png)
 
-`stray` runs in a `wm` window and opens [wiby.me](https://wiby.me/). It does
-HTTP and verified HTTPS, text, links, forms, cookies, images, a part of CSS,
-history and a page cache. The search engine is wiby, brave, duckduckgo,
+`stray` runs in a `wm` window. It does HTTP and verified HTTPS, forms, cookies,
+images, history, a page cache and enough CSS that most sites look like
+themselves. It opens on its own page, a search box and your bookmarks. The search engine is pounce!, wiby, brave, duckduckgo,
 marginalia, mwmbl, rightdao, wikipedia or any address you put into `~/.strayrc`.
 Right-click for the menu: bookmarks, dark mode and the other settings are there.
 The address bar takes a URL or words to search for (click it or press
 `Ctrl-L`). Pages show up while they load, and connections are reused.
 There is no JavaScript and there won't be any. GitHub and 4chan work without
-it: code, issues, commits and releases on one, boards, catalogs and threads on
-the other. Posting on 4chan needs a captcha script, so that part doesn't work.
+it, and RSS feeds are pages. Videos play after `cpkg install catnip`. YouTube
+only gives them to scripts, so `catnip` asks an open Invidious server, which
+runs the script for you, then Odysee and the Internet Archive.
 `stray -d URL` prints a page as text. See `man stray`.
 
 ## Packages
@@ -134,7 +138,7 @@ Other repositories go in `/etc/cpkg/repos.conf`;
 [ports/cpkg/README.md](ports/cpkg/README.md) has the format and explains how to
 build and publish one.
 
-[ports/packages/packages.toml](ports/packages/packages.toml) describes 223
+[ports/packages/packages.toml](ports/packages/packages.toml) describes 226
 packages, built from pinned upstream sources:
 
 - games: `quake` with the LibreQuake maps, `doom` with sound, music and the
@@ -149,14 +153,16 @@ packages, built from pinned upstream sources:
 - editors and terminal: `vim`, `vi`, `nano`, `ne`, `joe`, `mg`, `kilo`, `less`,
   `dvtm`, `hexedit`
 - files: `rsync`, `xz`, `zstd`, `bzip2`, `lz4`, `zip`, `unzip`, `ncdu`, `tree`
-- sound and pictures: `flite` speaks, `flac`, `lame`, `cjpeg`, `djpeg`
+- search: [`pounce`](https://github.com/odxnoj-sh/pounce), pounce!, a search engine that works without network
+- sound and pictures: `catnip` plays videos, `flite` speaks, `flac`, `lame`,
+  `cjpeg`, `djpeg`
 - network: `curl`, `ssh`, `sshd`, `scp`, `ssh-keygen`, `darkhttpd`, `sfeed`
 
 `git clone https://...` works, submodules and other parts of git that are shell
 or Perl scripts are not included.
 
-`python3 tools/packages.py` builds them and `python3 tests/packagestest.py`
-installs, runs and removes them in a guest.
+`python3 tools/packages.py` builds them, with NASM for `catnip`, and
+`python3 tests/packagestest.py` installs, runs and removes them in a guest.
 
 ## What works
 
@@ -199,7 +205,7 @@ hardware XII has run on a ThinkPad T495s, with its network, packages and browser
 | Boot | BIOS and UEFI through GRUB |
 | Disk | several IDE, AHCI, NVMe and USB disks, on xHCI and EHCI |
 | Display | 24/32-bit linear framebuffer |
-| Input | PS/2 keyboard and wheel mouse, Elantech touchpads with two-finger scrolling, serial, and USB keyboards and mice on xHCI and EHCI, also behind hubs |
+| Input | PS/2 keyboard and wheel mouse, Elantech touchpads with two-finger scrolling, serial, and USB keyboards and mice on xHCI and EHCI, also behind hubs; US, Azerbaijani, Turkish, British and German layouts |
 | Network | Intel gigabit (OpenBSD `em`), Realtek gigabit (`re`), RTL8139 |
 | Wireless | Intel 7260 to 9560 (OpenBSD `iwm`) |
 | Audio | Intel HD Audio, playback and recording |
@@ -296,7 +302,7 @@ license.
 ## Credits
 
 XII uses sbase, Picolibc, TinyCC, miniz, lwIP, BearSSL, oksh, dr_libs,
-stb_vorbis and OpenBSD's network drivers, and boots with GRUB (GPL-3.0). The
+stb_vorbis, simplewebp, nanosvg and OpenBSD's network drivers, and boots with GRUB (GPL-3.0). The
 licenses are in `/usr/share` of the system. The files in `vendor/openbsd` carry
 their own notices, and the Intel wireless firmware ships with its licence in
 `/usr/share/firmware`. Font and third-party notices are in [font/NOTICE](font/NOTICE), [ports/](ports) and

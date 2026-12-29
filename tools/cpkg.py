@@ -31,7 +31,7 @@ def build(args):
     if not (0<=args.revision<=2147483647 and 0<=args.abi<=2147483647):raise ValueError('invalid revision or ABI')
     if not args.url.startswith('https://') or any(ord(c)<=32 or ord(c)>=127 or c=='|' for c in args.url):
         raise ValueError('invalid HTTPS asset directory')
-    if len(data)>(33554432 if args.data else 16777216):raise ValueError('payload exceeds client limit')
+    if len(data)>(268435455 if args.data else 16777216):raise ValueError('payload exceeds client limit')
     meta='|'.join(fields)
     payload=('usr/local/share/' if args.data else 'usr/local/bin/')+args.name
     stream=io.BytesIO()
@@ -41,7 +41,7 @@ def build(args):
             tar.addfile(entry,io.BytesIO(content))
     package=zlib.compress(stream.getvalue(),9);asset=digest(package)+'.cpkg'
     record='|'.join([meta,str(len(package)),digest(package),digest(data),args.url.rstrip('/')+'/'+asset])
-    if len(record)>511 or len(stream.getvalue())>33554432 or len(package)>16777216:raise ValueError('package exceeds protocol limits')
+    if len(record)>511 or len(stream.getvalue())>268435455 or len(package)>268435455:raise ValueError('package exceeds protocol limits')
     dest=args.output/asset
     try:
         with dest.open('xb') as out:out.write(package)

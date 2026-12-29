@@ -14,6 +14,11 @@
                         cells per font/unicode.hex entry in its order,
                         from font/gallant-12x22.hex; code points Gallant
                         lacks reuse the 16-row glyph
+  build/gallantmore     the Gallant glyphs outside font/unicode.hex: a count,
+                        sorted 16-bit code points, then a 12x22 cell each
+  build/whisker         XII's own fonts in the same form: font/whisker.txt for wm,
+  build/claw            with font/claw.txt over it for the console, and the accented
+                        letters put together from both
 
 Deterministic, standard library only. Validates exact ASCII coverage,
 complete Latin-1 supplement coverage, and that the Unicode glyphs cover
@@ -32,6 +37,9 @@ ASCII_OUT = ROOT / 'font/sony-fixed.hex'
 UNICODE_OUT = ROOT / 'font/unicode.hex'
 GALLANT = ROOT / 'font/gallant-12x22.hex'
 GALLANT_OUT = ROOT / 'font/gallant.hex'
+MORE_OUT = ROOT / 'build/gallantmore'
+WHISKER = ROOT / 'font/whisker.txt'
+CLAW = ROOT / 'font/claw.txt'
 
 
 def parse_bdf():
@@ -211,11 +219,63 @@ def drawn_glyphs():
     return result
 
 
-def gallant_blob(unicode_glyphs):
-    source = {}
-    for line in GALLANT.read_text().splitlines():
-        cp, bits = line.split(':')
-        source[int(cp, 16)] = bytes.fromhex(bits)
+def gallant_source():
+    pairs = (line.split(':') for line in GALLANT.read_text().splitlines())
+    return {int(cp, 16): bytes.fromhex(bits) for cp, bits in pairs}
+
+
+def more_blob(source, unicode_glyphs):
+    known = {cp for cp, _ in unicode_glyphs}
+    more = sorted(cp for cp in source if cp > 126 and cp not in known)
+    return cell_blob({cp: source[cp] for cp in more})
+
+
+def cell_blob(cells):
+    return struct.pack(f'<I{len(cells)}H', len(cells), *sorted(cells)) + b''.join(cells[cp] for cp in sorted(cells))
+
+
+def drawn_cells(path):
+    cells = {}
+    for line in path.read_text().splitlines():
+        if ' ' in line:
+            cp, top = line.split()
+            rows = cells[int(cp, 16)] = [0] * int(top)
+            continue
+        row, _, times = line.partition('*')
+        if len(row) != 12 or set(row) - {'.', '#'}:
+            raise SystemExit(f'{path.name}: invalid glyph row {line!r}')
+        rows += [int(row.replace('.', '0').replace('#', '1'), 2) << 4] * int(times or 1)
+    if any(len(rows) > 22 for rows in cells.values()):
+        raise SystemExit(f'{path.name}: a glyph is taller than 22 rows')
+    return {cp: rows + [0] * (22 - len(rows)) for cp, rows in cells.items()}
+
+
+def shorter(rows):
+    rows = list(rows)
+    for top, end in ((10, 17), (3, 10)):
+        del rows[next((y for y in range(end - 1, top, -1) if rows[y] == rows[y - 1]), end - 1)]
+    return [0, 0] + rows
+
+
+def accented(cells, source):
+    result = {cp: rows for cp, rows in cells.items() if not unicodedata.combining(chr(cp))}
+    for cp in source:
+        parts = [ord(c) for c in unicodedata.normalize('NFD', chr(cp))]
+        if cp in result or len(parts) != 2 or parts[0] not in cells or parts[1] not in cells:
+            continue
+        letter, mark = (cells[part] for part in parts)
+        above = parts[1] < 0x323
+        if above and parts[0] in (0x69, 0x6a):
+            letter = cells[0x131] if parts[0] == 0x69 else [0] * 7 + letter[7:]
+        elif above and any(letter[:3]):
+            continue
+        elif above and any(letter[:7]):
+            letter, mark = shorter(letter), mark[2:] + [0, 0]
+        result[cp] = [a | b for a, b in zip(letter, mark)]
+    return {cp: struct.pack('>22H', *rows) for cp, rows in result.items()}
+
+
+def gallant_blob(source, unicode_glyphs):
     blob = b''.join(source[cp] for cp in range(32, 127))
     for (cp, cells), rows in sorted(unicode_glyphs.items()):
         if cp in source:
@@ -260,8 +320,13 @@ def main():
         if not any(bits):
             raise SystemExit(f'glyph U+{cp:04X} is blank')
         records.append(struct.pack('<I', cp) + bytes([cells, 0, 0, 0]) + bytes(bits))
+    source = gallant_source()
+    MORE_OUT.write_bytes(more_blob(source, unicode_glyphs))
+    whisker = drawn_cells(WHISKER)
+    (ROOT / 'build/whisker').write_bytes(cell_blob(accented(whisker, source)))
+    (ROOT / 'build/claw').write_bytes(cell_blob(accented(whisker | drawn_cells(CLAW), source)))
     unicode_blob = struct.pack('<I', len(records)) + b''.join(records)
-    for path, blob in ((ASCII_OUT, ascii_data), (UNICODE_OUT, unicode_blob), (GALLANT_OUT, gallant_blob(unicode_glyphs))):
+    for path, blob in ((ASCII_OUT, ascii_data), (UNICODE_OUT, unicode_blob), (GALLANT_OUT, gallant_blob(source, unicode_glyphs))):
         text = blob.hex()
         path.write_text('\n'.join(text[i:i + 64] for i in range(0, len(text), 64)) + '\n')
         print(f'wrote {path}: {len(blob)} bytes')

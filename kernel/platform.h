@@ -196,6 +196,7 @@ void facts(struct buf *,const char *,size_t,const int64_t *);
 void file_records(int,struct buf *,int);
 int task_pid(void);
 void kbdraw(int);
+long keymap(const char *,unsigned long);
 extern int rawkeys;
 int info_text(const char *,char *,size_t);
 void cpubrand(char *);
@@ -219,6 +220,6 @@ long file_unnamed(int);
 void file_resume(int,uint32_t,uint64_t);
 #define VIRTUAL 0x40000000
 int image_access(int,uint32_t *);
-long image_take(int,void **);
+long image_take(int,void **,int);
 void image_read(void *,uint64_t,char *,size_t);
 void image_free(void *);

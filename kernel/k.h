@@ -29,6 +29,7 @@ void copy(char *, const char *, int);
 void panic(const char *) __attribute__((noreturn));
 extern int kbd_available;
 void kbdraw(int);
+long keymap(const char *,unsigned long);
 uint *page(void);
 int valid(unsigned long, unsigned long, int);
 int ustr(unsigned long, char *, int);

@@ -76,6 +76,17 @@ static inline int acc_find(const char *name, uint uid, struct account *a)
     return 0;
 }
 
+static inline int acc_keyboard(const char *name)
+{
+    char path[96];
+    if (!*name || join(path, sizeof(path), "/usr/share/keys", name) < 0) return -1;
+    char *text = readfile(path, 0);
+    int f = text ? open("/dev/kbd", WR) : -1, rc = f < 0 || write(f, text, len(text)) < 0 ? -1 : 0;
+    if (f >= 0) close(f);
+    free(text);
+    return rc;
+}
+
 static inline void acc_put(char *out, int *o, const char *s)
 {
     while (*s) out[(*o)++] = *s++;

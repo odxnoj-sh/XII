@@ -12,6 +12,8 @@ static uint64_t directory[512] __attribute__((aligned(4096)));
 static uint64_t pt[TABLES][512] __attribute__((aligned(4096)));
 extern uint64_t pdpt[];
 extern unsigned char _binary_build_gallant_start[];
+extern unsigned char _binary_build_gallantmore_start[];
+extern unsigned char _binary_build_claw_start[];
 extern unsigned char _binary_build_unicodefont_start[];
 static volatile uint8_t *pixels;
 int graphics;
@@ -112,8 +114,9 @@ static void paint(uint32_t col,uint32_t row,struct vtcell cell)
 	uint32_t ink=cell.attr&VT_FG ? colors[cell.fg<8 && (cell.attr&VT_BOLD) ? cell.fg+8 : cell.fg] :
 		cell.attr&VT_BOLD ? color(255,255,255) : color(170,170,170);
 	if (cell.attr&VT_INVERSE) { uint32_t swap=ink; ink=paper; paper=swap; }
-	uint32_t slot=g ? 95+(g-mxu_entry(_binary_build_unicodefont_start,0))*2+half : cell.cp-32;
-	const uint8_t *shape=g || (cell.cp>32 && cell.cp<127) ? _binary_build_gallant_start+slot*CELL_H*2 : 0;
+	const uint8_t *shape=mx_cell(_binary_build_claw_start,cell.cp);
+	if (!shape) shape=g ? _binary_build_gallant_start+(95+(g-mxu_entry(_binary_build_unicodefont_start,0))*2+half)*CELL_H*2 :
+		mx_cell(_binary_build_gallantmore_start,cell.cp);
 	for (uint32_t j=0;j<CELL_H;j++) {
 		uint32_t bits=0;
 		if (j==19 && (cell.attr&VT_UNDER)) bits=0xfff0;

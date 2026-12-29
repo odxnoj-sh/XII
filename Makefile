@@ -24,17 +24,17 @@ clean:
 	rm -rf build dist
 
 FONTS=$(addprefix build/,font consolefont unicodefont gallant)
-build/xii-font.stamp: font/sony-fixed-bold-16.bdf font/sony-fixed-unicode.txt font/gallant-12x22.hex tools/genxiifont.py | build
+build/xii-font.stamp: font/sony-fixed-bold-16.bdf font/sony-fixed-unicode.txt font/gallant-12x22.hex font/whisker.txt font/claw.txt tools/genxiifont.py | build
 	python3 tools/genxiifont.py
 	touch $@
-font/unicode.hex font/gallant.hex: build/xii-font.stamp ;
+font/unicode.hex font/gallant.hex build/gallantmore build/whisker build/claw: build/xii-font.stamp ;
 build/font: font/bunix.hex
 build/consolefont: $(if $(wildcard local/nt-console.hex),local/nt-console.hex,font/sony-fixed.hex)
 build/unicodefont: font/unicode.hex
 build/gallant: font/gallant.hex
 $(FONTS): build/xii-font.stamp | build
 	python3 -c 'import sys; open(sys.argv[2],"wb").write(bytes.fromhex(open(sys.argv[1]).read()))' $(filter %.hex,$^) $@
-$(addprefix $(O)/,font.o consolefont.o unicodefont.o gallant.o): $(O)/%.o: build/% | $(O)
+$(addprefix $(O)/,font.o consolefont.o unicodefont.o gallant.o gallantmore.o whisker.o claw.o): $(O)/%.o: build/% | $(O)
 	$(LD) -m elf_x86_64 -r -b binary $< -o $@
 
 KFLAGS=-m64 -mno-red-zone -mgeneral-regs-only -ffreestanding -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables -ffunction-sections -O2 -Wall -Wextra -MMD -MP
@@ -45,7 +45,7 @@ BSD=vendor/openbsd
 BSD_FLAGS=-Iport/bsd -I$(O)/bsd/include -I$(BSD) -DNBPFILTER=0 -DNVLAN=0 -DNBRIDGE=0 -DNGCU=0 -DIEEE80211_STA_ONLY -D_KERNEL
 BSD_OBJ=$(patsubst $(BSD)/%.c,$(O)/bsd/%.o,$(wildcard $(BSD)/dev/*/*.c $(BSD)/net/*.c $(BSD)/kern/*.c $(BSD)/net80211/*.c $(BSD)/crypto/*.c))
 BSD_STUBS=$(addprefix $(O)/bsd/include/,bpfilter.h vlan.h bridge.h kstat.h gcu.h $(addprefix sys/,param.h systm.h socket.h kernel.h mbuf.h endian.h sockio.h errno.h malloc.h sysctl.h types.h task.h timeout.h time.h syslog.h stdint.h _null.h rwlock.h refcnt.h conf.h device.h kstat.h mutex.h atomic.h) $(addprefix net/,if.h if_dl.h if_llc.h bpf.h route.h if_vlan_var.h if_bridge.h netisr.h if_var.h) $(addprefix netinet/,in.h if_ether.h ip.h ip6.h tcp.h tcp_timer.h tcp_var.h udp.h) $(addprefix machine/,intr.h bus.h) $(addprefix dev/pci/,pcivar.h pcireg.h))
-KERNEL_OBJ=$(patsubst kernel/%.c,$(O)/%.o,$(wildcard kernel/*.c)) $(O)/start.o $(O)/trap.o $(O)/gallant.o $(O)/unicodefont.o $(LWIP_OBJ) $(BSD_OBJ)
+KERNEL_OBJ=$(patsubst kernel/%.c,$(O)/%.o,$(wildcard kernel/*.c)) $(O)/start.o $(O)/trap.o $(O)/gallant.o $(O)/gallantmore.o $(O)/claw.o $(O)/unicodefont.o $(LWIP_OBJ) $(BSD_OBJ)
 PANIC_TEST ?= 0
 build/panic-config: FORCE | build
 	@echo '$(PANIC_TEST) $(VERSION)' >$@.new
@@ -95,7 +95,7 @@ SBASE=$(call elf,$(SBASE_COMMANDS))
 SBASE_GLUE=$(call elf,cat cron date expr find grep head od rev sed seq sleep tail touch tr uniq)
 SBASE_OBJ=$(patsubst ports/sbase/%.c,$(O)/sbase/%.o,$(wildcard ports/sbase/libutil/*.c ports/sbase/libutf/*.c))
 HOSTED=$(SBASE) $(call elf,make sntp stty copycat)
-PORTS=$(call elf,httpsget wifi cpkg mz sh)
+PORTS=$(call elf,httpsget wifi catflap cpkg mz sh)
 $(call elf,$(TOOLS)): user/tools.c user/password.h user/account.h font/unicode.h
 $(call elf,$(NETTOOLS)): user/network.c netabi.h
 $(call elf,$(TOOLS) $(NETTOOLS)): UFLAGS += -DPROGRAM=u_$(basename $(notdir $@))
@@ -103,9 +103,9 @@ $(O)/supervisor.elf: user/init.c user/account.h root/etc/version
 $(O)/supervisor.elf: UFLAGS += -DVERSION='"$(VERSION)"'
 $(O)/ed.elf: user/ed.c
 $(O)/apex.elf: user/apex.c font/unicode.h
-$(O)/img2ppm.elf: user/img2ppm.c
-$(O)/wm.elf: user/wm.c user/account.h user/password.h font/vt.h $(addprefix $(O)/,font.o consolefont.o unicodefont.o gallant.o)
-$(O)/stray.elf: user/stray.c user/httpurl.h
+$(O)/img2ppm.elf: user/img2ppm.c $(O)/picture.o
+$(O)/wm.elf: user/wm.c user/account.h user/password.h font/vt.h $(addprefix $(O)/,font.o consolefont.o unicodefont.o gallant.o gallantmore.o whisker.o claw.o)
+$(O)/stray.elf: user/stray.c user/page.h user/httpurl.h font/unicode.h
 $(O)/play.elf: user/play.c $(O)/decode.o
 $(O)/record.elf: user/record.c
 $(O)/setup-xii.elf: user/setup-xii.c user/password.h user/account.h
@@ -130,7 +130,7 @@ $(O)/check.elf $(APPS) $(HOSTED):
 	printf '\377\002' | dd of=$@ bs=1 seek=7 conv=notrunc status=none
 $(O)/kcc.elf: tools/amd64-kcc.sh ports/kcc-version.h $(wildcard ports/tinycc/*) $(RUNTIME)
 	CC=$(CC) sh tools/amd64-kcc.sh
-$(PORTS) $(O)/decode.o &: tools/amd64-ports.sh ports/bearssl/httpsget.c ports/bearssl/wifi.c ports/cpkg/cpkg.c ports/miniz/mz.c ports/oksh/pconfig.h ports/oksh/xii.patch ports/play/decode.c user/httpurl.h $(RUNTIME)
+$(PORTS) $(O)/decode.o $(O)/picture.o &: tools/amd64-ports.sh ports/bearssl/httpsget.c ports/bearssl/wifi.c ports/bearssl/catflap.c ports/cpkg/cpkg.c ports/miniz/mz.c ports/oksh/pconfig.h ports/oksh/xii.patch ports/play/decode.c ports/img2ppm/decode.c user/httpurl.h $(RUNTIME)
 	CC=$(CC) sh tools/amd64-ports.sh
 
 $(O)/firmware/stamp: tools/amd64-firmware.sh
@@ -155,12 +155,12 @@ $(IMG): $(ISO) $(O)/root.minix
 HOST_TESTS=mouseqtest touchpadtest wmfasttest vttest apextest straytest img2ppmtest minixfstest \
 	mxinit73test mxprovenancetest amd64markertest amd64jobtest amd64recoverytest keepalivetest
 GUEST_TESTS=amd64kerneltest amd64hardwaretest amd64recoveryguesttest amd64boot amd64fbtest amd64wmtest amd64usbtest audiotest \
-	amd64installtest amd64upgradetest amd64nictest amd64wifitest amd64smptest amd64shelltest usertest callstest copycattest \
-	livestest strayguesttest wmkeystest wmtermtest logintest bootkeystest amd64cpkgtest amd64powertest
+	amd64installtest amd64upgradetest amd64nictest amd64wifitest amd64smptest amd64shelltest usertest callstest copycattest catflaptest \
+	livestest strayguesttest catniptest wmkeystest wmtermtest logintest bootkeystest amd64cpkgtest amd64powertest
 hosttest: amd64
 	set -e; for t in $(HOST_TESTS); do python3 tests/$$t.py; done
 test: hosttest
-	python3 tools/packages.py upgrade-xii
+	python3 tools/packages.py upgrade-xii catnip
 	set -e; for t in $(GUEST_TESTS); do python3 tests/$$t.py; done
 
 SOURCES=$(shell find kernel user libc port ports vendor font tools tests screenshots root -type f -not -path '*/__pycache__/*') Makefile abi.h calls.h netabi.h .gitignore LICENSE README.md ROADMAP.md

@@ -9,6 +9,7 @@ changed. File locks are taken again unless somebody else has them by then.
 Network connections do not come back.
 A program that started others needs its old process ids back and cannot
 wake up while they are taken.
+catflap moves a program to another machine.
 In a window of wm, copycat $PPID desk saves the whole desktop.
 Only the owner can save a program or read the save. It holds everything the
 program knew, passwords too.

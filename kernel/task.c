@@ -398,6 +398,7 @@ static void maps(struct buf *b,struct task *p)
 	}
 }
 static int settings(struct task *,char *,size_t);
+static int may_copy(struct task *);
 int task_info(int pid,int what,char *out,size_t cap)
 {
 	static const char *const states[]={"unused","runnable","blocked","blocked","sleeping","stopped","zombie","blocked","frozen"};
@@ -421,7 +422,14 @@ int task_info(int pid,int what,char *out,size_t cap)
 		field(b,"nice_encoded",p->nice+20); field(b,"mapped_bytes",pages*PAGE);
 	} else if (what==2) maps(b,p);
 	else if (what==3) {
-		for (int i=0;i<NFD;i++) if (p->fd[i]) { num(b,i); field(b," handle",p->fd[i]-1); }
+		for (int i=0;i<NFD;i++) if (p->fd[i]) {
+			char path[192];
+			uint32_t flags,lock;
+			uint64_t pos;
+			num(b,i); word(b," handle "); num(b,p->fd[i]-1);
+			if (p->fd[i]<=FILES && may_copy(p) && !file_held(p->fd[i]-1,path,&flags,&lock,&pos)) { word(b," "); word(b,path); }
+			word(b,"\n");
+		}
 	} else if (what==4) { word(b,p->cmdline); word(b,"\n"); }
 	else return settings(p,out,cap);
 	out[b->n]=0;
@@ -512,22 +520,21 @@ void wakeio(void)
 {
 	for each(p) if (p->state==IO_WAIT) ready(p);
 }
-#define PIPE_PAGES 16
-#define PIPE_SIZE (PIPE_PAGES*PAGE)
-#define PTY_SIZE 4096
+#define RING_PAGES 16
+#define PIPE_SIZE (RING_PAGES*PAGE)
 #define RETRY_IO (-4096L)
 #define PIPE_READ 2
 #define PIPE_WRITE 1
 #define PIPE_OF(h) (pipes+((h)-PIPE_HANDLE)/4)
 #define PTY_OF(h) (ptys+((h)-PTY_HANDLE)/2)
 #define PTY_HANDLE_OF(p) (PTY_HANDLE+((p)-ptys)*2)
+struct ring { unsigned head,count,size; uint8_t *page[RING_PAGES]; };
 static struct pipe {
-	unsigned readers,writers,start,count;
+	unsigned readers,writers;
 	int file,saved;
-	uint8_t *page[PIPE_PAGES];
+	struct ring data;
 } *pipes;
 static int npipes,nptys;
-struct ring { unsigned head,count; uint8_t *data; };
 static struct pty {
 	unsigned used,mrefs,srefs,ready,eof,tail;
 	int sid,fg;
@@ -539,9 +546,21 @@ static struct pty {
 } *ptys;
 #define console ptys
 static const struct mxtermios cooked={.iflag=MX_ICRNL,.lflag=TSIG|TECHO|TCANON,.cc={3,28,8,21,4,1,0,26},.ispeed=115200,.ospeed=115200};
+static int ring_open(struct ring *r,unsigned size)
+{
+	for (unsigned i=0;i<size/PAGE;i++) if (!(r->page[i]=(uint8_t *)alloc_table())) return -1;
+	r->size=size;
+	return 0;
+}
+static void ring_close(struct ring *r)
+{
+	for (int i=0;i<RING_PAGES;i++) if (r->page[i]) free_page((uintptr_t)r->page[i]);
+	__builtin_memset(r,0,sizeof(*r));
+}
 static void console_open(void)
 {
-	if (grow_table(&ptys,&nptys,sizeof(*ptys)) || !(console->in.data=(uint8_t *)alloc_table())) fail("no memory for the console");
+	if (grow_table(&ptys,&nptys,sizeof(*ptys)) || ring_open(&console->in,PAGE)) fail("no memory for the console");
+	console->out.size=PIPE_SIZE;
 	console->used=console->mrefs=console->sid=console->fg=1;
 	console->term=cooked;
 	console->win=(struct mxwinsize){.rows=25,.cols=80};
@@ -568,7 +587,7 @@ static int fifo_open(int file,unsigned flags)
 	if (found) file_close(file);
 	else {
 		if (!(p=pipe_slot())) { file_close(file); return -23; }
-		p->start=p->count=0; p->file=file;
+		p->data.size=PIPE_SIZE; p->file=file;
 	}
 	int handle=PIPE_HANDLE+(p-pipes)*4+mode;
 	reference(handle,1);
@@ -701,7 +720,7 @@ static int open_device(int h,unsigned flags)
 	if (h==PIPE_DEVICE) {
 		struct pipe *p=(flags&3)==RW ? 0 : pipe_slot();
 		if (!p) return (flags&3)==RW ? -22 : -23;
-		p->start=p->count=0;
+		p->data.size=PIPE_SIZE;
 		h=PIPE_HANDLE+(p-pipes)*4+((flags&3)==WR ? PIPE_WRITE : PIPE_READ);
 	} else if (h==PTY_DEVICE) {
 		if ((h=pty_new())<0) return h;
@@ -817,7 +836,7 @@ static void pty_reference(int handle,int delta)
 	}
 	if (!p->mrefs && !p->srefs) {
 		p->used=0;
-		free_page((uintptr_t)p->in.data); free_page((uintptr_t)p->out.data);
+		ring_close(&p->in); ring_close(&p->out);
 	}
 	wake(handle);
 }
@@ -889,7 +908,8 @@ static long dev_write(int h,const char *buf,size_t len,int nowait)
 {
 	switch (h) {
 	case KBD_HANDLE:
-		if (len!=1 || *buf<'0' || *buf>'2') return -22;
+		if (len!=1) return keymap(buf,len);
+		if (*buf<'0' || *buf>'2') return -22;
 		kbdraw(*buf-'0'); return 1;
 	case FB_HANDLE: return fb_device_write(buf,len);
 	case SERIAL_HANDLE: for (size_t i=0;i<len;i++) serial_out(buf[i]); return len;
@@ -927,7 +947,7 @@ static void reference(int handle,int delta)
 		if (handle&PIPE_WRITE) p->writers+=delta;
 		if (handle&PIPE_READ) p->readers+=delta;
 		if (!p->readers && !p->writers) {
-			for (int i=0;i<PIPE_PAGES;i++) if (p->page[i]) { free_page((uintptr_t)p->page[i]); p->page[i]=0; }
+			ring_close(&p->data);
 			if (p->file) { file_close(p->file); p->file=0; }
 		}
 		wake(handle);
@@ -960,9 +980,30 @@ static int pty_access(int slot,unsigned need,uint32_t uid,uint32_t gid)
 {
 	return file_mode_access(ptys[slot].mode,ptys[slot].uid,ptys[slot].gid,need,uid,gid);
 }
+static uint8_t *ring_at(struct ring *r,unsigned i)
+{
+	i=(r->head+i)&(r->size-1);
+	return r->page[i/PAGE]+i%PAGE;
+}
 static void ring_put(struct ring *r,int c)
 {
-	r->data[(r->head+r->count++)%PTY_SIZE]=c;
+	*ring_at(r,r->count++)=c;
+}
+static size_t ring_move(struct ring *r,uint8_t *buf,size_t len,int write)
+{
+	size_t avail=write ? r->size-r->count : r->count,done=0;
+	if (len>avail) len=avail;
+	while (done<len) {
+		unsigned at=(r->head+(write ? r->count : 0))&(r->size-1),n=PAGE-at%PAGE;
+		uint8_t **page=r->page+at/PAGE;
+		if (write && !*page && !(*page=(uint8_t *)alloc_table())) break;
+		if (n>len-done) n=len-done;
+		if (write) { __builtin_memcpy(*page+at%PAGE,buf+done,n); r->count+=n; }
+		else { __builtin_memcpy(buf+done,*page+at%PAGE,n); r->head+=n; r->count-=n; }
+		done+=n;
+	}
+	if (!r->count) r->head=0;
+	return done;
 }
 static unsigned pty_width(struct pty *p,int c)
 {
@@ -1020,7 +1061,7 @@ static long pty_input(struct pty *p,const uint8_t *buf,size_t len)
 		if (t->iflag&MX_VTKEY) {
 			static const char keys[][4]={"A","B","D","C","H","F","5~","6~","3~","2~"};
 			if (c>=KEY_UP && c<=KEY_INS && !p->tail) {
-				if (PTY_SIZE-p->in.count<4) break;
+				if (p->in.size-p->in.count<4) break;
 				ring_put(&p->in,27); ring_put(&p->in,'[');
 				for (const char *k=keys[c-KEY_UP];*k;k++) ring_put(&p->in,*k);
 				continue;
@@ -1031,11 +1072,12 @@ static long pty_input(struct pty *p,const uint8_t *buf,size_t len)
 		if (c=='\r' && (t->iflag&MX_IGNCR)) continue;
 		if (c=='\r' && (t->iflag&MX_ICRNL)) c='\n';
 		else if (c=='\n' && (t->iflag&MX_INLCR)) c='\r';
-		room=PTY_SIZE-p->out.count;
+		room=p->out.size-p->out.count;
 		if (canon && tty_key(t,2,c)) {
 			if (p->in.count<=p->ready) continue;
 			if (echo && room<3) break;
-			p->in.count--;
+			do p->in.count--;
+			while (p->in.count>p->ready && (*ring_at(&p->in,p->in.count)&0xc0)==0x80);
 			if (echo) { pty_emit(p,8); pty_emit(p,' '); pty_emit(p,8); }
 			continue;
 		}
@@ -1053,8 +1095,8 @@ static long pty_input(struct pty *p,const uint8_t *buf,size_t len)
 		}
 		int show=echo || (canon && (t->lflag&MX_ECHONL) && c=='\n');
 		if (show && room<pty_width(p,c)) break;
-		if (canon && p->in.count==PTY_SIZE-1 && c!='\n') continue;
-		if (p->in.count==PTY_SIZE) break;
+		if (canon && p->in.count==p->in.size-1 && c!='\n') continue;
+		if (p->in.count==p->in.size) break;
 		ring_put(&p->in,c);
 		if (show) pty_output(p,c);
 		if (canon && c=='\n') p->ready=p->in.count;
@@ -1091,8 +1133,15 @@ static long pty_io(int handle,uint8_t *buf,size_t len,int write,int nowait)
 	if (rc) return rc;
 	if (write && master) return pty_input(p,buf,len);
 	if (write) {
-		size_t i=0;
-		while (i<len && pty_width(p,buf[i])<=PTY_SIZE-p->out.count) pty_output(p,buf[i++]);
+		size_t i=0,n;
+		int plain=pty_width(p,'\n')==1;
+		if (p==console) while (i<len) pty_output(p,buf[i++]);
+		while (i<len) {
+			for (n=plain ? len : i;n<len && buf[n]!='\n';n++);
+			i+=ring_move(&p->out,buf+i,n-i,1);
+			if (i<n || i==len || p->out.size-p->out.count<2) break;
+			pty_output(p,buf[i++]);
+		}
 		if (!i) return wait_on(handle);
 		wake(handle);
 		return i;
@@ -1106,8 +1155,8 @@ static long pty_io(int handle,uint8_t *buf,size_t len,int write,int nowait)
 	unsigned avail=canon && peer ? p->ready : r->count;
 	if (!avail) return peer ? wait_on(handle) : master ? -5 : 0;
 	if (len>avail) len=avail;
-	for (size_t i=0;i<len;i++) if ((buf[i]=r->data[(r->head+i)%PTY_SIZE])=='\n' && canon && peer) len=i+1;
-	r->head=(r->head+len)%PTY_SIZE; r->count-=len;
+	if (canon && peer) for (size_t i=0;i<len;i++) if (*ring_at(r,i)=='\n') len=i+1;
+	ring_move(r,buf,len,0);
 	if (canon) p->ready-=p->ready>len ? len : p->ready;
 	wake(handle);
 	return len;
@@ -1117,10 +1166,10 @@ static int pty_events(int handle,int events,int nowait)
 	struct pty *p=PTY_OF(handle);
 	int master=!(handle&1),canon=p->term.lflag&TCANON,out=0;
 	int peer=master ? p->srefs : p->mrefs,busy=p->ready || p->eof;
-	int readable=master ? p->out.count : p->in.count,writable=(master ? p->in.count : p->out.count)<PTY_SIZE;
+	int readable=master ? p->out.count : p->in.count,writable=master ? p->in.count<p->in.size : p->out.count<p->out.size;
 	if (!master && canon && peer) readable=busy;
 	else if (!master && peer && !nowait && !p->term.cc[6] && p->term.cc[5]>1) readable=p->in.count>=p->term.cc[5];
-	if (master && ((canon && p->eof) || ((p->term.lflag&TECHO) && p->out.count==PTY_SIZE))) writable=0;
+	if (master && ((canon && p->eof) || ((p->term.lflag&TECHO) && p->out.count==p->out.size))) writable=0;
 	if (!peer) out|=MPOLLHUP;
 	if ((events&MPOLLIN) && readable) out|=MPOLLIN;
 	if ((events&MPOLLOUT) && peer && writable) out|=MPOLLOUT;
@@ -1214,8 +1263,7 @@ static int pty_new(void)
 	if (slot==nptys && (nptys>=NPTY/2 || grow_table(&ptys,&nptys,sizeof(*ptys)))) return -24;
 	struct pty *p=ptys+slot;
 	__builtin_memset(p,0,sizeof(*p));
-	if (!(p->in.data=(uint8_t *)alloc_table())) return -12;
-	if (!(p->out.data=(uint8_t *)alloc_table())) { free_page((uintptr_t)p->in.data); return -12; }
+	if (ring_open(&p->in,PAGE) || ring_open(&p->out,PIPE_SIZE)) { ring_close(&p->in); ring_close(&p->out); return -12; }
 	p->used=1; p->uid=current->uid; p->gid=current->gid; p->mode=0620;
 	p->term=cooked;
 	p->term.oflag=MX_OPOST|MX_ONLCR;
@@ -1235,7 +1283,7 @@ static int handle_status(int h,struct mxstatx *x,struct mxtime *times)
 	__builtin_memset(x,0,sizeof(*x));
 	if (times) __builtin_memset(times,0,3*sizeof(*times));
 	if (h<3) dev_status(CONS_HANDLE,x);
-	else if (h<PTY_HANDLE) x->st=(struct stat){.type=FIFO,.mode=0600,.size=PIPE_OF(h)->count,.links=1,.ino=VIRTUAL|(PIPE_HANDLE+(PIPE_OF(h)-pipes)*4)};
+	else if (h<PTY_HANDLE) x->st=(struct stat){.type=FIFO,.mode=0600,.size=PIPE_OF(h)->data.count,.links=1,.ino=VIRTUAL|(PIPE_HANDLE+(PIPE_OF(h)-pipes)*4)};
 	else if (h<DEV_HANDLE) pty_status((h-PTY_HANDLE)/2,x);
 	else if (h<SOCK_HANDLE) dev_status(h,x);
 	else x->st=(struct stat){.type=SOCK,.mode=0600,.links=1,.ino=VIRTUAL|h};
@@ -1266,32 +1314,18 @@ static long pipe_io(int handle,uint8_t *buf,size_t len,int write)
 	struct pipe *p=PIPE_OF(handle);
 	if (!len) return 0;
 	if (write && !p->readers) { sig_queue(current,13); return -32; }
+	struct ring *r=&p->data;
 	size_t least=current->retrying ? PIPE_SIZE/2 : PAGE;
 	if (least>len) least=len;
-	if (write ? PIPE_SIZE-p->count<least : !p->count) {
+	if (write ? PIPE_SIZE-r->count<least : !r->count) {
 		if (!write && !p->writers) return 0;
 		wait_on(handle);
 		if (write) waits|=EVERY_TICK;
 		return RETRY_IO;
 	}
-	size_t avail=write ? PIPE_SIZE-p->count : p->count;
-	if (len>avail) len=avail;
-	for (size_t done=0,n;done<len;done+=n) {
-		size_t at=(p->start+(write ? p->count : 0))%PIPE_SIZE;
-		uint8_t **page=p->page+at/PAGE;
-		if (write && !*page && !(*page=(uint8_t *)alloc_table())) {
-			if (!done) return -12;
-			len=done;
-			break;
-		}
-		n=PAGE-at%PAGE;
-		if (n>len-done) n=len-done;
-		if (write) { __builtin_memcpy(*page+at%PAGE,buf+done,n); p->count+=n; }
-		else { __builtin_memcpy(buf+done,*page+at%PAGE,n); p->start=(p->start+n)%PIPE_SIZE; p->count-=n; }
-	}
-	if (!p->count) p->start=0;
-	size_t space=PIPE_SIZE-p->count;
-	if (write ? p->count==len : space-len<PAGE || (space-len<PIPE_SIZE/2 && space>=PIPE_SIZE/2)) wake(handle);
+	if (!(len=ring_move(r,buf,len,write))) return -12;
+	size_t space=PIPE_SIZE-r->count;
+	if (write ? r->count==len : space-len<PAGE || (space-len<PIPE_SIZE/2 && space>=PIPE_SIZE/2)) wake(handle);
 	return len;
 }
 static int close_fd(long fd)
@@ -1847,10 +1881,10 @@ static int handle_events(int h,int events,int nowait)
 		struct pipe *p=PIPE_OF(h);
 		if (h&PIPE_WRITE) {
 			if (!p->readers) out|=MPOLLERR;
-			else if (write && p->count<=PIPE_SIZE-PAGE) out|=MPOLLOUT;
+			else if (write && p->data.count<=PIPE_SIZE-PAGE) out|=MPOLLOUT;
 		}
 		if (h&PIPE_READ) {
-			if (in && p->count) out|=MPOLLIN;
+			if (in && p->data.count) out|=MPOLLIN;
 			if (!p->writers) out|=MPOLLHUP;
 		}
 		return out;
@@ -2527,23 +2561,17 @@ static int same_file(struct task *p,int fd,int twin)
 }
 static int save_ring(uint64_t *shot,uint64_t at,struct ring *r)
 {
-	for (unsigned i=0;i<r->count;i++) if (shot_put(shot,at+i,r->data+(r->head+i)%PTY_SIZE,1)) return -12;
-	return 0;
-}
-static int save_pipe(uint64_t *shot,uint64_t at,struct pipe *p)
-{
-	for (unsigned done=0,n;done<p->count;done+=n) {
-		unsigned from=(p->start+done)%PIPE_SIZE;
-		n=PAGE-from%PAGE;
-		if (n>p->count-done) n=p->count-done;
-		if (shot_put(shot,at+done,p->page[from/PAGE]+from%PAGE,n)) return -12;
+	for (unsigned done=0,n;done<r->count;done+=n) {
+		n=PAGE-(r->head+done)%PAGE;
+		if (n>r->count-done) n=r->count-done;
+		if (shot_put(shot,at+done,ring_at(r,done),n)) return -12;
 	}
 	return 0;
 }
 static long save_pty(uint64_t *shot,uint64_t at,struct pty *p)
 {
 	struct pty t=*p;
-	t.in.data=t.out.data=0; t.in.head=t.out.head=0;
+	__builtin_memset(t.in.page,0,sizeof(t.in.page)); __builtin_memset(t.out.page,0,sizeof(t.out.page));
 	if (shot_put(shot,at,&t,sizeof(t)) || save_ring(shot,at+sizeof(t),&p->in) || save_ring(shot,at+sizeof(t)+t.in.count,&p->out)) return -12;
 	return sizeof(t)+t.in.count+t.out.count;
 }
@@ -2592,8 +2620,8 @@ static long save_files(uint64_t *shot,uint64_t at,struct task *p,struct pty *tty
 				if (shot_put(shot,data,path,sizeof(path))) return -12;
 			} else f->kind=HELD_PIPE;
 			f->index=q-pipes; f->flags=h&3;
-			if (!q->saved && save_pipe(shot,data+f->size,q)) return -12;
-			if (!q->saved) f->size+=q->count;
+			if (!q->saved && save_ring(shot,data+f->size,&q->data)) return -12;
+			if (!q->saved) f->size+=q->data.count;
 			q->saved=1;
 		} else if (h<PIPE_HANDLE && (same=same_file(p,i,0))>=0) { f->kind=HELD_SAME; f->index=same; }
 		else if (h<PIPE_HANDLE && !file_held(h,path,&f->flags,&f->lock,&f->pos)) {
@@ -2700,7 +2728,7 @@ static long save_family(uint64_t *shot,unsigned n)
 	}
 	return at;
 }
-long image_take(int pid,void **shot)
+long image_take(int pid,void **shot,int stop)
 {
 	struct task *root=find_task(pid);
 	if (!root) return -3;
@@ -2710,7 +2738,10 @@ long image_take(int pid,void **shot)
 	if (freeze(n)) return RETRY_IO;
 	uint64_t *top=(uint64_t *)alloc_table();
 	long size=top ? save_family(top,n) : -12;
-	for (unsigned i=1;i<=n;i++) thaw(member(i));
+	for (unsigned i=1;i<=n;i++) {
+		struct task *p=member(i);
+		if (stop && size>=0 && !left_out(p)) sig_queue(p,19); else thaw(p);
+	}
 	if (size<0) { image_free(top); return size; }
 	*shot=top;
 	return size;
@@ -2762,15 +2793,16 @@ static int read_at(long fd,uint64_t pos,void *dst,size_t len)
 {
 	return file_seek(fd,pos,0)<0 || file_read(fd,dst,len)!=(long)len ? -5 : 0;
 }
-static int fill_pipe(long fd,struct pipe *p,unsigned size,uint64_t at)
+static int wake_ring(long fd,uint64_t at,unsigned len,struct ring *r)
 {
-	int rc=0;
-	p->start=0; p->count=size;
-	for (unsigned done=0,n;done<size && !rc;done+=n) {
-		n=size-done<PAGE ? size-done : PAGE;
-		if (!p->page[done/PAGE] && !(p->page[done/PAGE]=(uint8_t *)alloc_table())) rc=-12;
-		else rc=read_at(fd,at+done,p->page[done/PAGE],n);
+	int rc=len>r->size ? -8 : 0;
+	r->head=0;
+	for (unsigned done=0,n;done<len && !rc;done+=n) {
+		n=len-done<PAGE ? len-done : PAGE;
+		if (!r->page[done/PAGE] && !(r->page[done/PAGE]=(uint8_t *)alloc_table())) rc=-12;
+		else rc=read_at(fd,at+done,r->page[done/PAGE],n);
 	}
+	r->count=rc ? 0 : len;
 	return rc;
 }
 static int wake_pipe(long fd,struct held *f,uint64_t at)
@@ -2781,7 +2813,8 @@ static int wake_pipe(long fd,struct held *f,uint64_t at)
 	if (p<pipes+npipes) return PIPE_HANDLE+(p-pipes)*4;
 	if (f->size>PIPE_SIZE) return -8;
 	if (!(p=pipe_slot())) return -23;
-	int h=PIPE_HANDLE+(p-pipes)*4,rc=fill_pipe(fd,p,f->size,at);
+	p->data.size=PIPE_SIZE;
+	int h=PIPE_HANDLE+(p-pipes)*4,rc=wake_ring(fd,at,f->size,&p->data);
 	p->saved=f->index+1;
 	if (!rc) return h;
 	reference(h|PIPE_READ,1); reference(h|PIPE_READ,-1);
@@ -2798,14 +2831,9 @@ static int wake_fifo(long fd,struct held *f,uint64_t at)
 	if (h<0) return LOST_HANDLE;
 	if (!file_fifo(h)) { file_close(h); return LOST_HANDLE; }
 	if ((h=fifo_open(h,mode))<0) return h;
-	if (size && !PIPE_OF(h)->count) rc=fill_pipe(fd,PIPE_OF(h),size,at+sizeof(path));
+	if (size && !PIPE_OF(h)->data.count) rc=wake_ring(fd,at+sizeof(path),size,&PIPE_OF(h)->data);
 	if (rc) reference(h,-1);
 	return rc ? rc : h;
-}
-static void wake_ring(long fd,uint64_t at,unsigned len,struct ring *r)
-{
-	if (!r->data || r->count || len>PTY_SIZE || read_at(fd,at,r->data,len)) return;
-	r->head=0; r->count=len;
 }
 static int wake_pty(long fd,struct held *f,uint64_t at)
 {
@@ -2814,7 +2842,7 @@ static int wake_pty(long fd,struct held *f,uint64_t at)
 	if (f->index<0) return -8;
 	while (t<ptys+nptys && (!t->used || t->saved!=f->index+1)) t++;
 	if (t==ptys+nptys) {
-		if (f->size<sizeof(s) || read_at(fd,at,&s,sizeof(s))) return -8;
+		if (f->size<sizeof(s) || read_at(fd,at,&s,sizeof(s)) || f->size-sizeof(s)!=(uint64_t)s.in.count+s.out.count) return -8;
 		if ((h=pty_new())<0) return h;
 		t=PTY_OF(h);
 		t->saved=f->index+1; t->oldsid=s.sid; t->oldfg=s.fg;
@@ -3017,8 +3045,8 @@ static void wake_terminal(long fd,uint64_t at,const struct saved *s,struct pty *
 	if (tty->sid!=old->sid || tty->fg!=old->pgid) return;
 	tty->term=s->term;
 	tty->term.ispeed=tty->term.ospeed=115200;
-	wake_ring(fd,at,s->typed,&tty->in);
-	if (tty!=console) wake_ring(fd,at+s->typed,s->shown,&tty->out);
+	if (!tty->in.count) wake_ring(fd,at,s->typed,&tty->in);
+	if (tty!=console && !tty->out.count) wake_ring(fd,at+s->typed,s->shown,&tty->out);
 	tty->ready=(unsigned)s->ready<tty->in.count ? (unsigned)s->ready : tty->in.count; tty->eof=!!s->eof; tty->tail=s->tail&3;
 	for each(p) if (p->index && task_live(p)) {
 		if (p->pgid==s->fg && p->sid==tty->sid) tty->fg=s->fg;

@@ -45,6 +45,20 @@ static inline const struct mxuglyph *mx_unicode_find(const unsigned char *atlas,
 }
 
 
+static inline const unsigned char *mx_cell(const unsigned char *more, unsigned cp)
+{
+	unsigned n = more[0] | more[1] << 8, lo = 0, hi = n;
+	while (lo < hi) {
+		unsigned i = (lo + hi) / 2, at = more[4 + i * 2] | more[5 + i * 2] << 8;
+		if (at == cp)
+			return more + 4 + n * 2 + i * 44;
+		if (at < cp)
+			lo = i + 1;
+		else
+			hi = i;
+	}
+	return 0;
+}
 static inline unsigned mxu_total_cells(const unsigned char *atlas)
 {
 	unsigned n = mxu_count(atlas), total = 0;

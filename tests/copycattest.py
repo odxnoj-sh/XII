@@ -94,11 +94,12 @@ def keep(disk):
 def broken(disk, seed):
     with boot(disk, 2) as g:
         build(g, "fuzz")
+        shell = g.cmd("echo $$").split()[0]
         g.cmd("(sleep 500 | (sleep 501; :); :) & sleep 1")
         top = next(line.split()[1] for line in g.cmd("for p in /proc/*; do echo $(grep -h -e '^p' -e name $p/status 2>/dev/null); done").splitlines()
-                   if " ppid 3 " in line and line.endswith("name sh"))
+                   if f" ppid {shell} " in line and line.endswith("name sh"))
         assert g.cmd(f"copycat {top} good; echo $?") == "0\n# "
-        g.cmd("kill -9 $(ps | grep -e sleep -e /bin/sh | grep -v -e grep -e '^3 ' | cut -d ' ' -f 1); sleep 1")
+        g.cmd(f"kill -9 $(ps | grep -e sleep -e /bin/sh | grep -v -e grep -e '^{shell} ' | cut -d ' ' -f 1); sleep 1")
         before = int(float(g.cmd("free").split("free ")[1].split()[0]))
         out = g.cmd(f"./fuzz good 2500 {seed}")
         assert int(out.split(" of 2500 ran")[0].split()[-1]) > 500, out[-300:]

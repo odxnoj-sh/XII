@@ -28,7 +28,7 @@ def displayed(directory):
     fmt,dims,maxval,img=(directory/'fb.ppm').read_bytes().split(b'\n',3)
     w,h=map(int,dims.split())
     assert fmt==b'P6' and maxval==b'255' and w>=640 and h>=480
-    glyphs=bytes.fromhex(Path('font/gallant.hex').read_text())
+    glyphs=Path('build/claw').read_bytes();glyphs=glyphs[4+2*glyphs[0]+512*glyphs[1]:]
     def drawn(top):
         for i,c in enumerate('XII'):
             for y in range(22):

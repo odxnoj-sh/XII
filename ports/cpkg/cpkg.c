@@ -17,8 +17,8 @@
 #define DB "/var/db/cpkg/"
 #define CACHE "/var/cache/cpkg/"
 #define LIMIT 1048576
-#define PACKED_MAX 16777216
-#define UNPACKED_MAX 33554432
+#define PACKED_MAX 268435455
+#define UNPACKED_MAX 268435455
 #define LINE 512
 #define WORKERS 6
 #define PROGRAM_MAX 16777216
@@ -405,7 +405,7 @@ static void prepare(struct pkg *p){
     const char *after=p->line;for(int i=0;i<8;i++)after=strchr(after,'|')+1;
     int n=member("META",LINE);take(text,n);take(block,-n&511);
     if(n!=after-p->line||text[n-1]!='\n'||memcmp(text,p->line,n-1))fail("metadata mismatch");
-    n=member("LICENSE",LIMIT);if(!n)fail("missing license");extract(n,notice,0644,0,0);
+    n=member("LICENSE",PROGRAM_MAX);if(!n)fail("missing license");extract(n,notice,0644,0,0);
     sprintf(rel,"%s",path+1);sprintf(manifest,"%s %s\n",p->v[10],rel);
     n=member("MANIFEST",LINE);take(text,n);take(block,-n&511);
     if((unsigned)n!=strlen(manifest)||memcmp(text,manifest,n))fail("invalid manifest");

@@ -1,4 +1,5 @@
 #include "k.h"
+#include "../font/unicode.h"
 
 int kbd_available, hasmouse;
 static int super, mousewheel;
@@ -251,8 +252,52 @@ void inputinit(void)
 static uchar keys[128];
 static uint kr, kw;
 int rawkeys;
-static int shift,ctrl,caps,extended;
+static int shift,ctrl,caps,extended,altgr;
 static uchar wmheld[128],extheld[128];
+static const char us[2][59]={
+	"\0\0331234567890-=\b\tqwertyuiop[]\n\0asdfghjkl;'\140\0\\zxcvbnm,./\0*\0 ",
+	"\0\033!@#$%^&*()_+\b\tQWERTYUIOP{}\n\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 "};
+#define KEYS 0x57
+static ushort layout[4][KEYS]={
+	[2]={[0x06]=0x20ac,[0x12]=0x259,[0x16]=0xfc,[0x17]=0x131,[0x18]=0xf6,[0x1e]=0xe4,[0x1f]=0x15f,[0x22]=0x11f,[0x2e]=0xe7},
+	[3]={[0x12]=0x18f,[0x16]=0xdc,[0x17]=0x130,[0x18]=0xd6,[0x1e]=0xc4,[0x1f]=0x15e,[0x22]=0x11e,[0x2e]=0xc7}};
+static int symbol(int k,int level)
+{
+	return layout[level][k]?layout[level][k]:k<(int)sizeof(us[0])?us[level&1][k]:0;
+}
+static int plain(int k)
+{
+	int c=symbol(k,0);
+	return c<128||k>=(int)sizeof(us[0])?c:us[0][k];
+}
+static int hex(char c)
+{
+	return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:-1;
+}
+long keymap(const char *s,unsigned long n)
+{
+	static ushort next[4][KEYS];
+	if(n>8192)return -22;
+	memcpy(next,layout,sizeof(next));
+	for(unsigned long i=0;i<n;i++){
+		if(n-i>=5&&!memcmp(s+i,"reset",5)){memset(next,0,sizeof(next));i+=5;}
+		else{
+			int k=n-i>2&&hex(s[i])>=0&&hex(s[i+1])>=0?hex(s[i])*16+hex(s[i+1]):KEYS;
+			if(k>=KEYS)return -22;
+			i+=2;
+			for(int level=0;level<4&&i<n&&s[i]==' ';level++){
+				mxutf8 u;uint c;int rc=MXU_PENDING;
+				mxutf8_init(&u);
+				while(rc==MXU_PENDING&&++i<n)rc=mxutf8_feed(&u,s[i],&c);
+				if(rc!=MXU_DONE||c<=32||c>0xffff)return -22;
+				next[level][k]=c;i++;
+			}
+		}
+		if(i<n&&s[i]!='\n')return -22;
+	}
+	memcpy(layout,next,sizeof(next));
+	return n;
+}
 static int wmkey(int c,int shifted){
 	int n=-1;
 	if(c>='a'&&c<='z')n=c-'a';else if(c>='0'&&c<='9')n=26+c-'0';else if(c=='\n')n=36;
@@ -268,6 +313,15 @@ static void keypush(int c)
 	if (rawkeys == 2)
 		rawpush(0xff);
 	rawpush(c);
+}
+static void letterpush(int c)
+{
+	if(kw-kr>128-4)return;
+	if(c<128){keypush(c);return;}
+	if(graphics)rawpush(KEY_LETTER);
+	if(c<0x800)rawpush(0xc0|c>>6);
+	else{rawpush(0xe0|c>>12);rawpush(0x80|(c>>6&63));}
+	rawpush(0x80|(c&63));
 }
 static int passkey(int k)
 {
@@ -285,23 +339,20 @@ static int passkey(int k)
 void kbdraw(int on)
 {
 	if(!on&&!rawkeys)return;
+	altgr=0;
 	if((on|rawkeys)==2){rawkeys=on;kr=kw;return;}
 	rawkeys=on;kr=kw;shift=ctrl=extended=super=0;
 	memset(wmheld,0,sizeof(wmheld));memset(extheld,0,sizeof(extheld));
 }
 void keybyte(int k)
 {
-	static const char normal[] =
-	    "\0\0331234567890-=\b\tqwertyuiop[]\n\0asdfghjkl;'\140\0\\zxcvbnm,./\0*\0 ";
-	static const char shifted[] =
-	    "\0\033!@#$%^&*()_+\b\tQWERTYUIOP{}\n\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
-
 	if(rawkeys==1){rawpush(k);return;}
 	if(rawkeys==2&&passkey(k))return;
 	if(k==0xe0){extended=1;return;}
 	if(extended){
 		extended=0;
 		if((k&127)==0x5b||(k&127)==0x5c){int bit=(k&127)==0x5b?1:2;if(k&128)super&=~bit;else super|=bit;return;}
+		if((k&127)==0x38){altgr=!(k&128);return;}
 		if((k&127)==0x1d){if(k&128)ctrl&=~2;else ctrl|=2;return;}
 		if(k&128){extheld[k&127]=0;return;}
         if(extheld[k]&&!(super&&shift&&graphics&&(k==0x48||k==0x50||k==0x4b||k==0x4d)))return;
@@ -335,12 +386,13 @@ void keybyte(int k)
 		return;
 	}
 	if(k&128){wmheld[k&127]=0;return;}
-	if(k>=(int)sizeof(normal)||wmheld[k])return;
+	if(k>=KEYS||wmheld[k])return;
+	int c=plain(k);
 	if(super&&graphics){
-		int code=wmkey(normal[k],shift!=0);
+		int code=wmkey(c,shift!=0);
 		if(code){wmheld[k]=1;keypush(code);return;}
 		code=0;
-		switch(normal[k]){
+		switch(c){
 		case '\n':code=KEY_WM_NEW;break;case 'q':code=KEY_WM_CLOSE;break;
 		case 'm':code=KEY_WM_MIN;break;case 'f':code=KEY_WM_MAX;break;
 		case 'j':code=KEY_WM_NEXT;break;case 'k':code=KEY_WM_PREV;break;case 't':code=KEY_WM_FLOAT;break;
@@ -349,11 +401,11 @@ void keybyte(int k)
 		return;
 	}
 	if(k==0x3a){caps^=1;wmheld[k]=1;return;}
-	if(ctrl&&normal[k]==' '){keypush(0);return;}
-	int letter=normal[k]>='a'&&normal[k]<='z';
-	if(ctrl&&letter){keypush(normal[k]-'a'+1);return;}
-	if (normal[k] && kw - kr < 128)
-		keypush((!shift != !(caps && letter) ? shifted : normal)[k]);
+	if(ctrl&&c==' '){keypush(0);return;}
+	if(ctrl&&c>='a'&&c<='z'){keypush(c-'a'+1);return;}
+	int low=symbol(k,altgr*2),up=symbol(k,altgr*2+1);
+	int letter=(low>='a'&&low<='z')||(low>=0xc0&&(up>=0xc0||up=='I'));
+	if((c=!shift!=!(caps&&letter)?up:low))letterpush(c);
 }
 
 void keyirq(void){

@@ -46,8 +46,9 @@ def main():
         tmp = Path(t)
         (tmp / 'host.c').write_text(HOST)
         exe = tmp / 'img2ppmtest'
+        subprocess.run(['gcc', '-O1', '-w', '-fsanitize=address,undefined', '-I' + str(ROOT / 'build/amd64'), '-c', str(ROOT / 'ports/img2ppm/decode.c'), '-o', str(tmp / 'decode.o')], check=True)
         subprocess.run(['gcc', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-builtin', '-I' + str(ROOT / 'tests/host'), '-I' + str(ROOT),
-                        str(tmp / 'host.c'), str(ROOT / 'user/img2ppm.c'), str(ROOT / 'user/rt.c'), '-o', str(exe)], check=True)
+                        str(tmp / 'host.c'), str(ROOT / 'user/img2ppm.c'), str(ROOT / 'user/rt.c'), str(tmp / 'decode.o'), '-lm', '-o', str(exe)], check=True)
         base = Image.new('RGB', (13, 7))
         for y in range(7):
             for x in range(13):
@@ -104,6 +105,39 @@ def main():
         w, h, data = read_ppm(out)
         assert (w, h) == (13, 7) and len(data) == 13 * 7 * 3
         print('default fit PASS')
+        clear = base.convert('RGBA')
+        clear.putpixel((3, 2), (0, 0, 0, 0))
+        def convert(src, *flags):
+            subprocess.run([str(exe), *flags, str(src), str(out)], check=True)
+            return read_ppm(out)
+        for lossless, tol in (True, 0), (False, 60):
+            src = tmp / 'a.webp'
+            clear.save(src, lossless=lossless, quality=95, exact=True)
+            w, h, data = convert(src, '-b', '102030')
+            want = Image.open(src).convert('RGBA')
+            assert (w, h) == (13, 7) and data[(2 * 13 + 3) * 3:][:3] == b'\x10\x20\x30'
+            assert all(abs(a - b) <= tol for i, p in enumerate(want.getdata()) if p[3] == 255 for a, b in zip(data[i * 3:], p[:3])), lossless
+        print('webp and backdrop PASS')
+        svg = tmp / 'a.svg'
+        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="10" height="10" fill="#0a0"/></svg>')
+        w, h, data = convert(svg, '-b', 'ffeedd')
+        assert (w, h) == (20, 10) and data[15:18] == b'\0\xaa\0' and data[45:48] == b'\xff\xee\xdd'
+        w, h, data = convert(svg, '-m', '200x200')
+        assert (w, h) in ((20, 10), (200, 100)), (w, h)
+        print('svg PASS')
+        subprocess.run([str(exe), '-t', '-b', 'ffeedd', '-s', '20x10', str(svg), str(out)], check=True)
+        cells = out.read_bytes()
+        assert struct.unpack('<IHH', cells[:8]) == (0x31474d49, 20, 10) and len(cells) == 208 and cells[8 + 15] == 255 and cells[8 + 5] < 216, cells[:32]
+        for name in 'a.webp', 'a.svg':
+            whole = (tmp / name).read_bytes()
+            bad = tmp / ('bad.' + name[2:])
+            for i in range(120):
+                broken = bytearray(whole[:len(whole) - i % 60])
+                broken[(i * 7919) % len(broken)] ^= 1 << i % 8
+                bad.write_bytes(broken)
+                r = subprocess.run([str(exe), str(bad), str(out)], capture_output=True, timeout=10)
+                assert r.returncode in (0, 1) and b'Sanitizer' not in r.stderr and b'runtime error' not in r.stderr, (name, i, r.stderr[:2000].decode())
+        print('terminal pictures and damaged webp and svg PASS')
         def jpeg_case(name, im, size, sub=None, tol=(2, 10)):
             src = tmp / (name + '.jpg')
             if sub is None:

@@ -11,6 +11,9 @@
 - [done] Wallpapers of any size, `img2ppm` included
 - [done] Config files of any size
 - [done] `Super+D` opens a launcher for every installed program
+- [done] `Super+F` fills the screen with a window and puts it back
+- [done] Keyboard layouts, and AltGr for ə ğ ı ş ö ü ç
+- [done] Our own fonts: `whisker` in windows, `claw` on the console
 
 ## 2. One copy of everything
 
@@ -35,7 +38,8 @@ No JavaScript, now or later.
 - [done] Cookies. yummy
 - [done] GitHub and 4chan load and can be used, without JavaScript
 - [done] A right-click menu, bookmarks, dark mode and a settings page
-- [done] The home page follows the search engine
+- [done] The home page is the browser's own, and its box follows the search engine
+- [done] Videos play in `catnip`, YouTube too, without running its script
 
 ## 5. Programs
 
@@ -58,16 +62,17 @@ No JavaScript, now or later.
 - [done] Locks, named pipes, deleted files and terminals are saved too
 - [done] The whole desktop goes into one file and comes back
 - [done] `autosave` sets how often `wm` saves windows, or turns it off
+- [done] `catflap` moves a running program to another machine
 - [done] Sleeps and the clock are exact to less than a millisecond
 - [done] Disks move 64 KiB at a time and read ahead
 
 ## Later
 
 - USB 3 hubs
-- Keyboard layouts and typing letters outside ASCII
 - IPv6
 - `mount` for more than one disk
 - Settings program for `wm`
+- Live videos and videos that a site cuts into pieces (HLS, DASH)
 - Intel AX200 and newer wireless, 2.5 gigabit Ethernet
 - Battery and sleep
 - USB keyboards and mice on PCs from before about 2010 (OHCI, UHCI)
