@@ -48,7 +48,13 @@
 button and no bar. press the right mouse button on the background and there is a menu. pick New and
 draw a window with the mouse, as big as you want it.</p>
 
-<p>the numbers in the titles are roman, so the twelfth window is XII.</p>
+<p>a window has no title. the black one gets what you type, the grey ones wait. the thick side on the
+left is the scroll bar: left button goes back, right button goes forward, and the middle one jumps.</p>
+
+<p>drag an edge or a corner to make a window bigger or smaller. drag an edge with the right button to
+move it. an edge is thin, so Super and the arrows are there too.</p>
+
+<p>the menu remembers. what you picked last is already under the mouse when you open it again.</p>
 
 <h3>keys</h3>
 
@@ -60,6 +66,7 @@ Super+D               run a program
 Super+B               the browser
 Super+Q               close
 Super+M               hide
+Super+F               the whole screen, again to go back
 Super+J  Super+K      next, previous
 Super+arrows          move
 Super+Shift+arrows    resize
@@ -74,6 +81,43 @@ the name goes to the program, so <tt>stray xii.nya.je</tt> opens this site.</p>
 
 <p>in the browser the right mouse button opens a menu. bookmarks, dark mode and the search engine are
 in there.</p>
+
+<h3>videos</h3>
+
+<pre>
+cpkg install catnip
+</pre>
+
+<p>now click a video in the browser, or type <tt>catnip film.mp4</tt>. it plays in the window you are
+in. Super+F makes it big, q brings the page back.</p>
+
+<pre>
+space                 wait
+left right            5 seconds back or on
+down up               a minute back or on
+- =                   volume
+q                     quit
+</pre>
+
+<p>or move the mouse. a bar shows up at the bottom: 5 seconds back, pause, 5 seconds on, and a line. click
+anywhere on the line and the film goes there. a click on the picture pauses, the wheel is the volume.</p>
+
+<p>youtube works too, also from the shell:</p>
+
+<pre>
+catnip https://youtu.be/dP1xVpMPn8M
+</pre>
+
+<p>youtube only tells its own script where a video is. an <a href="https://invidious.io">invidious</a>
+server runs that script and passes the video on, so catnip asks yt.chocolatemoo53.com, then the open ones
+from their list. if none answers it looks on odysee, then on archive.org. the server sees which video you
+watch. if you run your own, put it into <tt>~/.catniprc</tt> and it is asked first:</p>
+
+<pre>
+server = https://my.server
+</pre>
+
+<p>live videos don't play yet. wikipedia, archive.org and vidlii need no trick at all.</p>
 
 <h3>closing is not the end</h3>
 
@@ -94,6 +138,28 @@ bind.super+e = launch:/bin/apex
 <p>the frames follow the color you pick. the names are <tt>black graphite slate navy teal forest wine
 sand</tt>, or give it a picture: <tt>wallpaper = /home/cat.png</tt>. the rest is in
 <tt>man wm</tt>.</p>
+
+<h3>fonts</h3>
+
+<p>XII has two fonts of its own. <tt>whisker</tt> is in the windows and <tt>claw</tt> is on the text
+console. if you want claw in the windows too:</p>
+
+<pre>
+font.terminal = claw
+</pre>
+
+<p>the old ones are still there, <tt>gallant</tt> for example. if you upgraded from an older XII, your
+<tt>/etc/wm.conf</tt> still asks for gallant, because an upgrade never touches your files. write
+whisker in the two font lines.</p>
+
+<h3>the browser</h3>
+
+<p>Super+B opens <tt>stray</tt>. the first page is its own: a search box and your bookmarks. type words
+and it searches, type an address and it goes there. if you change the search engine in the settings,
+only that box changes.</p>
+
+<p>there is no javascript and there never will be. a lot of pages work anyway, some look broken, and
+the ones that want to check if you are a robot stay closed.</p>
 </td>
 </tr>
 </table>

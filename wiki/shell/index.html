@@ -97,6 +97,22 @@ alias ll='ls -l'
 alias gs='git status'
 </pre>
 
+<h3>your keyboard</h3>
+
+<p>the installer asks which keyboard you have. to change it later, for example to the azerbaijani
+one:</p>
+
+<pre>
+cat /usr/share/keys/az &gt;/dev/kbd     now
+echo az &gt;/etc/keyboard               at every boot
+</pre>
+
+<p>there are <tt>us az tr gb de</tt>. if yours is missing you can write it, it is a small text file.
+<tt>man keyboard</tt> says how.</p>
+
+<p>on the us one, hold the right Alt key for the letters it doesn't have: e is &#601;, g is &#287;, i is
+&#305;, s is &#351;, o is &#246;, u is &#252;, c is &#231;.</p>
+
 <h3>ask the kernel</h3>
 
 <p>a lot of things in XII are files. you don't need a special program, just read them.</p>
