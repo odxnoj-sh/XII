@@ -1,11 +1,16 @@
 # XII
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/logo-dark.png">
+  <img src="screenshots/logo-light.png" alt="the cat">
+</picture>
+
 XII is a hobby operating system i've been building from scratch, in C and
 assembly. It has its own kernel, window system, editor and browser, it runs on
 real 64-bit PCs, and git, vim, python and doom run on it. It started small and
 didn't stay that way. The name is just twelve, and you say it like that.
 
-yes. i changed the logo and the name for the 4th time.
+yes. i changed the logo for the 5th time. the name survived this one.
 
 ![boot](screenshots/boot-amd64.png)
 ![fetch](screenshots/fetch-amd64.png)
