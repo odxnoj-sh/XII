@@ -98,8 +98,8 @@ Super+R applies a changed config at once, resolution, fonts and wallpaper
 included, and keeps the windows. If something in it is wrong, a notice names
 the file and line and nothing changes. Only startup, autostart and login wait
 for the next start.
-Fonts: whisker, claw (the font of the text console), gallant, sony, bunix,
-terminal and fixedsys.
+Fonts: vga (IBM VGA), claw (the font of the text console), whisker,
+gallant, sony, bunix, terminal and fixedsys.
 scrollback is the number of lines a window keeps, 10000 by default. Memory for
 them is taken as they fill.
 Wallpaper: grey, none, black, graphite, slate, navy, teal, forest, wine, sand,

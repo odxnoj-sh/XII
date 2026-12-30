@@ -33,8 +33,8 @@ sentence in `apex` here and finish it there, without saving. See `man catflap`.
 ![wm](screenshots/wm-amd64.png)
 ![menu](screenshots/wm-menu.png)
 
-Run `wm` in the guest to start it. The colours, the wallpaper and the fonts can be changed (see below). The fonts are our own:
-`whisker` in windows and `claw` on the text console, with Sun Gallant for the signs they lack.
+Run `wm` in the guest to start it. The colours, the wallpaper and the fonts can be changed (see below). Windows use the
+IBM VGA font, a bit bigger than IBM had it. The text console has `claw`, our own in the same blocky style.
 
 Windows are created with `Super+Enter` or from the right click menu.
 
@@ -65,8 +65,8 @@ whoever logged in last.
 ```ini
 resolution = auto
 scale = auto
-font.ui = whisker
-font.terminal = whisker
+font.ui = vga
+font.terminal = vga
 bind.super+enter = terminal
 bind.super+q = close
 # wallpaper = /home/cat.png
@@ -75,9 +75,9 @@ bind.super+q = close
 
 - `resolution` - `auto` (default, the native size) or `WIDTHxHEIGHT`
 - `scale` - `auto` or `1`-`3`
-- `font.ui` - `whisker`, `claw`, `gallant` (Sun Gallant), all 12x22, `sony` (Sony Fixed Bold),
+- `font.ui` - `vga` (IBM VGA), `claw`, `whisker` and `gallant` (Sun Gallant), all 12x22, `sony` (Sony Fixed Bold),
   `bunix`, `terminal` or `fixedsys`
-- `font.terminal`, `font.terminal.scale` - terminal bitmap font (`whisker`, `claw`, `gallant`,
+- `font.terminal`, `font.terminal.scale` - terminal bitmap font (`vga`, `claw`, `whisker`, `gallant`,
   `console`, `bunix`, `terminal` or `fixedsys`) and scale
 - `wallpaper` - `grey` (default), `none`, a named color (`black`, `graphite`, `slate`, `navy`,
   `teal`, `forest`, `wine`, `sand`), `#RRGGBB`, or the absolute path of a PNG, JPEG,

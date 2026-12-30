@@ -24,17 +24,17 @@ clean:
 	rm -rf build dist
 
 FONTS=$(addprefix build/,font consolefont unicodefont gallant)
-build/xii-font.stamp: font/sony-fixed-bold-16.bdf font/sony-fixed-unicode.txt font/gallant-12x22.hex font/whisker.txt font/claw.txt tools/genxiifont.py | build
+build/xii-font.stamp: font/sony-fixed-bold-16.bdf font/sony-fixed-unicode.txt font/gallant-12x22.hex font/whisker.txt font/claw.txt font/vga.hex tools/genxiifont.py | build
 	python3 tools/genxiifont.py
 	touch $@
-font/unicode.hex font/gallant.hex build/gallantmore build/whisker build/claw: build/xii-font.stamp ;
+font/unicode.hex font/gallant.hex build/gallantmore build/whisker build/claw build/vga: build/xii-font.stamp ;
 build/font: font/bunix.hex
 build/consolefont: $(if $(wildcard local/nt-console.hex),local/nt-console.hex,font/sony-fixed.hex)
 build/unicodefont: font/unicode.hex
 build/gallant: font/gallant.hex
 $(FONTS): build/xii-font.stamp | build
 	python3 -c 'import sys; open(sys.argv[2],"wb").write(bytes.fromhex(open(sys.argv[1]).read()))' $(filter %.hex,$^) $@
-$(addprefix $(O)/,font.o consolefont.o unicodefont.o gallant.o gallantmore.o whisker.o claw.o): $(O)/%.o: build/% | $(O)
+$(addprefix $(O)/,font.o consolefont.o unicodefont.o gallant.o gallantmore.o whisker.o claw.o vga.o): $(O)/%.o: build/% | $(O)
 	$(LD) -m elf_x86_64 -r -b binary $< -o $@
 
 KFLAGS=-m64 -mno-red-zone -mgeneral-regs-only -ffreestanding -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables -ffunction-sections -O2 -Wall -Wextra -MMD -MP
@@ -104,7 +104,7 @@ $(O)/supervisor.elf: UFLAGS += -DVERSION='"$(VERSION)"'
 $(O)/ed.elf: user/ed.c
 $(O)/apex.elf: user/apex.c font/unicode.h
 $(O)/img2ppm.elf: user/img2ppm.c $(O)/picture.o
-$(O)/wm.elf: user/wm.c user/account.h user/password.h font/vt.h $(addprefix $(O)/,font.o consolefont.o unicodefont.o gallant.o gallantmore.o whisker.o claw.o)
+$(O)/wm.elf: user/wm.c user/account.h user/password.h font/vt.h $(addprefix $(O)/,font.o consolefont.o unicodefont.o gallant.o gallantmore.o whisker.o claw.o vga.o)
 $(O)/stray.elf: user/stray.c user/page.h user/httpurl.h font/unicode.h
 $(O)/play.elf: user/play.c $(O)/decode.o
 $(O)/record.elf: user/record.c

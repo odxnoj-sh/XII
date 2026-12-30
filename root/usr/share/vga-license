@@ -1,0 +1,40 @@
+WM font is IBM VGA 9x16 (font/vga.hex)
+The signs of code page 437 are "Px437 IBM VGA 9x16" from VileR's Ultimate
+Oldschool PC Font Pack v2.2, https://int10h.org/oldschool-pc-fonts/, turned
+back into 9x16 cells. tools/genxiifont.py blows them up to 12x22 for XII. Licensed under the Creative Commons
+Attribution-ShareAlike 4.0 International License,
+https://creativecommons.org/licenses/by-sa/4.0/.
+The other letters come from u_vga16.bdf, with a ninth column added to the
+box drawing signs:
+
+Copyright © 2000, 2001 by Dmitry Bolkhovityanov.  All Rights Reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is fur-
+nished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FIT-
+NESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+XFREE86 PROJECT BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CON-
+NECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Except as contained in this notice, the name of Dmitry Bolkhovityanov
+shall not be used in advertising or otherwise to promote the sale, use
+or other dealings in this Software without prior written authorization
+from the Dmitry Bolkhovityanov.
+
+The two letters U+0259 and U+018F were drawn for XII. font/vga.hex is under
+the same Creative Commons license.
+
+Console font is claw (font/claw.txt)
+Letters and digits drawn for XII, 12x22, in the style of the VGA font. The
+other signs are those of font/vga.hex blown up by tools/genxiifont.py, so the
+finished font is under the Creative Commons license above.

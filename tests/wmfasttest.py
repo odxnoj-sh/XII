@@ -21,6 +21,7 @@ uchar _binary_build_gallant_start[]={@GALLANT@};
 uchar _binary_build_gallantmore_start[]={@MORE@};
 uchar _binary_build_whisker_start[]={@WHISKER@};
 uchar _binary_build_claw_start[]={@CLAW@};
+uchar _binary_build_vga_start[]={@VGA@};
 static struct {const char*path,*data;int size,at;} files[]={{"/tmp/i"},{"/etc/wm.conf"},{"/home/.wmrc"},{"/w"},{"/etc/wm.last"},{"/etc/passwd"},{"/home/cat/.wmrc"}};
 static void file(int i,const char*text){files[i].data=text;files[i].size=text?strlen(text):0;}
 static int forks;
@@ -482,8 +483,8 @@ static void gallant_test(void){
  gallant();termcell(100,100,(struct vtcell){.cp=0xfe59,.attr=VT_WIDE},0);assert(inkcolumns(100,100,24,22)==0x70);
  gallant();struct rect r;cascaderect(&r);assert(r.w==W*3/5*12/8&&!((r.h-minh())%CH)&&r.h<=H*3/5*22/18&&r.h>H*3/5*22/18-CH);
  uint plain=0,same=0;
- for(int k=0;k<3;k++){
-  static const char*const lines[]={"font.terminal = gallant","font.terminal = whisker","font.terminal = claw"};
+ for(int k=0;k<4;k++){
+  static const char*const lines[]={"font.terminal = gallant","font.terminal = whisker","font.terminal = claw","font.terminal = vga"};
   static const uint cps[]={'A','n',0x259,0x15f,0x130,0x44f,0x2500};
   uint seen[7];
   assert(!set(lines[k])&&!apply(1)&&CW==12&&CH==22);
@@ -493,9 +494,10 @@ static void gallant_test(void){
    assert(inkcolumns(100,100,12,22)&&!inkcolumns(112,100,12,22));
   }
   if(!k){plain=seen[0];same=seen[5]*31+seen[6];}
-  else assert(seen[0]!=plain&&seen[5]*31+seen[6]==same);
+  else assert(seen[0]!=plain&&(seen[5]*31+seen[6]==same)==(k==1));
  }
- puts("whisker and claw with Gallant behind them, Sun Gallant cells, extension glyphs, titles and window size: PASS");
+ gallant();termcell(100,100,(struct vtcell){.cp=0x2500},0);assert(inkcolumns(100,100,12,22)==0xfff);
+ puts("whisker with Gallant behind it, claw and vga, Sun Gallant cells, extension glyphs, titles and window size: PASS");
 }
 int main(void){
  testmode("640x480",640,480,"1",1);
@@ -528,7 +530,7 @@ if __name__=='__main__':
                 .replace('@CONSOLE@',','.join(map(str,console)))
                 .replace('@UNICODE@',','.join(map(str,unicode)))
                 .replace('@GALLANT@',','.join(map(str,gallant))))
-        for name,mark in (('gallantmore','@MORE@'),('whisker','@WHISKER@'),('claw','@CLAW@')):
+        for name,mark in (('gallantmore','@MORE@'),('whisker','@WHISKER@'),('claw','@CLAW@'),('vga','@VGA@')):
             code=code.replace(mark,','.join(map(str,(ROOT/'build'/name).read_bytes())))
         src=tmp/'wm.c';src.write_text(code)
         exe=tmp/'wmtest'

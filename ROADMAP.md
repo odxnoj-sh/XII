@@ -13,7 +13,7 @@
 - [done] `Super+D` opens a launcher for every installed program
 - [done] `Super+F` fills the screen with a window and puts it back
 - [done] Keyboard layouts, and AltGr for ə ğ ı ş ö ü ç
-- [done] Our own fonts: `whisker` in windows, `claw` on the console
+- [done] IBM VGA in windows, and our own `claw` in the same style on the console
 
 ## 2. One copy of everything
 

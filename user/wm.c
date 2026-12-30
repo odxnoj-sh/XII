@@ -4,7 +4,7 @@
 #include "../font/vt.h"
 static int W,H,scale,termscale,COLS;
 static struct fbinfo screen;
-enum {AUTO=-1,BUNIX,CONSOLE,TERMINAL,FIXEDSYS,GALLANT,WHISKER,CLAW};
+enum {AUTO=-1,BUNIX,CONSOLE,TERMINAL,FIXEDSYS,GALLANT,WHISKER,CLAW,VGA};
 struct face {const uchar *bits,*more;int w,h,cw,ch,top;uchar own[95*24*2];};
 static struct face ui,term;
 extern uchar _binary_build_consolefont_start[];
@@ -14,6 +14,7 @@ extern uchar _binary_build_gallant_start[];
 extern uchar _binary_build_gallantmore_start[];
 extern uchar _binary_build_whisker_start[];
 extern uchar _binary_build_claw_start[];
+extern uchar _binary_build_vga_start[];
 #define U(n) ((n)*scale)
 #define TS(n) ((n)*termscale)
 #define CW TS(term.cw)
@@ -178,15 +179,15 @@ static void termcell(int x,int y,struct vtcell e,int selected){
 	}
 }
 static int fontnamed(const char *s){
-	static const char *const names[]={"bunix","console","terminal","fixedsys","gallant","whisker","claw","sony","dos","notepad"};
-	for(int i=0;i<10;i++)if(eq(s,names[i]))return i<7?i:i-6;
+	static const char *const names[]={"bunix","console","terminal","fixedsys","gallant","whisker","claw","vga","sony","dos","notepad"};
+	for(int i=0;i<11;i++)if(eq(s,names[i]))return i<8?i:i-7;
 	return -1;
 }
 static int loadface(struct face *f,int font,int terminal){
 	int bunix=font==BUNIX,fd,rc;
 	f->bits=f->own;f->more=0;f->top=0;
 	if(font>=GALLANT){
-		f->more=font==WHISKER?_binary_build_whisker_start:font==CLAW?_binary_build_claw_start:_binary_build_gallantmore_start;
+		f->more=font==WHISKER?_binary_build_whisker_start:font==CLAW?_binary_build_claw_start:font==VGA?_binary_build_vga_start:_binary_build_gallantmore_start;
 		f->bits=font==GALLANT?_binary_build_gallant_start:mx_cell(f->more,32);
 		f->w=f->cw=12;f->h=f->ch=22;
 		return 0;
