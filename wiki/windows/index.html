@@ -141,16 +141,18 @@ sand</tt>, or give it a picture: <tt>wallpaper = /home/cat.png</tt>. the rest is
 
 <h3>fonts</h3>
 
-<p>XII has two fonts of its own. <tt>whisker</tt> is in the windows and <tt>claw</tt> is on the text
-console. if you want claw in the windows too:</p>
+<p>the windows use the IBM VGA font, the one every pc had before pcs got pretty. it is a bit bigger here,
+our eyes got old. the text console has <tt>claw</tt>, our own, just as blocky. 0.3.2 still comes with
+<tt>whisker</tt>, so this is for the next one or if you build it yourself. if you want claw in the windows
+too:</p>
 
 <pre>
 font.terminal = claw
 </pre>
 
-<p>the old ones are still there, <tt>gallant</tt> for example. if you upgraded from an older XII, your
-<tt>/etc/wm.conf</tt> still asks for gallant, because an upgrade never touches your files. write
-whisker in the two font lines.</p>
+<p>the old ones are still there, <tt>whisker</tt> and <tt>gallant</tt> for example. if you upgraded from an older XII, your
+<tt>/etc/wm.conf</tt> still asks for the old one, because an upgrade never touches your files. write
+vga in the two font lines.</p>
 
 <h3>the browser</h3>
 
